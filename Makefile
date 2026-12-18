@@ -6,7 +6,7 @@ GITLEAKS      := go run github.com/zricethezav/gitleaks/v8@v8.30.1
 GO_VERSION  = $(shell sed -n 's/^go //p' backend/go.mod)
 BUN_VERSION = $(shell sed -n 's/.*"packageManager": "bun@\([^"]*\)".*/\1/p' package.json)
 
-.PHONY: run build fmt check
+.PHONY: run build fmt check e2e
 
 run: export DATA_DIR ?= $(CURDIR)/data
 run:
@@ -49,3 +49,7 @@ check:
 	bun --bun eslint --max-warnings=0
 	go -C backend test -race -shuffle=on ./...
 	$(GOVULNCHECK) ./...
+
+e2e: build
+	bun --bun playwright install chromium
+	bun --bun playwright test

@@ -2,7 +2,8 @@
   "compilerOptions": {
     "noEmit": true,
     "noUncheckedIndexedAccess": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "types": ["node"]
   },
-  "include": ["*.ts", "*.mts"]
+  "include": ["*.ts", "*.mts", "tests"]
 }

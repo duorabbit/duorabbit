@@ -9,6 +9,8 @@
     "dev": "bun ci && bun run --cwd frontend dev"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "@types/node": "26.6.12",
     "eslint": "10.17.0",
     "oxfmt": "0.83.0",
     "typescript": "6.0.3",

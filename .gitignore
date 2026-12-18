@@ -16,3 +16,6 @@ node_modules/
 # The frontend builds into the folder that Go embeds; the placeholder lets Go compile without a build.
 /backend/internal/ui/dist/*
 !/backend/internal/ui/dist/.gitkeep
+
+# Playwright
+/test-results/

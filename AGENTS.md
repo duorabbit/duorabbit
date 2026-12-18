@@ -15,6 +15,7 @@ so a server runs one container with one volume.
   testing need a C compiler.
 - Frontend: Nuxt 4 as a single-page app, Vue 3 and TypeScript 6. Bun installs the packages and runs
   them; Node.js is not needed.
+- End-to-end tests: Playwright with Chromium, from the root `package.json`.
 - `backend/go.mod` and `packageManager` in `package.json` set the versions of Go and Bun. The
   `Dockerfile` repeats them with a digest: change the version, the tag and the digest together.
 
@@ -26,6 +27,8 @@ backend/                the Go module
   internal/server/      the HTTP layer: the routes
   internal/ui/          embeds dist/, where the frontend build puts the dashboard
 frontend/               the dashboard, a workspace of the root package.json
+tests/                  the end-to-end tests of a running server
+playwright.config.ts    starts bin/duorabbit for them, or takes the address of another server
 eslint.config.mts       the lint rules for all TypeScript and Vue, also outside frontend/
 ```
 
@@ -42,6 +45,10 @@ eslint.config.mts       the lint rules for all TypeScript and Vue, also outside 
 - `make fmt` fixes the formatting: gofumpt and goimports for Go, Oxfmt for the rest.
 - `make check` runs every check and leaves tracked files alone. CI runs exactly this command. It needs
   neither Docker nor a built dashboard.
+- `make e2e` builds the binary, installs Chromium and runs the end-to-end tests. The binary gets a free
+  port and a temporary data directory, so a running `make run` is not in the way.
+- `SERVER_ADDR=127.0.0.1:8090 bun --bun playwright test` runs the same tests against a server that is
+  already there and starts nothing; `make e2e` has to run once before it, for the packages and Chromium.
 
 Commands that need JavaScript packages install them from `bun.lock` themselves, and the tools for Go
 run through `go run` at the version in the `Makefile`.
@@ -63,10 +70,13 @@ run through `go run` at the version in the `Makefile`.
 
 - Test what is visible from outside: an HTTP answer, an exit, a line of the log. A test should survive
   a change of the internal structure.
-- Go tests start the whole program through `run`, with their own environment, data directory and
-  dashboard files, and talk to it over real HTTP. They do not need a built dashboard.
+- `tests/` covers what a browser or an HTTP client sees. These tests know the address of the server and
+  nothing else about it: the same ones run against the binary and the container.
+- Go tests cover the rest: settings, storage, logs, the stop. They start the whole program through
+  `run`, with their own environment, data directory and dashboard files, and talk to it over real HTTP.
+  They do not need a built dashboard.
 - The databases in tests are real, in a temporary directory.
-- Tests use the standard `testing` package alone.
+- Go tests use the standard `testing` package alone.
 - A bug fix starts with a test that shows the bug.
 
 ## Logs
