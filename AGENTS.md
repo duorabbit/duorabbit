@@ -49,6 +49,7 @@ eslint.config.mts       the lint rules for all TypeScript and Vue, also outside 
   port and a temporary data directory, so a running `make run` is not in the way.
 - `SERVER_ADDR=127.0.0.1:8090 bun --bun playwright test` runs the same tests against a server that is
   already there and starts nothing; `make e2e` has to run once before it, for the packages and Chromium.
+  CI does this with the container of `compose.yaml`.
 
 Commands that need JavaScript packages install them from `bun.lock` themselves, and the tools for Go
 run through `go run` at the version in the `Makefile`.

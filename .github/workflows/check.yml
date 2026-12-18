@@ -28,3 +28,24 @@ jobs:
         with:
           bun-version-file: package.json
       - run: make check
+
+  # The end-to-end tests on the container that people run, not on a binary built for the tests.
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - run: docker compose up --build --detach
+      # Docker accepts connections before the server listens and then drops them.
+      - run: curl --fail --silent --show-error --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:8090/livez
+      - run: bun ci
+      - run: bun --bun playwright install --with-deps chromium
+      - run: bun --bun playwright test
+        env:
+          SERVER_ADDR: 127.0.0.1:8090
+      - if: failure()
+        run: docker compose logs
