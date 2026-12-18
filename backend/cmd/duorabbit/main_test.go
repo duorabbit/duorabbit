@@ -1,0 +1,173 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+	"testing/fstest"
+	"time"
+)
+
+func TestProgramIsAlive(t *testing.T) {
+	t.Parallel()
+	url := startProgram(t, map[string]string{}, fstest.MapFS{}).url
+	if status, body := get(t, url+"/livez"); status != http.StatusOK || body != "" {
+		t.Errorf("GET /livez = %d %q, want 200 and no body", status, body)
+	}
+}
+
+func TestWithoutSettingsTheNetworkCannotConnect(t *testing.T) {
+	t.Chdir(t.TempDir())
+	// Whoever holds the port, the program tells in its error which address it wanted.
+	if taken, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:8090"); err == nil {
+		defer taken.Close()
+	}
+	stdout, _ := failToStart(t, nil, map[string]string{})
+	if !strings.Contains(stdout, "listen tcp 127.0.0.1:8090: bind: address already in use") {
+		t.Errorf("the program did not try to listen on 127.0.0.1:8090:\n%s", stdout)
+	}
+	for _, name := range []string{"duorabbit.sqlite", "duorabbit.duckdb"} {
+		if _, err := os.Stat(filepath.Join("data", name)); err != nil {
+			t.Errorf("the default data directory: %v", err)
+		}
+	}
+}
+
+func TestAnyArgumentIsAnError(t *testing.T) {
+	t.Parallel()
+	for _, argument := range []string{"serve", "--help", ""} {
+		_, stderr := failToStart(t, []string{argument}, map[string]string{
+			"HTTP_ADDR": "127.0.0.1:0", "DATA_DIR": t.TempDir(),
+		})
+		if want := fmt.Sprintf("unknown argument %q", argument); !strings.Contains(stderr, want) {
+			t.Errorf("stderr has no %s:\n%s", want, stderr)
+		}
+	}
+}
+
+func TestProgramKeepsBothDatabasesInTheDataDirectory(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "missing", "data")
+	startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{}).stop()
+
+	// Neither of these opens creates a missing file.
+	sqlite := filepath.Join(dir, "duorabbit.sqlite")
+	if mode := queryString(t, "sqlite", "file:"+sqlite+"?mode=ro", "PRAGMA journal_mode"); mode != "wal" {
+		t.Errorf("the journal mode of SQLite is %q, want wal", mode)
+	}
+	duckdb := filepath.Join(dir, "duorabbit.duckdb")
+	if name := queryString(t, "duckdb", duckdb+"?access_mode=read_only", "SELECT current_database()"); name != "duorabbit" {
+		t.Errorf("DuckDB calls its database %q, want duorabbit", name)
+	}
+}
+
+func TestRootAnswersWithThePageOfTheDashboard(t *testing.T) {
+	t.Parallel()
+	const page = "<title>the dashboard</title>"
+	files := fstest.MapFS{"dist/dashboard/index.html": {Data: []byte(page)}}
+	url := startProgram(t, map[string]string{}, files).url
+	if status, body := get(t, url+"/"); status != http.StatusOK || body != page {
+		t.Errorf("GET / = %d %q, want 200 and the page", status, body)
+	}
+}
+
+// failToStart runs a program that must refuse to start and returns what it wrote. The time is
+// limited: if the program starts by mistake, the test fails instead of hanging.
+func failToStart(t *testing.T, args []string, environ map[string]string) (stdout, stderr string) {
+	t.Helper()
+	ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
+	defer stop()
+	var out, errOut bytes.Buffer
+	if err := run(ctx, args, environ, streams{out: &out, err: &errOut}, fstest.MapFS{}); err == nil {
+		t.Errorf("run with the arguments %q and the settings %q returned no error", args, environ)
+	}
+	return out.String(), errOut.String()
+}
+
+type program struct {
+	url  string
+	stop func()
+}
+
+// startProgram runs the program on a free port. It stops at the end of the test at the latest.
+func startProgram(t *testing.T, environ map[string]string, files fstest.MapFS) program {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	logReader, logWriter := io.Pipe()
+	environ["HTTP_ADDR"] = "127.0.0.1:0"
+	if environ["DATA_DIR"] == "" {
+		environ["DATA_DIR"] = t.TempDir()
+	}
+	go func() {
+		// Closing with the error of run hands it over to whoever reads the log.
+		logWriter.CloseWithError(run(ctx, nil, environ, streams{out: logWriter, err: io.Discard}, files))
+	}()
+
+	lines := bufio.NewReader(logReader)
+	line, err := lines.ReadString('\n')
+	if err != nil {
+		t.Fatalf("the log ended before the address: %v", err)
+	}
+	started := regexp.MustCompile(`level=INFO msg=listening addr=(127\.0\.0\.1:\d+)\n$`).FindStringSubmatch(line)
+	if started == nil {
+		t.Fatalf("the first line of the log does not tell the address: %s", line)
+	}
+
+	// A pipe has no buffer: the program would block on its next log line if nobody read it.
+	exited := make(chan error, 1)
+	go func() {
+		_, err := io.Copy(io.Discard, lines)
+		exited <- err
+	}()
+	stop := sync.OnceFunc(func() {
+		cancel()
+		if err := <-exited; err != nil {
+			t.Errorf("run after the stop signal: %v", err)
+		}
+	})
+	t.Cleanup(stop)
+	return program{url: "http://" + started[1], stop: stop}
+}
+
+func queryString(t *testing.T, driver, source, query string) (value string) {
+	t.Helper()
+	db, err := sql.Open(driver, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = db.QueryRowContext(t.Context(), query).Scan(&value)
+	if err = errors.Join(err, db.Close()); err != nil {
+		t.Fatalf("%s %s: %v", driver, source, err)
+	}
+	return value
+}
+
+func get(t *testing.T, url string) (status int, body string) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, url, http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content, err := io.ReadAll(resp.Body)
+	if err = errors.Join(err, resp.Body.Close()); err != nil {
+		t.Fatal(err)
+	}
+	return resp.StatusCode, string(content)
+}

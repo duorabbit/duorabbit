@@ -1,0 +1,10 @@
+.DS_Store
+node_modules/
+
+# make build and make run
+/bin/
+/data/
+
+# The frontend builds into the folder that Go embeds; the placeholder lets Go compile without a build.
+/backend/internal/ui/dist/*
+!/backend/internal/ui/dist/.gitkeep
