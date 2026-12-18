@@ -4,6 +4,7 @@
 !bun.lock
 !frontend/package.json
 !frontend/nuxt.config.ts
+!frontend/tsconfig.json
 !frontend/app/
 !backend/go.mod
 !backend/go.sum

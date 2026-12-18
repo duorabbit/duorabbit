@@ -1,10 +1,18 @@
 {
   "name": "duorabbit",
   "private": true,
+  "workspaces": [
+    "frontend"
+  ],
   "type": "module",
-  "packageManager": "bun@1.5.0",
-  "workspaces": ["frontend"],
   "scripts": {
     "dev": "bun ci && bun run --cwd frontend dev"
-  }
+  },
+  "devDependencies": {
+    "eslint": "10.17.0",
+    "oxfmt": "0.83.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.76.0"
+  },
+  "packageManager": "bun@1.5.0"
 }
