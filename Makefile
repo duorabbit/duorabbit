@@ -2,20 +2,31 @@
 GOLANGCI_LINT := go -C backend run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
 GOVULNCHECK   := go -C backend run golang.org/x/vuln/cmd/govulncheck@v1.11.0
 GITLEAKS      := go run github.com/zricethezav/gitleaks/v8@v8.30.1
+OAPI_CODEGEN  := go -C backend run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.9.0 \
+	-config internal/server/contract/oapi-codegen.yaml
+
+# bun.lock has the version of this one.
+OPENAPI_TS := bun --bun run --cwd frontend openapi-typescript ../api/openapi.yaml -o app/contract.gen.ts
 
 GO_VERSION  = $(shell sed -n 's/^go //p' backend/go.mod)
 BUN_VERSION = $(shell sed -n 's/.*"packageManager": "bun@\([^"]*\)".*/\1/p' package.json)
 
-.PHONY: run build fmt check e2e
+.PHONY: run generate build fmt check e2e
 
 run: export DATA_DIR ?= $(CURDIR)/data
 run:
 	go -C backend run ./cmd/duorabbit
 
+generate:
+	bun ci
+	$(OAPI_CODEGEN) -o internal/server/contract/contract.gen.go ../api/openapi.yaml
+	$(OPENAPI_TS)
+
 build:
 	bun ci
 	bun run --cwd frontend build
-	go -C backend build -o ../bin/duorabbit ./cmd/duorabbit
+	go -C backend build -ldflags "-X main.version=$$(git describe --tags --always --dirty)" \
+		-o ../bin/duorabbit ./cmd/duorabbit
 
 fmt:
 	bun ci
@@ -42,6 +53,11 @@ check:
 	go -C backend mod tidy -diff
 	$(GOLANGCI_LINT) run
 	bun ci
+# Without -o oapi-codegen prints the code.
+	@{ $(OAPI_CODEGEN) ../api/openapi.yaml | diff -u backend/internal/server/contract/contract.gen.go - && \
+		$(OPENAPI_TS) --check; } || { \
+		echo 'The generated code does not match api/openapi.yaml: run "make generate" and commit the result.'; \
+		exit 1; }
 	bun --bun oxfmt --check
 # The type check writes frontend/.nuxt, and ESLint reads its configuration from there.
 	bun --bun run --cwd frontend nuxt typecheck

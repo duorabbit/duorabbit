@@ -1,0 +1,46 @@
+openapi: 3.0.3
+info:
+  title: duorabbit
+  version: '1'
+  description: |
+    Every operation under `/api/` is described here; any other address or method there is
+    `route_not_found`. An error has the body `{"code": "..."}`. No answer is cached:
+    `Cache-Control: no-store`.
+paths:
+  /api/version:
+    get:
+      operationId: getVersion
+      summary: The version of the running server
+      responses:
+        '200':
+          description: The version that the server was built with.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Version' }
+        default: { $ref: '#/components/responses/Error' }
+components:
+  responses:
+    Error:
+      description: The request failed, and the code tells why.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Version:
+      type: object
+      required: [version]
+      properties:
+        version:
+          type: string
+          description: The output of `git describe`, or `dev` for a build that was given no version.
+          example: v1.2.3
+    Error:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          description: |
+            `route_not_found` (404) means that there is no such operation, `internal_error` (500) that
+            the server failed.
+          enum: [route_not_found, internal_error]

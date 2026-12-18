@@ -8,15 +8,16 @@ import (
 	"net/http"
 )
 
-// NewRouter serves the dashboard from files, which are laid out like ui.Files, and warns if they
-// have none.
-func NewRouter(files fs.FS, logger *slog.Logger) (*http.ServeMux, error) {
+// NewRouter serves the API, which reports the given version, and the dashboard from files, which are
+// laid out like ui.Files. It warns if they have none.
+func NewRouter(version string, files fs.FS, logger *slog.Logger) (*http.ServeMux, error) {
 	dashboard, err := fs.Sub(files, "dist/dashboard")
 	if err != nil {
 		return nil, fmt.Errorf("find the dashboard: %w", err)
 	}
 	router := http.NewServeMux()
 	router.HandleFunc("GET /livez", live)
+	addAPI(router, version)
 	router.Handle("/", serveDashboard(dashboard, logger))
 	return router, nil
 }

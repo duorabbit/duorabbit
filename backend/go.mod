@@ -5,11 +5,13 @@ go 1.27.5
 require (
 	github.com/caarlos0/env/v11 v11.4.2
 	github.com/duckdb/duckdb-go/v2 v2.20001.0
+	github.com/oapi-codegen/runtime v1.10.0
 	modernc.org/sqlite v1.64.0
 )
 
 require (
 	github.com/apache/arrow-go/v18 v18.5.2 // indirect
+	github.com/apapsch/go-jsonmerge/v2 v2.0.0 // indirect
 	github.com/duckdb/duckdb-go-bindings v0.20001.0 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
 	github.com/go-viper/mapstructure/v2 v2.5.0 // indirect

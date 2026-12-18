@@ -103,6 +103,9 @@ func TestWithoutABuiltDashboardTheProgramTellsHowToGetOne(t *testing.T) {
 	if status, _ := get(t, p.url+"/livez"); status != http.StatusOK {
 		t.Errorf("GET /livez = %d, want 200", status)
 	}
+	if status, body := get(t, p.url+"/api/version"); status != http.StatusOK || body != `{"version":"v1.2.3"}`+"\n" {
+		t.Errorf("GET /api/version = %d %q, want 200 and the version of the program", status, body)
+	}
 }
 
 // failToStart runs a program that must refuse to start and returns what it wrote. The time is
@@ -112,7 +115,7 @@ func failToStart(t *testing.T, args []string, environ map[string]string) (stdout
 	ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
 	defer stop()
 	var out, errOut bytes.Buffer
-	if err := run(ctx, args, environ, streams{out: &out, err: &errOut}, fstest.MapFS{}); err == nil {
+	if err := run(ctx, "v1.2.3", args, environ, streams{out: &out, err: &errOut}, fstest.MapFS{}); err == nil {
 		t.Errorf("run with the arguments %q and the settings %q returned no error", args, environ)
 	}
 	return out.String(), errOut.String()
@@ -135,7 +138,7 @@ func startProgram(t *testing.T, environ map[string]string, files fstest.MapFS) p
 	}
 	go func() {
 		// Closing with the error of run hands it over to whoever reads the log.
-		logWriter.CloseWithError(run(ctx, nil, environ, streams{out: logWriter, err: io.Discard}, files))
+		logWriter.CloseWithError(run(ctx, "v1.2.3", nil, environ, streams{out: logWriter, err: io.Discard}, files))
 	}()
 
 	lines := bufio.NewReader(logReader)
