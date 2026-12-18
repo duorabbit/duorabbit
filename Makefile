@@ -1,4 +1,12 @@
-.PHONY: run build
+# go run gives everyone the same version of a tool and checks it against the Go checksum database.
+GOLANGCI_LINT := go -C backend run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
+GOVULNCHECK   := go -C backend run golang.org/x/vuln/cmd/govulncheck@v1.11.0
+GITLEAKS      := go run github.com/zricethezav/gitleaks/v8@v8.30.1
+
+GO_VERSION  = $(shell sed -n 's/^go //p' backend/go.mod)
+BUN_VERSION = $(shell sed -n 's/.*"packageManager": "bun@\([^"]*\)".*/\1/p' package.json)
+
+.PHONY: run build fmt check
 
 run: export DATA_DIR ?= $(CURDIR)/data
 run:
@@ -8,3 +16,36 @@ build:
 	bun ci
 	bun run --cwd frontend build
 	go -C backend build -o ../bin/duorabbit ./cmd/duorabbit
+
+fmt:
+	bun ci
+	bun --bun oxfmt
+	$(GOLANGCI_LINT) fmt
+
+check:
+# gitleaks finds nothing and succeeds when git fails or the history is cut off.
+	@test "$$(git rev-parse --is-shallow-repository)" = false || { \
+		echo 'The search for secrets needs the whole history: git fetch --unshallow'; exit 1; }
+	@test -z "$$(git ls-files docs)" || { \
+		echo 'Remove docs/ from git: the documentation lives in duorabbit/website.'; exit 1; }
+	@for image in 'golang:$(GO_VERSION)' 'oven/bun:$(BUN_VERSION)'; do \
+		found=$$(grep -oE "$${image%:*}:[^-@ ]+" Dockerfile | sort -u); \
+		test "$$found" = "$$image" || { \
+			echo "Dockerfile builds on \"$$found\", but backend/go.mod and package.json ask for $$image."; \
+			exit 1; }; \
+	done
+	@test "$$(bun --version)" = '$(BUN_VERSION)' || { \
+		echo 'The checks need Bun $(BUN_VERSION): curl -fsSL https://bun.com/install | bash -s bun-v$(BUN_VERSION)'; \
+		exit 1; }
+# Without HEAD gitleaks also reads the other local branches.
+	$(GITLEAKS) git --redact --verbose --no-banner --log-opts=HEAD
+	go -C backend mod tidy -diff
+	$(GOLANGCI_LINT) run
+	bun ci
+	bun --bun oxfmt --check
+# The type check writes frontend/.nuxt, and ESLint reads its configuration from there.
+	bun --bun run --cwd frontend nuxt typecheck
+	bun --bun tsc
+	bun --bun eslint --max-warnings=0
+	go -C backend test -race -shuffle=on ./...
+	$(GOVULNCHECK) ./...
