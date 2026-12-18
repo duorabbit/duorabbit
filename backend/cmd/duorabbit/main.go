@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/caarlos0/env/v11"
 
@@ -49,7 +50,7 @@ func run(ctx context.Context, args []string, environ map[string]string, std stre
 func serve(ctx context.Context, cfg config, files fs.FS, logger *slog.Logger) (err error) {
 	router, err := server.NewRouter(files)
 	if err != nil {
-		return err
+		return fmt.Errorf("set up the routes: %w", err)
 	}
 	data, err := openStorage(ctx, cfg.DataDir)
 	if err != nil {
@@ -66,7 +67,7 @@ func listenAndServe(ctx context.Context, addr string, handler http.Handler, logg
 	}
 	logger.InfoContext(ctx, "listening", "addr", listener.Addr().String())
 
-	httpServer := &http.Server{Handler: handler}
+	httpServer := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
 	failed := make(chan error, 1)
 	go func() { failed <- httpServer.Serve(listener) }()
 	select {

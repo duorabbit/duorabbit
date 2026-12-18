@@ -32,7 +32,11 @@ func TestWithoutSettingsTheNetworkCannotConnect(t *testing.T) {
 	t.Chdir(t.TempDir())
 	// Whoever holds the port, the program tells in its error which address it wanted.
 	if taken, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:8090"); err == nil {
-		defer taken.Close()
+		t.Cleanup(func() {
+			if err = taken.Close(); err != nil {
+				t.Error(err)
+			}
+		})
 	}
 	stdout, _ := failToStart(t, nil, map[string]string{})
 	if !strings.Contains(stdout, "listen tcp 127.0.0.1:8090: bind: address already in use") {
