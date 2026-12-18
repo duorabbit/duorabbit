@@ -48,7 +48,7 @@ func run(ctx context.Context, args []string, environ map[string]string, std stre
 }
 
 func serve(ctx context.Context, cfg config, files fs.FS, logger *slog.Logger) (err error) {
-	router, err := server.NewRouter(files)
+	router, err := server.NewRouter(files, logger)
 	if err != nil {
 		return fmt.Errorf("set up the routes: %w", err)
 	}

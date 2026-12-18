@@ -87,6 +87,24 @@ func TestRootAnswersWithThePageOfTheDashboard(t *testing.T) {
 	}
 }
 
+func TestWithoutABuiltDashboardTheProgramTellsHowToGetOne(t *testing.T) {
+	t.Parallel()
+	p := startProgram(t, map[string]string{}, fstest.MapFS{})
+	if !strings.Contains(p.startLog, "level=WARN") {
+		t.Errorf("the log has no warning:\n%s", p.startLog)
+	}
+	for _, path := range []string{"/", "/sites/example.com"} {
+		status, body := get(t, p.url+path)
+		if status != http.StatusServiceUnavailable ||
+			!strings.Contains(body, "make build") || !strings.Contains(body, "bun run dev") {
+			t.Errorf("GET %s = %d %q, want 503 and both ways to get the dashboard", path, status, body)
+		}
+	}
+	if status, _ := get(t, p.url+"/livez"); status != http.StatusOK {
+		t.Errorf("GET /livez = %d, want 200", status)
+	}
+}
+
 // failToStart runs a program that must refuse to start and returns what it wrote. The time is
 // limited: if the program starts by mistake, the test fails instead of hanging.
 func failToStart(t *testing.T, args []string, environ map[string]string) (stdout, stderr string) {
@@ -101,8 +119,9 @@ func failToStart(t *testing.T, args []string, environ map[string]string) (stdout
 }
 
 type program struct {
-	url  string
-	stop func()
+	url      string
+	startLog string // up to the line with the address
+	stop     func()
 }
 
 // startProgram runs the program on a free port. It stops at the end of the test at the latest.
@@ -120,13 +139,16 @@ func startProgram(t *testing.T, environ map[string]string, files fstest.MapFS) p
 	}()
 
 	lines := bufio.NewReader(logReader)
-	line, err := lines.ReadString('\n')
-	if err != nil {
-		t.Fatalf("the log ended before the address: %v", err)
-	}
-	started := regexp.MustCompile(`level=INFO msg=listening addr=(127\.0\.0\.1:\d+)\n$`).FindStringSubmatch(line)
-	if started == nil {
-		t.Fatalf("the first line of the log does not tell the address: %s", line)
+	address := regexp.MustCompile(`level=INFO msg=listening addr=(127\.0\.0\.1:\d+)\n$`)
+	var startLog string
+	var started []string
+	for started == nil {
+		line, err := lines.ReadString('\n')
+		if err != nil {
+			t.Fatalf("the log ended before the address: %v\n%s", err, startLog)
+		}
+		startLog += line
+		started = address.FindStringSubmatch(line)
 	}
 
 	// A pipe has no buffer: the program would block on its next log line if nobody read it.
@@ -142,7 +164,7 @@ func startProgram(t *testing.T, environ map[string]string, files fstest.MapFS) p
 		}
 	})
 	t.Cleanup(stop)
-	return program{url: "http://" + started[1], stop: stop}
+	return program{url: "http://" + started[1], startLog: startLog, stop: stop}
 }
 
 func queryString(t *testing.T, driver, source, query string) (value string) {
