@@ -7,6 +7,11 @@ export default defineNuxtConfig({
   eslint: { config: { autoInit: false, rootDir: '..' } },
   app: { head: { title: 'duorabbit', htmlAttrs: { lang: 'en' } } },
   typescript: { appTsConfig: { vueCompilerOptions: { strictTemplates: true } } },
-  // Go embeds the build from here, so there is no copy step to forget.
-  nitro: { output: { publicDir: '../backend/internal/ui/dist/dashboard' } },
+  nitro: {
+    // Go embeds the build from here, so there is no copy step to forget.
+    output: { publicDir: '../backend/internal/ui/dist/dashboard' },
+    // The server of make run. Nitro cuts the key off the address, so the target repeats it; without
+    // the last slash /api/ would redirect to itself for ever.
+    devProxy: { '/api': 'http://127.0.0.1:8090/api/' },
+  },
 })
