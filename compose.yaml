@@ -1,7 +1,9 @@
 name: duorabbit # the volume is named after it; without it a renamed folder would start with empty data
 services:
   duorabbit:
-    build: .
+    build:
+      context: .
+      args: [VERSION] # from the environment; without it the dashboard shows "dev"
     ports: ['127.0.0.1:8090:8090']
     volumes: [data:/data]
     restart: unless-stopped

@@ -11,9 +11,11 @@ FROM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e8
 WORKDIR /src/backend
 COPY backend .
 COPY --from=frontend /src/backend/internal/ui/dist internal/ui/dist
+# The context has no git history to take the version from.
+ARG VERSION
 # The caches spare "go mod download", which would also fetch DuckDB for every other platform.
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
-	go build -o /duorabbit ./cmd/duorabbit
+	go build -ldflags "-X main.version=$VERSION" -o /duorabbit ./cmd/duorabbit
 RUN mkdir /data
 
 # The same Debian as above: the binary needs its C and C++ libraries.

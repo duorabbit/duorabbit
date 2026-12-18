@@ -36,12 +36,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # the version comes from the tags
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
-      - run: docker compose up --build --detach
+      - run: VERSION=$(git describe --tags --always --dirty) docker compose up --build --detach
       # Docker accepts connections before the server listens and then drops them.
       - run: curl --fail --silent --show-error --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:8090/livez
+      # The tests compare the page with the API, and both would say "dev" if the version got lost.
+      - run: curl --fail --silent --show-error http://127.0.0.1:8090/api/version | grep --fixed-strings "\"$(git describe --tags --always --dirty)\""
       - run: bun ci
       - run: bun --bun playwright install --with-deps chromium
       - run: bun --bun playwright test
