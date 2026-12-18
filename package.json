@@ -1,0 +1,10 @@
+{
+  "name": "duorabbit",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.5.0",
+  "workspaces": ["frontend"],
+  "scripts": {
+    "dev": "bun ci && bun run --cwd frontend dev"
+  }
+}

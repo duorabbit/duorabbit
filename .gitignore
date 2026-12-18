@@ -1,5 +1,9 @@
 .DS_Store
 node_modules/
+/frontend/.nuxt/
+/frontend/.output/
+# Nuxt links it to the folder of the build.
+/frontend/dist
 
 # make build and make run
 /bin/
