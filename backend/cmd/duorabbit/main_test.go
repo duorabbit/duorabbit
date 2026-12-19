@@ -308,7 +308,7 @@ func TestStopLetsARunningRequestFinish(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		outcome := stopDuringRequest(t, func(w http.ResponseWriter, r *http.Request, data storage) {
-			time.Sleep(7 * time.Second)
+			time.Sleep(7999 * time.Millisecond) // net/http looks for the end only twice a second
 			if err := ping(r.Context(), data); err != nil {
 				t.Errorf("the request lost the databases: %v", err)
 			}

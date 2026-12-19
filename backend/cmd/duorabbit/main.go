@@ -112,7 +112,11 @@ func serve(
 	// ctx can be done already, and Shutdown would give up at once with it.
 	limited, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishLimit)
 	defer cancel()
-	if unfinished := httpServer.Shutdown(limited); unfinished != nil {
+	unfinished := httpServer.Shutdown(limited) // checks only every 500 ms
+	if errors.Is(unfinished, context.DeadlineExceeded) {
+		unfinished = httpServer.Shutdown(limited) // out of time it checks once and does not wait
+	}
+	if unfinished != nil {
 		err = errors.Join(err, fmt.Errorf("finish the running requests: %w", unfinished), httpServer.Close())
 	}
 	ended := make(chan struct{})
