@@ -15,6 +15,9 @@ BUN_VERSION = $(shell sed -n 's/.*"packageManager": "bun@\([^"]*\)".*/\1/p' pack
 
 .PHONY: run generate build fmt check e2e
 
+# CodeQL builds the Go code with a plain "make" and would wait for the server of "make run" forever.
+.DEFAULT_GOAL := build
+
 run: export DATA_DIR ?= $(CURDIR)/data
 run:
 	go -C backend run ./cmd/duorabbit
