@@ -5,13 +5,13 @@ README.
 
 ## Before your first pull request
 
-- duorabbit has two licences: MIT for `packages/tracker` and AGPL-3.0 for everything else. Your change
+- duoRabbit has two licences: MIT for `packages/tracker` and AGPL-3.0 for everything else. Your change
   comes under the licence of the part that it touches.
 - You sign a [Contributor License Agreement](https://cla-assistant.io/duorabbit/duorabbit) (CLA) once. CLA
   Assistant asks for it in your first pull request, and without it the change cannot be merged.
-- Under the CLA you keep the copyright to your work and give duorabbit the right to license it under any
+- Under the CLA you keep the copyright to your work and give duoRabbit the right to license it under any
   other terms too, commercial ones included. Your work also stays under the licence that it came in
-  under. This lets duorabbit change its licence later without asking every contributor.
+  under. This lets duoRabbit change its licence later without asking every contributor.
 - If a part of your change is not your own work, say in the pull request whose it is, where it comes from
   and under which licence.
 

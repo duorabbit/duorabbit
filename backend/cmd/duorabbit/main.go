@@ -1,4 +1,4 @@
-// Command duorabbit runs the duorabbit server.
+// Command duorabbit runs the duoRabbit server.
 package main
 
 import (

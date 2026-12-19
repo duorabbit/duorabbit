@@ -1,6 +1,6 @@
-# duorabbit
+# duoRabbit
 
-duorabbit is open-source, anonymous web analytics that you run on your own server.
+duoRabbit is open-source, anonymous web analytics that you run on your own server.
 
 **It is in early development and does not collect analytics yet.** Today it is one program that opens
 its databases, shows a dashboard page with the version of the server, and serves a tracker script that
@@ -90,5 +90,5 @@ bun --bun playwright install --with-deps chromium
 
 ## Licence
 
-duorabbit is under [AGPL-3.0](LICENSE), except for the tracker, the script that sites embed:
+duoRabbit is under [AGPL-3.0](LICENSE), except for the tracker, the script that sites embed:
 `packages/tracker` is under [MIT](packages/tracker/LICENSE).

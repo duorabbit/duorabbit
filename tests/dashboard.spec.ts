@@ -14,7 +14,7 @@ test('the root shows the dashboard and talks to its own server alone', async ({
 
   await page.goto('/', { waitUntil: 'networkidle' })
 
-  await expect(page.getByRole('heading', { name: 'duorabbit' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'duoRabbit' })).toBeVisible()
   expect(errors).toEqual([])
   expect(requested.filter((url) => new URL(url).origin !== baseURL)).toEqual([])
 })
@@ -22,7 +22,7 @@ test('the root shows the dashboard and talks to its own server alone', async ({
 test('any address of the dashboard opens the application directly', async ({ page }) => {
   const response = await page.goto('/sites/example.com/settings')
   expect(response?.status()).toBe(200)
-  await expect(page.getByRole('heading', { name: 'duorabbit' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'duoRabbit' })).toBeVisible()
 })
 
 for (const path of ['/_nuxt/missing.js', '/_nuxt/', '/_nuxt', '/_nuxt/builds', '/_nuxt/builds/']) {
