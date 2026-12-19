@@ -98,6 +98,8 @@ run through `go run` at the version in the `Makefile`.
   `run`, with their own environment, data directory and dashboard files, and talk to it over real HTTP.
   They do not need a built dashboard.
 - The databases in tests are real, in a temporary directory.
+- Run the Go tests as an ordinary user: root may write to read-only files, so a test of them fails on
+  purpose.
 - Go tests use the standard `testing` package alone.
 - A bug fix starts with a test that shows the bug.
 

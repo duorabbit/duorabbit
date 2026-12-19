@@ -9,9 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -20,6 +22,17 @@ import (
 	"testing/fstest"
 	"time"
 )
+
+// runAsProgram in the environment turns the test binary into the program itself.
+const runAsProgram = "DUORABBIT_TEST_RUN_AS_PROGRAM"
+
+func TestMain(m *testing.M) {
+	if os.Getenv(runAsProgram) != "" {
+		main()
+		return
+	}
+	m.Run()
+}
 
 func TestProgramIsAlive(t *testing.T) {
 	t.Parallel()
@@ -141,6 +154,117 @@ func TestProgramKeepsBothDatabasesInTheDataDirectory(t *testing.T) {
 	duckdb := filepath.Join(dir, "duorabbit.duckdb")
 	if name := queryString(t, "duckdb", duckdb+"?access_mode=read_only", "SELECT current_database()"); name != "duorabbit" {
 		t.Errorf("DuckDB calls its database %q, want duorabbit", name)
+	}
+}
+
+func TestOnlyANewDataDirectoryGetsPermissions(t *testing.T) {
+	t.Parallel()
+	missing, existing := filepath.Join(t.TempDir(), "data"), t.TempDir()
+	if err := os.Chmod(existing, 0o755); err != nil { //nolint:gosec // the point is that others can read it
+		t.Fatal(err)
+	}
+	for dir, want := range map[string]fs.FileMode{missing: 0o700, existing: 0o755} {
+		startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
+		info, err := os.Stat(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if mode := info.Mode().Perm(); mode != want {
+			t.Errorf("the permissions of %s are %o, want %o", dir, mode, want)
+		}
+	}
+}
+
+func TestProgramDoesNotStartWhereItCannotWrite(t *testing.T) {
+	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Fatal("root may write to read-only files: run the tests as an ordinary user")
+	}
+	for name, test := range map[string]struct {
+		used     bool
+		readOnly string // in the data directory
+		cause    string
+	}{
+		"new directory":  {false, ".", "Permission denied"},
+		"used directory": {true, ".", "attempt to write a readonly database"},
+		"SQLite file":    {true, "duorabbit.sqlite", "attempt to write a readonly database"},
+		"DuckDB file":    {true, "duorabbit.duckdb", "Permission denied"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			settings := map[string]string{"HTTP_ADDR": "127.0.0.1:0", "DATA_DIR": t.TempDir()}
+			if test.used {
+				startProgram(t, settings, fstest.MapFS{}).stop()
+			}
+			readOnly := filepath.Join(settings["DATA_DIR"], test.readOnly)
+			if err := os.Chmod(readOnly, 0o500); err != nil { //nolint:gosec // a directory needs the x bit
+				t.Fatal(err)
+			}
+			stdout, _ := failToStart(t, nil, settings)
+			if !strings.Contains(stdout, settings["DATA_DIR"]) || !strings.Contains(stdout, test.cause) {
+				t.Errorf("the log does not name %s and %q:\n%s", settings["DATA_DIR"], test.cause, stdout)
+			}
+
+			if err := os.Chmod(readOnly, 0o700); err != nil { //nolint:gosec // a directory needs the x bit
+				t.Fatal(err)
+			}
+			startProgram(t, settings, fstest.MapFS{}) // the refusal left the data usable
+		})
+	}
+}
+
+func TestSecondCopyStopsAndLeavesTheFirstAlone(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	first := startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
+
+	// Inside one process DuckDB opens its file twice, so the second copy needs a process of its own.
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
+	defer stop()
+	second := exec.CommandContext(ctx, executable) //nolint:gosec // it is this test binary
+	second.Env = []string{runAsProgram + "=1", "HTTP_ADDR=127.0.0.1:0", "DATA_DIR=" + dir}
+	output, err := second.CombinedOutput()
+	if exit, ok := errors.AsType[*exec.ExitError](err); !ok || exit.ExitCode() != 1 {
+		t.Errorf("the second copy ended with %v, want the exit code 1", err)
+	}
+	if !strings.Contains(string(output), dir) || !strings.Contains(string(output), "Conflicting lock is held") {
+		t.Errorf("the second copy does not name %s and the lock:\n%s", dir, output)
+	}
+
+	if status, _ := get(t, first.url+"/livez"); status != http.StatusOK {
+		t.Errorf("GET /livez of the first copy = %d, want 200", status)
+	}
+	first.stop()
+	startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
+}
+
+func TestSQLiteStaysUntouchedWhenDuckDBDoesNotOpen(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "duorabbit.duckdb"), []byte("not a database"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	failToStart(t, nil, map[string]string{"HTTP_ADDR": "127.0.0.1:0", "DATA_DIR": dir})
+	if _, err := os.Stat(filepath.Join(dir, "duorabbit.sqlite")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the state of duorabbit.sqlite is %v, want no such file", err)
+	}
+}
+
+func TestDuckDBTakesNoExtensionsFromTheNetwork(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
+	// Inside one process this is the database of the program, and DuckDB refuses options that differ.
+	source := filepath.Join(dir, "duorabbit.duckdb") +
+		"?autoinstall_known_extensions=false&autoload_known_extensions=false"
+	settings := queryString(t, "duckdb", source,
+		"SELECT concat_ws(' ', current_setting('autoinstall_known_extensions'), current_setting('autoload_known_extensions'))")
+	if settings != "false false" {
+		t.Errorf("installing and loading of extensions are %q, want false false", settings)
 	}
 }
 

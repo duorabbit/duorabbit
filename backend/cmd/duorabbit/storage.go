@@ -21,11 +21,14 @@ func openStorage(ctx context.Context, dir string) (storage, error) {
 		return storage{}, fmt.Errorf("create the data directory: %w", err)
 	}
 	// DuckDB goes first: it locks its file, so a second copy of the program stops before it touches SQLite.
-	duckdb, err := openDatabase(ctx, "duckdb", filepath.Join(dir, "duorabbit.duckdb"))
+	duckdbFile := filepath.Join(dir, "duorabbit.duckdb")
+	// By default a query can download an extension of DuckDB from the network.
+	const noExtensions = "?autoinstall_known_extensions=false&autoload_known_extensions=false"
+	duckdb, err := sql.Open("duckdb", duckdbFile+noExtensions)
 	if err != nil {
-		return storage{}, err
+		return storage{}, fmt.Errorf("open %s: %w", duckdbFile, err)
 	}
-	sqlite, err := openDatabase(ctx, "sqlite", filepath.Join(dir, "duorabbit.sqlite")+"?_pragma=journal_mode(WAL)")
+	sqlite, err := openSQLite(ctx, filepath.Join(dir, "duorabbit.sqlite"))
 	if err != nil {
 		return storage{}, errors.Join(err, duckdb.Close())
 	}
@@ -36,13 +39,16 @@ func (s storage) close() error {
 	return errors.Join(s.sqlite.Close(), s.duckdb.Close())
 }
 
-func openDatabase(ctx context.Context, driver, source string) (*sql.DB, error) {
-	db, err := sql.Open(driver, source)
+func openSQLite(ctx context.Context, file string) (*sql.DB, error) {
+	db, err := sql.Open("sqlite", file)
 	if err != nil {
-		return nil, fmt.Errorf("open %s: %w", source, err)
+		return nil, fmt.Errorf("open %s: %w", file, err)
 	}
-	if err = db.PingContext(ctx); err != nil { // sql.Open alone does not touch the file
-		return nil, errors.Join(fmt.Errorf("open %s: %w", source, err), db.Close())
+	// Only a write shows that the file is read-only, and 0 is what application_id of a new file is anyway.
+	// The write comes before any read, even a ping: a read would leave read-only -wal and -shm files,
+	// and they would stop the program after the file itself is writable again.
+	if _, err = db.ExecContext(ctx, "PRAGMA application_id = 0; PRAGMA journal_mode = WAL"); err != nil {
+		return nil, errors.Join(fmt.Errorf("open %s: %w", file, err), db.Close())
 	}
 	return db, nil
 }
