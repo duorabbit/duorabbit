@@ -1,6 +1,7 @@
 # Dependabot updates the tools in these modules. One for all would not build: their dependencies conflict.
 go_tool = go -C backend tool -modfile=../tools/$(1)/go.mod $(1)
 GOLANGCI_LINT := $(call go_tool,golangci-lint)
+GOPLS         := $(call go_tool,gopls)
 GOVULNCHECK   := $(call go_tool,govulncheck)
 GITLEAKS      := $(call go_tool,gitleaks)
 OAPI_CODEGEN  := $(call go_tool,oapi-codegen) -config internal/server/contract/oapi-codegen.yaml
@@ -58,6 +59,10 @@ check:
 	$(GITLEAKS) git --redact --verbose --no-banner --log-opts=HEAD ..
 	go -C backend mod tidy -diff
 	$(GOLANGCI_LINT) run
+# What an editor shows for Go, down to the hints: an agent that writes files from the shell does not see it.
+# gopls succeeds whatever it finds.
+	@found=$$($(GOPLS) check -severity=hint $$(cd backend && find . -name '*.go')) && test -z "$$found" || { \
+		printf '%s\n' "$$found"; exit 1; }
 	bun ci
 # Without -o oapi-codegen prints the code.
 	@{ $(OAPI_CODEGEN) ../api/openapi.yaml | diff -u backend/internal/server/contract/contract.gen.go - && \
