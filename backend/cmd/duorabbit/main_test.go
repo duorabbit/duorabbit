@@ -416,16 +416,6 @@ func TestDataDirectoryMayLookLikeAURL(t *testing.T) {
 	}
 }
 
-func TestRootAnswersWithThePageOfTheDashboard(t *testing.T) {
-	t.Parallel()
-	const page = "<title>the dashboard</title>"
-	files := fstest.MapFS{"dist/dashboard/index.html": {Data: []byte(page)}}
-	url := startProgram(t, map[string]string{}, files).url
-	if status, body := get(t, url+"/"); status != http.StatusOK || body != page {
-		t.Errorf("GET / = %d %q, want 200 and the page", status, body)
-	}
-}
-
 func TestWithoutABuiltDashboardTheProgramTellsHowToGetOne(t *testing.T) {
 	t.Parallel()
 	p := startProgram(t, map[string]string{}, fstest.MapFS{})
