@@ -523,7 +523,6 @@ func startProcess(t *testing.T, dir string) (process *exec.Cmd, address string) 
 	return process, address
 }
 
-// readAddress reads the log up to the line with the address.
 func readAddress(t *testing.T, log *bufio.Reader) (startLog, address string) {
 	t.Helper()
 	listening := regexp.MustCompile(`INFO.+listening.+(127\.0\.0\.1:\d+)`)

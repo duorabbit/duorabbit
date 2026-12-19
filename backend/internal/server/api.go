@@ -8,7 +8,6 @@ import (
 	"github.com/duorabbit/duorabbit/backend/internal/server/contract"
 )
 
-// api answers the operations of the contract.
 type api struct {
 	version string
 }
