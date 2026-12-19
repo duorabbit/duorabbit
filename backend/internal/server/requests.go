@@ -5,19 +5,28 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/duorabbit/duorabbit/backend/internal/server/contract"
 )
 
-// Supervise makes httpServer log a line for every request. The log gets nothing that a client sent
-// and no address of a client. Call it when httpServer has its handler.
+// Supervise makes httpServer log a line for every request and go on after one that panics. The log gets
+// nothing that a client sent and no address of a client. Call it when httpServer has its handler.
 func Supervise(httpServer *http.Server, logger *slog.Logger) {
 	httpServer.Handler = logRequests(httpServer.Handler, logger)
 	httpServer.DisableGeneralOptionsHandler = true // it answers "OPTIONS *" past the log
 	httpServer.ErrorLog = slog.NewLogLogger(serverMessages{logger.Handler()}, slog.LevelError)
+	httpServer.ConnContext = func(ctx context.Context, conn net.Conn) context.Context {
+		return context.WithValue(ctx, connectionKey{}, conn)
+	}
 }
+
+type connectionKey struct{}
 
 // serverMessages takes the lines that net/http writes by itself. Some name the address of the client or
 // quote a header, so a text stays only if it is known to do neither. The stack shows where it comes from.
@@ -58,9 +67,44 @@ func logRequests(next http.Handler, logger *slog.Logger) http.Handler {
 			took := time.Since(start) //nolint:forbidigo // the line is about the real time
 			logger.Log(ctx, level, "request", append(fields, "duration_ms", took.Milliseconds())...)
 		}()
-		next.ServeHTTP(sent, r)
+		serveSafely(next, sent, r, logger)
 		aborted = false
 	})
+}
+
+// serveSafely answers a request that ended in a panic. The text of the panic stays out of the log,
+// because it can quote the request, unless it comes from Go itself.
+func serveSafely(next http.Handler, w *answer, r *http.Request, logger *slog.Logger) {
+	ctx := r.Context()
+	defer func() {
+		cause := recover()
+		switch cause {
+		case nil:
+			return
+		case http.ErrAbortHandler:
+			panic(cause)
+		}
+
+		fields := []any{"type", typeOf(cause), "stack", stack()}
+		if err, ok := cause.(runtime.Error); ok {
+			// An index out of range can be a number from the request.
+			fields = append(fields, "error", regexp.MustCompile(`\b\d+\b`).ReplaceAllString(err.Error(), "N"))
+		}
+		logger.ErrorContext(ctx, "request failed", fields...)
+
+		if w.status == 0 {
+			clear(w.Header()) // they describe the answer that never came
+			writeError(w, http.StatusInternalServerError, contract.InternalError)
+			return
+		}
+		// In HTTP/1.0 an answer can end with the connection, so closing it would make a part look whole.
+		// Without lingering the client gets a reset instead.
+		if conn, ok := ctx.Value(connectionKey{}).(*net.TCPConn); ok {
+			_ = conn.SetLinger(0) //nolint:errcheck // fails only on a connection that is broken already
+		}
+		panic(http.ErrAbortHandler) // closes the connection
+	}()
+	next.ServeHTTP(w, r)
 }
 
 // answer remembers the status that the client gets.
@@ -115,6 +159,22 @@ func route(r *http.Request) string {
 		return "unmatched"
 	}
 	return "/" + path
+}
+
+// typeOf also names the types of the errors inside cause: the outer one alone tells little.
+func typeOf(cause any) string {
+	types := []string{fmt.Sprintf("%T", cause)}
+	switch err := cause.(type) {
+	case interface{ Unwrap() error }:
+		if inside := err.Unwrap(); inside != nil {
+			types = append(types, typeOf(inside))
+		}
+	case interface{ Unwrap() []error }:
+		for _, inside := range err.Unwrap() {
+			types = append(types, typeOf(inside))
+		}
+	}
+	return strings.Join(types, ": ")
 }
 
 // stack lists the calls without their arguments. runtime/debug prints those too, and a number from the

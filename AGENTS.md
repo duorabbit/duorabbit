@@ -30,7 +30,7 @@ The licence is AGPL-3.0, except for the tracker: `packages/tracker` is MIT with 
 api/openapi.yaml        the contract: every address under /api/
 backend/                the Go module
   cmd/duorabbit/        the program: reads settings, opens the storage, runs the server
-  internal/server/      the HTTP layer: the routes
+  internal/server/      the HTTP layer: the routes, the request log and what happens after a panic
     contract/           the Go code generated from the contract
   internal/ui/          embeds dist/, where the builds put the dashboard and the tracker
 frontend/               the dashboard, a workspace of the root package.json
@@ -101,7 +101,8 @@ run through `go run` at the version in the `Makefile`.
   `run`, with their own environment, data directory and dashboard files, and talk to it over real HTTP.
   They do not need a built dashboard.
 - The one exception is `startWithTestRoute`: the HTTP server with one more route, for a request that is
-  slower than any real route. What a real route can show is tested through `run`.
+  slower than any real route or that fails. `serveTestRoute` is the same on the real network, with the
+  log. What a real route can show is tested through `run`.
 - A test of an exit code or a signal starts the program as a process of its own, with `startProcess`.
 - The databases in tests are real, in a temporary directory.
 - Run the Go tests as an ordinary user: root may write to read-only files, so a test of them fails on
@@ -115,6 +116,16 @@ The product promises anonymity, and the logs keep that promise at every level, `
 line never holds an IP address, `User-Agent`, `Referer`, the path or parameters of a request, its
 headers, cookies or body. Log the pattern of the route instead of the path. The text of an error or a
 panic can quote a request too, so check it before you log it.
+
+- `server.Supervise` writes the line of each request: method, route, status, duration. A method that HTTP
+  does not know is `OTHER`, an address that the router does not match is `unmatched`. `aborted` marks an
+  answer that was cut off.
+- An error that an operation of the API returns, and a panic in any handler, give the client a 500 with
+  `internal_error` and the log the types of the error and the stack, never the text. Only the text of a
+  panic from Go itself is there, without its numbers. If the answer has already begun, the connection
+  breaks, so that the client does not take a part for the whole.
+- Do not log `debug.Stack()`: it prints the arguments of the calls, and an IP address is readable there.
+- `panic(http.ErrAbortHandler)` ends a request whose client is gone. It is not logged as a failure.
 
 ## Language and commits
 

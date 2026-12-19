@@ -29,7 +29,7 @@ func addAPI(router *http.ServeMux, version string) {
 		ErrorHandlerFunc: internalError,
 	})
 	// Without a method it also takes a known address with another one.
-	router.Handle("/api/", neverCached(http.HandlerFunc(routeNotFound)))
+	router.HandleFunc("/api/", routeNotFound)
 }
 
 func neverCached(next http.Handler) http.Handler {
@@ -44,12 +44,17 @@ func routeNotFound(w http.ResponseWriter, _ *http.Request) {
 }
 
 // internalError takes every error that the generated code reports: no operation has input yet, so none
-// is the fault of the client. The text can quote the request, and by default the client would get it.
-func internalError(w http.ResponseWriter, _ *http.Request, _ error) {
-	writeError(w, http.StatusInternalServerError, contract.InternalError)
+// is the fault of the client. By default the client would get the text, which can quote the request.
+// serveSafely catches the panic: it logs the error without its text and sends the answer.
+func internalError(_ http.ResponseWriter, r *http.Request, err error) {
+	if r.Context().Err() != nil {
+		panic(http.ErrAbortHandler) // the client is gone
+	}
+	panic(err)
 }
 
 func writeError(w http.ResponseWriter, status int, code contract.ErrorCode) {
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(contract.Error{Code: code}); err != nil {

@@ -3,12 +3,16 @@ package main
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net"
 	"net/http"
+	"net/netip"
 	"regexp"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -35,7 +39,7 @@ func TestEveryRequestLeavesOneLine(t *testing.T) {
 		{"CONNECT /api", "level=INFO msg=request method=CONNECT route=unmatched status=307"},
 		{"CONNECT example.com:443", "level=INFO msg=request method=CONNECT route=unmatched status=404"},
 	} {
-		if err := send(t, p.url, test.request+" HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n"); err != nil {
+		if _, err := send(t, p.url, test.request+" HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n"); err != nil {
 			t.Errorf("%s: %v", test.request, err)
 		}
 		want.WriteString(test.line + "\n")
@@ -93,7 +97,7 @@ func TestLogSaysNothingOfTheClient(t *testing.T) {
 			t.Parallel()
 			p := startProgram(t, map[string]string{"LOG_FORMAT": format, "LOG_LEVEL": "debug"}, fstest.MapFS{})
 			for _, request := range slices.Concat(wellFormed, malformed) {
-				if err := send(t, p.url, request); err != nil {
+				if _, err := send(t, p.url, request); err != nil {
 					t.Errorf("%.80q: %v", request, err)
 				}
 			}
@@ -104,6 +108,129 @@ func TestLogSaysNothingOfTheClient(t *testing.T) {
 			wantNone(t, log, "secret", "SECRET", "203.0.113.9", "127.0.0.1")
 		})
 	}
+}
+
+func TestPanicFailsOnlyItsOwnRequest(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct {
+		fail func(r *http.Request, n int)
+		want string // in the line about the failure
+	}{
+		"text": {
+			func(r *http.Request, _ int) { panic(r.RemoteAddr + " sent " + r.URL.RawQuery) },
+			`"type":"string"`,
+		},
+		"error": {
+			func(r *http.Request, _ int) {
+				cause := errors.Join(new(runtime.PanicNilError), io.EOF)
+				panic(fmt.Errorf("%s sent %s: %w", r.RemoteAddr, r.URL.RawQuery, cause))
+			},
+			`"type":"*fmt.wrapError: *errors.joinError: *runtime.PanicNilError: *errors.errorString"`,
+		},
+		"error of Go itself": {
+			func(_ *http.Request, n int) { _ = []int64{1, 2, 3}[n] },
+			`"error":"runtime error: index out of range [N] with length N"`,
+		},
+		// A stack from Go shows the arguments, this one as 0xffff7f000001.
+		"call with the address": {
+			func(r *http.Request, _ int) { failWith(netip.MustParseAddrPort(r.RemoteAddr).Addr()) },
+			"duorabbit.failWith",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			url, stop := serveTestRoute(t, func(_ http.ResponseWriter, r *http.Request) {
+				n, err := strconv.Atoi(r.FormValue("n"))
+				if err != nil {
+					t.Error(err)
+				}
+				test.fail(r, n)
+			})
+			client := &http.Client{Transport: &http.Transport{}} // keeps the connection for the next request
+			status, body, err := fetch(t.Context(), client, url+"/test?n=31337&word=secret")
+			if status != http.StatusInternalServerError || body != `{"code":"internal_error"}`+"\n" || err != nil {
+				t.Errorf("the failed request got %d %q, error %v, want 500 and internal_error", status, body, err)
+			}
+			if status, _, err = fetch(t.Context(), client, url+"/livez"); status != http.StatusOK || err != nil {
+				t.Errorf("the next request got %d, error %v, want 200", status, err)
+			}
+
+			log := stop()
+			failure, requests, _ := strings.Cut(log, "\n")
+			wantAll(t, failure, `"level":"ERROR"`, test.want, "TestPanicFailsOnlyItsOwnRequest", "log_test.go:")
+			wantAll(t, requests, `"method":"GET","route":"/test","status":500`, `"route":"/livez","status":200`)
+			wantNone(t, log, "127.0.0.1", "7f000001", "31337", "secret")
+		})
+	}
+}
+
+//go:noinline
+func failWith(addr netip.Addr) {
+	panic(addr)
+}
+
+func TestFailedRequestGetsNoHeadersOfTheAnswerThatNeverCame(t *testing.T) {
+	t.Parallel()
+	url, _ := serveTestRoute(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "1")
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		panic("broken")
+	})
+	answer, err := send(t, url, "GET /test HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n")
+	answer = regexp.MustCompile(`Date: .+\r\n`).ReplaceAllString(answer, "")
+	want := "HTTP/1.1 500 Internal Server Error\r\nCache-Control: no-store\r\nContent-Type: application/json\r\n" +
+		"Content-Length: 26\r\nConnection: close\r\n\r\n" + `{"code":"internal_error"}` + "\n"
+	if answer != want || err != nil {
+		t.Errorf("the answer is, with the error %v,\n%s\nwant\n%s", err, answer, want)
+	}
+}
+
+func TestPanicAfterTheAnswerBeganBreaksTheConnection(t *testing.T) {
+	t.Parallel()
+	for name, begin := range map[string]func(http.ResponseWriter) error{
+		"written": writeHalf,
+		"flushed": flush,
+		"written and flushed": func(w http.ResponseWriter) error {
+			return errors.Join(writeHalf(w), flush(w))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			url, stop := serveTestRoute(t, func(w http.ResponseWriter, r *http.Request) {
+				if err := begin(w); err != nil {
+					t.Error(err)
+				}
+				panic(r.RemoteAddr + " sent " + r.URL.RawQuery)
+			})
+			client := &http.Client{Transport: &http.Transport{}} // asks to keep the connection
+			if status, body, err := fetch(t.Context(), client, url+"/test?secret"); err == nil {
+				t.Errorf("the client took a part of the answer for the whole: %d %q", status, body)
+			}
+			// In HTTP/1.0 an answer can end with the connection, so the end alone is no sign of a failure.
+			if answer, err := send(t, url, "GET /test?secret HTTP/1.0\r\n\r\n"); err == nil {
+				t.Errorf("the client of HTTP/1.0 took a part of the answer for the whole: %q", answer)
+			}
+
+			log := stop()
+			cutOff := `"level":"INFO","msg":"request","method":"GET","route":"/test","status":200,"aborted":true`
+			if strings.Count(log, cutOff) != 2 || strings.Count(log, `"level":"ERROR"`) != 2 {
+				t.Errorf("want two failures and two requests that were cut off in the log:\n%s", log)
+			}
+			wantNone(t, log, "127.0.0.1", "secret")
+		})
+	}
+}
+
+func TestRequestOfAClientThatLeftIsNotAFailure(t *testing.T) {
+	t.Parallel()
+	url, stop := serveTestRoute(t, func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) })
+	if answer, err := send(t, url, "GET /test HTTP/1.1\r\nHost: example.com\r\n\r\n"); answer != "" {
+		t.Errorf("the answer is %q, error %v, want none", answer, err)
+	}
+	log := stop()
+	wantAll(t, log, `"route":"/test","status":0,"aborted":true`)
+	wantNone(t, log, "ERROR")
 }
 
 func TestFlushedPartArrivesBeforeTheEndOfTheAnswer(t *testing.T) {
@@ -175,7 +302,7 @@ func TestMessagesOfNetHTTPGoToTheSameLog(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			url, stop := serveTestRoute(t, test.route)
-			if err := send(t, url, "GET /test HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n"); err != nil {
+			if _, err := send(t, url, "GET /test HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n"); err != nil {
 				t.Error(err)
 			}
 			log := stop()
@@ -211,6 +338,11 @@ func serveTestRoute(t *testing.T, route http.HandlerFunc) (url string, stop func
 	return "http://" + listener.Addr().String(), stop
 }
 
+func writeHalf(w http.ResponseWriter) error {
+	_, err := io.WriteString(w, "the first half")
+	return err //nolint:wrapcheck // the test reports it
+}
+
 func flush(w http.ResponseWriter) error {
 	return http.NewResponseController(w).Flush() //nolint:wrapcheck // the test reports it
 }
@@ -235,7 +367,7 @@ func wantNone(t *testing.T, log string, parts ...string) {
 
 // send writes to a connection exactly what it is given, also what no HTTP client would send, and reads
 // until the server closes the connection. The error is the one of a connection that was broken.
-func send(t *testing.T, url, request string) (broken error) {
+func send(t *testing.T, url, request string) (answer string, err error) {
 	t.Helper()
 	addr, err := net.ResolveTCPAddr("tcp", strings.TrimPrefix(url, "http://"))
 	if err != nil {
@@ -247,6 +379,6 @@ func send(t *testing.T, url, request string) (broken error) {
 	}
 	_, writeErr := io.WriteString(conn, request)
 	shutErr := conn.CloseWrite()
-	_, readErr := io.ReadAll(conn)
-	return errors.Join(writeErr, shutErr, readErr, conn.Close())
+	content, readErr := io.ReadAll(conn)
+	return string(content), errors.Join(writeErr, shutErr, readErr, conn.Close())
 }
