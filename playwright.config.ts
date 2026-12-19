@@ -13,7 +13,8 @@ export default defineConfig({
         // The stop signal reaches the shell too, and the empty trap lets it wait for the server
         // before it removes the data.
         command: `data=$(mktemp -d); trap 'rm -rf "$data"' EXIT; trap : TERM; DATA_DIR=$data bin/duorabbit`,
-        env: { HTTP_ADDR: '127.0.0.1:0' },
+        // The server also gets the environment of the shell, and the address is read from its text log.
+        env: { HTTP_ADDR: '127.0.0.1:0', LOG_FORMAT: 'text', LOG_LEVEL: 'info' },
         wait: { stdout: /msg=listening addr=(?<server_addr>\S+)\n/ },
         gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 },
       },

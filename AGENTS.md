@@ -76,6 +76,8 @@ run through `go run` at the version in the `Makefile`.
 - `run` in `backend/cmd/duorabbit` gets everything it depends on from outside: the stop signal,
   arguments, environment, output, the version and the files of the dashboard and the tracker. There is
   no global state, and only this package reads the environment.
+- Every setting is an environment variable in `backend/cmd/duorabbit/config.go`, checked there. A bad
+  value stops the start: the message names the variable and the allowed values, for all bad ones at once.
 - Change the API in `api/openapi.yaml` first, then run `make generate`: the compilers show the code
   that does not fit any more. An error is a body with the single field `code`, and every code is in the
   contract.

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -30,6 +31,9 @@ func TestProgramIsAlive(t *testing.T) {
 
 func TestWithoutSettingsTheNetworkCannotConnect(t *testing.T) {
 	t.Chdir(t.TempDir())
+	if err := os.WriteFile(".env", []byte("HTTP_ADDR=:1\nDATA_DIR=other\n"), 0o600); err != nil { // nobody reads it
+		t.Fatal(err)
+	}
 	// Whoever holds the port, the program tells in its error which address it wanted.
 	if taken, err := new(net.ListenConfig).Listen(t.Context(), "tcp", "127.0.0.1:8090"); err == nil {
 		t.Cleanup(func() {
@@ -46,6 +50,69 @@ func TestWithoutSettingsTheNetworkCannotConnect(t *testing.T) {
 		if _, err := os.Stat(filepath.Join("data", name)); err != nil {
 			t.Errorf("the default data directory: %v", err)
 		}
+	}
+}
+
+func TestBadSettingsAreReportedTogether(t *testing.T) {
+	t.Parallel()
+	parent := t.TempDir()
+	stdout, stderr := failToStart(t, nil, map[string]string{
+		"HTTP_ADDR":  "8090",
+		"DATA_DIR":   parent + "/100%/what?",
+		"LOG_FORMAT": "xml",
+		"LOG_LEVEL":  "loud",
+	})
+	for _, problem := range []string{
+		`HTTP_ADDR is "8090", want host:port`,
+		`DATA_DIR is "` + parent + `/100%/what?", want a path without ? and %`,
+		`LOG_FORMAT is "xml", want text or json`,
+		`LOG_LEVEL is "loud", want debug, info, warn or error`,
+	} {
+		if !strings.Contains(stderr, problem) {
+			t.Errorf("stderr does not say: %s\n%s", problem, stderr)
+		}
+	}
+	if stdout != "" {
+		t.Errorf("there is a log before its format is known:\n%s", stdout)
+	}
+	if entries, err := os.ReadDir(parent); err != nil || len(entries) > 0 {
+		t.Errorf("the program left %v next to its data directory, error %v", entries, err)
+	}
+}
+
+func TestLogIsJSONWhenAsked(t *testing.T) {
+	t.Parallel()
+	p := startProgram(t, map[string]string{"LOG_FORMAT": "json", "LOG_LEVEL": "debug"}, fstest.MapFS{})
+	for line := range strings.Lines(p.startLog) {
+		if !json.Valid([]byte(line)) {
+			t.Errorf("the line is not JSON: %s", line)
+		}
+	}
+}
+
+func TestLogLevelHidesWhatIsBelowIt(t *testing.T) {
+	t.Parallel()
+	taken := strings.TrimPrefix(startProgram(t, map[string]string{}, fstest.MapFS{}).url, "http://")
+	for level, hasWarning := range map[string]bool{"debug": true, "info": true, "warn": true, "error": false} {
+		// A taken port gives an error in the log, and the missing dashboard a warning.
+		stdout, _ := failToStart(t, nil, map[string]string{
+			"HTTP_ADDR": taken, "DATA_DIR": t.TempDir(), "LOG_LEVEL": level,
+		})
+		if strings.Contains(stdout, "level=WARN") != hasWarning || !strings.Contains(stdout, "level=ERROR") {
+			t.Errorf("LOG_LEVEL=%s, want an error and a warning: %t, got:\n%s", level, hasWarning, stdout)
+		}
+	}
+}
+
+func TestTakenPortIsAnErrorOfItsOwn(t *testing.T) {
+	t.Parallel()
+	taken := strings.TrimPrefix(startProgram(t, map[string]string{}, fstest.MapFS{}).url, "http://")
+	stdout, stderr := failToStart(t, nil, map[string]string{"HTTP_ADDR": taken, "DATA_DIR": t.TempDir()})
+	if want := "listen on HTTP_ADDR: listen tcp " + taken + ": bind: address already in use"; !strings.Contains(stdout, want) {
+		t.Errorf("the log does not say: %s\n%s", want, stdout)
+	}
+	if stderr != "" {
+		t.Errorf("the settings are fine, but stderr says:\n%s", stderr)
 	}
 }
 
@@ -74,6 +141,16 @@ func TestProgramKeepsBothDatabasesInTheDataDirectory(t *testing.T) {
 	duckdb := filepath.Join(dir, "duorabbit.duckdb")
 	if name := queryString(t, "duckdb", duckdb+"?access_mode=read_only", "SELECT current_database()"); name != "duorabbit" {
 		t.Errorf("DuckDB calls its database %q, want duorabbit", name)
+	}
+}
+
+func TestDataDirectoryMayLookLikeAURL(t *testing.T) {
+	t.Chdir(t.TempDir())
+	startProgram(t, map[string]string{"DATA_DIR": "file:data"}, fstest.MapFS{}).stop()
+	for _, name := range []string{"duorabbit.sqlite", "duorabbit.duckdb"} {
+		if _, err := os.Stat(filepath.Join("file:data", name)); err != nil {
+			t.Error(err)
+		}
 	}
 }
 
@@ -145,7 +222,7 @@ func startProgram(t *testing.T, environ map[string]string, files fstest.MapFS) p
 	}()
 
 	lines := bufio.NewReader(logReader)
-	address := regexp.MustCompile(`level=INFO msg=listening addr=(127\.0\.0\.1:\d+)\n$`)
+	address := regexp.MustCompile(`INFO.+listening.+(127\.0\.0\.1:\d+)`)
 	var startLog string
 	var started []string
 	for started == nil {

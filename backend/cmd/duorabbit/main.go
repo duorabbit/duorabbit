@@ -47,7 +47,7 @@ func run(
 		_, printErr := fmt.Fprintln(std.err, "duorabbit:", err)
 		return errors.Join(err, printErr)
 	}
-	logger := slog.New(slog.NewTextHandler(std.out, nil))
+	logger := newLogger(cfg, std.out)
 	if err = serve(ctx, version, cfg, files, logger); err != nil {
 		logger.ErrorContext(ctx, "stopped", "error", err)
 	}
@@ -70,7 +70,7 @@ func serve(ctx context.Context, version string, cfg config, files fs.FS, logger 
 func listenAndServe(ctx context.Context, addr string, handler http.Handler, logger *slog.Logger) error {
 	listener, err := new(net.ListenConfig).Listen(ctx, "tcp", addr)
 	if err != nil {
-		return fmt.Errorf("listen: %w", err)
+		return fmt.Errorf("listen on HTTP_ADDR: %w", err)
 	}
 	logger.InfoContext(ctx, "listening", "addr", listener.Addr().String())
 
