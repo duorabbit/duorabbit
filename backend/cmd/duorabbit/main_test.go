@@ -265,6 +265,18 @@ func TestProcessStopsWithCode0AndStartsAgain(t *testing.T) {
 	}
 }
 
+func TestStopDuringTheStartIsNotAFailure(t *testing.T) {
+	t.Parallel()
+	ctx, stop := context.WithCancel(t.Context())
+	stop()
+	// A name, because the signal can interrupt only the search for its address.
+	environ := map[string]string{"HTTP_ADDR": "localhost:0", "DATA_DIR": t.TempDir()}
+	var log bytes.Buffer
+	if err := run(ctx, "v1.2.3", nil, environ, streams{out: &log, err: io.Discard}, fstest.MapFS{}); err != nil {
+		t.Errorf("run returned %v, want no error. The log:\n%s", err, log.String())
+	}
+}
+
 func TestSecondCtrlCStopsTheProcessAtOnce(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

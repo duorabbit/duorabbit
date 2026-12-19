@@ -67,11 +67,13 @@ func start(ctx context.Context, version string, cfg config, files fs.FS, logger 
 	if err != nil {
 		return fmt.Errorf("set up the routes: %w", err)
 	}
-	data, err := openStorage(ctx, cfg.DataDir)
+	// A stop signal during the start is not a failure: serve sees it at once.
+	starting := context.WithoutCancel(ctx)
+	data, err := openStorage(starting, cfg.DataDir)
 	if err != nil {
 		return err
 	}
-	listener, err := new(net.ListenConfig).Listen(ctx, "tcp", cfg.HTTPAddr)
+	listener, err := new(net.ListenConfig).Listen(starting, "tcp", cfg.HTTPAddr)
 	if err != nil {
 		return errors.Join(fmt.Errorf("listen on HTTP_ADDR: %w", err), data.close())
 	}
