@@ -441,8 +441,8 @@ func failToStart(t *testing.T, args []string, environ map[string]string) (stdout
 
 type program struct {
 	url      string
-	startLog string // up to the line with the address
-	stop     func()
+	startLog string                // up to the line with the address
+	stop     func() (later string) // waits for the end and returns the rest of the log
 }
 
 // startProgram runs the program on a free port. It stops at the end of the test at the latest.
@@ -463,18 +463,20 @@ func startProgram(t *testing.T, environ map[string]string, files fstest.MapFS) p
 	startLog, address := readAddress(t, lines)
 
 	// A pipe has no buffer: the program would block on its next log line if nobody read it.
+	var later bytes.Buffer
 	exited := make(chan error, 1)
 	go func() {
-		_, err := io.Copy(io.Discard, lines)
+		_, err := io.Copy(&later, lines)
 		exited <- err
 	}()
-	stop := sync.OnceFunc(func() {
+	stop := sync.OnceValue(func() string {
 		cancel()
 		if err := <-exited; err != nil {
 			t.Errorf("run after the stop signal: %v", err)
 		}
+		return later.String()
 	})
-	t.Cleanup(stop)
+	t.Cleanup(func() { stop() })
 	return program{url: "http://" + address, startLog: startLog, stop: stop}
 }
 
@@ -539,7 +541,9 @@ func stopDuringRequest(t *testing.T, route func(http.ResponseWriter, *http.Reque
 		t.Fatal(err)
 	}
 	ended := make(chan struct{})
-	client, stop, stopped := startWithTestRoute(t, data, func(w http.ResponseWriter, r *http.Request) {
+	listener := memoryListener{conns: make(chan net.Conn), closed: make(chan struct{})}
+	client := &http.Client{Transport: &http.Transport{DialContext: listener.dial, DisableKeepAlives: true}}
+	stop, stopped := startWithTestRoute(t, listener, slog.New(slog.DiscardHandler), data, func(w http.ResponseWriter, r *http.Request) {
 		defer close(ended)
 		route(w, r, data)
 	})
@@ -571,26 +575,24 @@ func stopDuringRequest(t *testing.T, route func(http.ResponseWriter, *http.Reque
 	return stopOutcome{answer: answer, took: took, err: err, data: data}
 }
 
-// startWithTestRoute runs the HTTP server with one more route, /test, because no real one is slow.
-// Clients connect in memory, because the fake time of synctest stands still while anything waits for
-// the real network.
+// startWithTestRoute runs the HTTP server with one more route, /test, because no real one is slow or fails.
 func startWithTestRoute(
-	t *testing.T, data storage, route http.HandlerFunc,
-) (client *http.Client, stop context.CancelFunc, stopped <-chan error) {
+	t *testing.T, listener net.Listener, logger *slog.Logger, data storage, route http.HandlerFunc,
+) (stop context.CancelFunc, stopped <-chan error) {
 	t.Helper()
 	router, err := server.NewRouter("v1.2.3", fstest.MapFS{}, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
 	router.HandleFunc("/test", route)
-	listener := memoryListener{conns: make(chan net.Conn), closed: make(chan struct{})}
-	client = &http.Client{Transport: &http.Transport{DialContext: listener.dial, DisableKeepAlives: true}}
 	ctx, stop := context.WithCancel(t.Context())
 	exited := make(chan error, 1)
-	go func() { exited <- serve(ctx, listener, router, data) }()
-	return client, stop, exited
+	go func() { exited <- serve(ctx, listener, router, data, logger) }()
+	return stop, exited
 }
 
+// memoryListener takes connections in memory, because the fake time of synctest stands still while
+// anything waits for the real network.
 type memoryListener struct {
 	conns  chan net.Conn
 	closed chan struct{}

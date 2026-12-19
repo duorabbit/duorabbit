@@ -76,11 +76,13 @@ func start(ctx context.Context, version string, cfg config, files fs.FS, logger 
 		return errors.Join(fmt.Errorf("listen on HTTP_ADDR: %w", err), data.close())
 	}
 	logger.InfoContext(ctx, "listening", "addr", listener.Addr().String())
-	return serve(ctx, listener, router, data)
+	return serve(ctx, listener, router, data, logger)
 }
 
 // serve answers requests until ctx is done, lets the running ones finish and then closes data.
-func serve(ctx context.Context, listener net.Listener, handler http.Handler, data storage) error {
+func serve(
+	ctx context.Context, listener net.Listener, handler http.Handler, data storage, logger *slog.Logger,
+) error {
 	var connections sync.WaitGroup
 	httpServer := &http.Server{
 		Handler:           handler,
@@ -97,6 +99,7 @@ func serve(ctx context.Context, listener net.Listener, handler http.Handler, dat
 			}
 		},
 	}
+	server.Supervise(httpServer, logger)
 	failed := make(chan error, 1)
 	go func() { failed <- httpServer.Serve(listener) }()
 	var err error
