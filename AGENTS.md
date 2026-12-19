@@ -5,8 +5,10 @@ Instructions for AI coding agents and humans working in this repository.
 ## Project
 
 duorabbit is open-source anonymous web analytics in early development: it does not collect anything
-yet. One Go binary serves the dashboard and keeps its data in SQLite and DuckDB inside the process,
-so a server runs one container with one volume.
+yet. One Go binary serves the dashboard and the tracker, the script that sites embed, and keeps its
+data in SQLite and DuckDB inside the process, so a server runs one container with one volume.
+
+The licence is AGPL-3.0, except for the tracker: `packages/tracker` is MIT with a `LICENSE` of its own.
 
 ## Stack
 
@@ -17,6 +19,7 @@ so a server runs one container with one volume.
   `openapi-typescript` the types for the `openapi-fetch` client of the dashboard.
 - Frontend: Nuxt 4 as a single-page app, Vue 3 and TypeScript 6. Bun installs the packages and runs
   them; Node.js is not needed.
+- Tracker: TypeScript that `bun build` turns into one minified classic script.
 - End-to-end tests: Playwright with Chromium, from the root `package.json`.
 - `backend/go.mod` and `packageManager` in `package.json` set the versions of Go and Bun. The
   `Dockerfile` repeats them with a digest: change the version, the tag and the digest together.
@@ -29,9 +32,10 @@ backend/                the Go module
   cmd/duorabbit/        the program: reads settings, opens the storage, runs the server
   internal/server/      the HTTP layer: the routes
     contract/           the Go code generated from the contract
-  internal/ui/          embeds dist/, where the frontend build puts the dashboard
+  internal/ui/          embeds dist/, where the builds put the dashboard and the tracker
 frontend/               the dashboard, a workspace of the root package.json
   app/contract.gen.ts   the TypeScript types generated from the contract
+packages/tracker/       the script at /script.js, also a workspace
 tests/                  the end-to-end tests of a running server
 playwright.config.ts    starts bin/duorabbit for them, or takes the address of another server
 eslint.config.mts       the lint rules for all TypeScript and Vue, also outside frontend/
@@ -42,15 +46,15 @@ eslint.config.mts       the lint rules for all TypeScript and Vue, also outside 
 
 ## Commands
 
-- `make run` starts the server on 127.0.0.1:8090 with its data in `data/`. It serves the dashboard of
-  the last `make build`.
+- `make run` starts the server on 127.0.0.1:8090 with its data in `data/`. It serves the dashboard and
+  the tracker of the last `make build`.
 - `bun run dev` starts the development server of the dashboard. It passes `/api` on to the server of
   `make run` on 127.0.0.1:8090. It empties the built dashboard: run `make build` again before you look
   at the page through the Go server.
 - `make generate` writes the Go code and the TypeScript types from `api/openapi.yaml`. Commit them
   together with the contract: `make check` stops when they do not match.
-- `make build` builds the dashboard and then the binary, `bin/duorabbit`, with the version from
-  `git describe`. A binary that was given no version calls itself `dev`.
+- `make build` builds the dashboard, the tracker and then the binary, `bin/duorabbit`, with the version
+  from `git describe`. A binary that was given no version calls itself `dev`.
 - `make fmt` fixes the formatting: gofumpt and goimports for Go, Oxfmt for the rest. It leaves the
   generated code alone.
 - `make check` runs every check and leaves tracked files alone. CI runs exactly this command. It needs
@@ -70,8 +74,8 @@ run through `go run` at the version in the `Makefile`.
 
 - Work is finished when `make check` is green.
 - `run` in `backend/cmd/duorabbit` gets everything it depends on from outside: the stop signal,
-  arguments, environment, output, the version and the files of the dashboard. There is no global state,
-  and only this package reads the environment.
+  arguments, environment, output, the version and the files of the dashboard and the tracker. There is
+  no global state, and only this package reads the environment.
 - Change the API in `api/openapi.yaml` first, then run `make generate`: the compilers show the code
   that does not fit any more. An error is a body with the single field `code`, and every code is in the
   contract.
