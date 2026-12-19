@@ -14,7 +14,7 @@ The licence is AGPL-3.0, except for the tracker: `packages/tracker` is MIT with 
 
 - Backend: Go with the router of the standard library, `log/slog`, `caarlos0/env`, SQLite through
   `modernc.org/sqlite` and DuckDB through `duckdb-go`. DuckDB uses cgo, so building and
-  testing need a C compiler.
+  testing need a C and C++ compiler.
 - Contract between the two: OpenAPI 3.0. `oapi-codegen` makes the strict server code for Go from it,
   `openapi-typescript` the types for the `openapi-fetch` client of the dashboard.
 - Frontend: Nuxt 4 as a single-page app, Vue 3 and TypeScript 6. Bun installs the packages and runs
@@ -60,7 +60,8 @@ eslint.config.mts       the lint rules for all TypeScript and Vue, also outside 
 - `make check` runs every check and leaves tracked files alone. CI runs exactly this command. It needs
   neither Docker nor a built dashboard.
 - `make e2e` builds the binary, installs Chromium and runs the end-to-end tests. The binary gets a free
-  port and a temporary data directory, so a running `make run` is not in the way.
+  port and a temporary data directory, so a running `make run` is not in the way. On Linux Chromium
+  needs system libraries: the `README.md` has the command.
 - `SERVER_ADDR=127.0.0.1:8090 bun --bun playwright test` runs the same tests against a server that is
   already there and starts nothing; `make e2e` has to run once before it, for the packages and Chromium.
   CI does this with the container of `compose.yaml`.
@@ -76,8 +77,9 @@ run through `go run` at the version in the `Makefile`.
 - `run` in `backend/cmd/duorabbit` gets everything it depends on from outside: the stop signal,
   arguments, environment, output, the version and the files of the dashboard and the tracker. There is
   no global state, and only this package reads the environment.
-- Every setting is an environment variable in `backend/cmd/duorabbit/config.go`, checked there. A bad
-  value stops the start: the message names the variable and the allowed values, for all bad ones at once.
+- Every setting is an environment variable in `backend/cmd/duorabbit/config.go`, checked there, and has a
+  row in the table of `README.md`. A bad value stops the start: the message names the variable and the
+  allowed values, for all bad ones at once.
 - Change the API in `api/openapi.yaml` first, then run `make generate`: the compilers show the code
   that does not fit any more. An error is a body with the single field `code`, and every code is in the
   contract.
