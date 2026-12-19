@@ -25,6 +25,7 @@ generate:
 build:
 	bun ci
 	bun run --cwd frontend build
+	bun run --cwd packages/tracker build
 	go -C backend build -ldflags "-X main.version=$$(git describe --tags --always --dirty)" \
 		-o ../bin/duorabbit ./cmd/duorabbit
 
@@ -62,6 +63,7 @@ check:
 # The type check writes frontend/.nuxt, and ESLint reads its configuration from there.
 	bun --bun run --cwd frontend nuxt typecheck
 	bun --bun tsc
+	bun --bun tsc -p packages/tracker
 	bun --bun eslint --max-warnings=0
 	go -C backend test -race -shuffle=on ./...
 	$(GOVULNCHECK) ./...

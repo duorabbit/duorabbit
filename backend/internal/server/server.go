@@ -8,8 +8,8 @@ import (
 	"net/http"
 )
 
-// NewRouter serves the API, which reports the given version, and the dashboard from files, which are
-// laid out like ui.Files. It warns if they have none.
+// NewRouter serves the API, which reports the given version, and the dashboard and the tracker from
+// files, which are laid out like ui.Files. It warns if they have no dashboard.
 func NewRouter(version string, files fs.FS, logger *slog.Logger) (*http.ServeMux, error) {
 	dashboard, err := fs.Sub(files, "dist/dashboard")
 	if err != nil {
@@ -18,6 +18,10 @@ func NewRouter(version string, files fs.FS, logger *slog.Logger) (*http.ServeMux
 	router := http.NewServeMux()
 	router.HandleFunc("GET /livez", live)
 	addAPI(router, version)
+	router.HandleFunc("GET /script.js", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "public, max-age=3600") // ServeFileFS takes it off an error
+		http.ServeFileFS(w, r, files, "dist/tracker/script.js")
+	})
 	router.Handle("/", serveDashboard(dashboard, logger))
 	return router, nil
 }

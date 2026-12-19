@@ -35,7 +35,7 @@ for (const path of ['/_nuxt/missing.js', '/_nuxt/', '/_nuxt', '/_nuxt/builds', '
   })
 }
 
-for (const path of ['/livez', '/', '/sites/example.com/settings']) {
+for (const path of ['/livez', '/script.js', '/', '/sites/example.com/settings']) {
   test(`${path} answers GET and HEAD and refuses other methods`, async ({ request }) => {
     expect((await request.get(path)).status()).toBe(200)
     expect((await request.head(path)).status()).toBe(200)

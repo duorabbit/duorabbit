@@ -2,7 +2,8 @@
   "name": "duorabbit",
   "private": true,
   "workspaces": [
-    "frontend"
+    "frontend",
+    "packages/*"
   ],
   "type": "module",
   "scripts": {

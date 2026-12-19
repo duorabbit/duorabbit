@@ -3,9 +3,12 @@ FROM oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a904
 WORKDIR /src
 COPY package.json bun.lock ./
 COPY frontend/package.json frontend/
+COPY packages/tracker/package.json packages/tracker/
 RUN bun ci
 COPY frontend frontend
 RUN bun run --cwd frontend build
+COPY packages packages
+RUN bun run --cwd packages/tracker build
 
 FROM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS build
 WORKDIR /src/backend

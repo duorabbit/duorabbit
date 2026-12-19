@@ -103,6 +103,9 @@ func TestWithoutABuiltDashboardTheProgramTellsHowToGetOne(t *testing.T) {
 	if status, _ := get(t, p.url+"/livez"); status != http.StatusOK {
 		t.Errorf("GET /livez = %d, want 200", status)
 	}
+	if status, _ := get(t, p.url+"/script.js"); status != http.StatusNotFound {
+		t.Errorf("GET /script.js = %d, want 404", status)
+	}
 	if status, body := get(t, p.url+"/api/version"); status != http.StatusOK || body != `{"version":"v1.2.3"}`+"\n" {
 		t.Errorf("GET /api/version = %d %q, want 200 and the version of the program", status, body)
 	}
