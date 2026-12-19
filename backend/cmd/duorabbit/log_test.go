@@ -41,7 +41,8 @@ func TestEveryRequestLeavesOneLine(t *testing.T) {
 		if _, err := send(t, p.url, test.request+" HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n"); err != nil {
 			t.Errorf("%s: %v", test.request, err)
 		}
-		want.WriteString(test.line + "\n")
+		want.WriteString(test.line)
+		want.WriteString("\n")
 	}
 
 	changing := regexp.MustCompile(`(?m)^time=\S+ (.+) duration_ms=\d+$`)
