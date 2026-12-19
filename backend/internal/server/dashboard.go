@@ -20,7 +20,7 @@ func serveDashboard(files fs.FS, logger *slog.Logger) http.HandlerFunc {
 		logger.Warn(notBuilt)
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
-		// The router sends other methods here for every address, those registered for GET too.
+		// The router sends other methods here for every address outside /api/, those registered for GET too.
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)

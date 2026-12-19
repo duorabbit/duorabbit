@@ -105,7 +105,8 @@ run through `go run` at the version in the `Makefile`.
 - The one exception is `startWithTestRoute`: the HTTP server with one more route, for a request that is
   slower than any real route or that fails. `serveTestRoute` is the same on the real network, with the
   log. What a real route can show is tested through `run`.
-- A test of an exit code or a signal starts the program as a process of its own, with `startProcess`.
+- A test of an exit code or a signal starts the program as a process of its own, with `startProcess` or,
+  if the program must refuse to start, with `programProcess`.
 - The databases in tests are real, in a temporary directory.
 - Run the Go tests as an ordinary user: root may write to read-only files, so a test of them fails on
   purpose.
@@ -115,13 +116,13 @@ run through `go run` at the version in the `Makefile`.
 ## Logs
 
 The product promises anonymity, and the logs keep that promise at every level, `debug` included. A log
-line never holds an IP address, `User-Agent`, `Referer`, the path or parameters of a request, its
-headers, cookies or body. Log the pattern of the route instead of the path. The text of an error or a
-panic can quote a request too, so check it before you log it.
+line never holds the IP address of a client, `User-Agent`, `Referer`, the path or parameters of a
+request, its headers, cookies or body. Log the pattern of the route instead of the path. The text of an
+error or a panic can quote a request too, so check it before you log it.
 
 - `server.Supervise` writes the line of each request: method, route, status, duration. A method that HTTP
-  does not know is `OTHER`, an address that the router does not match is `unmatched`. `aborted` marks an
-  answer that was cut off.
+  does not know is `OTHER`. `unmatched` is an address that the router does not match and every `CONNECT`.
+  `aborted` marks an answer that was cut off.
 - An error that an operation of the API returns, and a panic in any handler, give the client a 500 with
   `internal_error` and the log the types of the error and the stack, never the text. Only the text of a
   panic from Go itself is there, without its numbers. If the answer has already begun, the connection
