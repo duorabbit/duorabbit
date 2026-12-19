@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -18,9 +19,13 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"testing/fstest"
+	"testing/synctest"
 	"time"
+
+	"github.com/duorabbit/duorabbit/backend/internal/server"
 )
 
 // runAsProgram in the environment turns the test binary into the program itself.
@@ -219,15 +224,7 @@ func TestSecondCopyStopsAndLeavesTheFirstAlone(t *testing.T) {
 	first := startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
 
 	// Inside one process DuckDB opens its file twice, so the second copy needs a process of its own.
-	executable, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, stop := context.WithTimeout(t.Context(), 10*time.Second)
-	defer stop()
-	second := exec.CommandContext(ctx, executable) //nolint:gosec // it is this test binary
-	second.Env = []string{runAsProgram + "=1", "HTTP_ADDR=127.0.0.1:0", "DATA_DIR=" + dir}
-	output, err := second.CombinedOutput()
+	output, err := programProcess(t, dir).CombinedOutput()
 	if exit, ok := errors.AsType[*exec.ExitError](err); !ok || exit.ExitCode() != 1 {
 		t.Errorf("the second copy ended with %v, want the exit code 1", err)
 	}
@@ -240,6 +237,84 @@ func TestSecondCopyStopsAndLeavesTheFirstAlone(t *testing.T) {
 	}
 	first.stop()
 	startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
+}
+
+func TestProcessStopsWithCode0AndStartsAgain(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	for _, signal := range []os.Signal{os.Interrupt, syscall.SIGTERM} {
+		process, _ := startProcess(t, dir)
+		if err := process.Process.Signal(signal); err != nil {
+			t.Fatal(err)
+		}
+		if err := process.Wait(); err != nil {
+			t.Errorf("after %v the process ended with %v, want the exit code 0", signal, err)
+		}
+	}
+}
+
+func TestStopLetsARunningRequestFinish(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		outcome := stopDuringRequest(t, func(w http.ResponseWriter, r *http.Request, data storage) {
+			time.Sleep(7 * time.Second)
+			if err := ping(r.Context(), data); err != nil {
+				t.Errorf("the request lost the databases: %v", err)
+			}
+			if _, err := io.WriteString(w, "the whole answer"); err != nil {
+				t.Error(err)
+			}
+		})
+		if outcome.err != nil || outcome.took > 8*time.Second {
+			t.Errorf("the stop took %v and ended with %v, want no error within 8s", outcome.took, outcome.err)
+		}
+		if outcome.answer != "the whole answer" {
+			t.Errorf("the client got %q, want the whole answer", outcome.answer)
+		}
+		if err := ping(t.Context(), outcome.data); err == nil {
+			t.Error("the databases are still open")
+		}
+	})
+}
+
+func TestStopCutsOffARequestAfter8Seconds(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		outcome := stopDuringRequest(t, func(_ http.ResponseWriter, r *http.Request, data storage) {
+			select {
+			case <-r.Context().Done():
+			case <-time.After(time.Hour): // without the limit the test fails instead of hanging
+			}
+			time.Sleep(500 * time.Millisecond)
+			if err := ping(context.WithoutCancel(r.Context()), data); err != nil {
+				t.Errorf("the request lost the databases before its end: %v", err)
+			}
+		})
+		if !strings.HasSuffix(outcome.answer, "EOF") {
+			t.Errorf("the client got %q, want a closed connection", outcome.answer)
+		}
+		if !errors.Is(outcome.err, context.DeadlineExceeded) || outcome.took != 8500*time.Millisecond {
+			t.Errorf("the stop took %v and ended with %v, want 8.5s and the exceeded limit", outcome.took, outcome.err)
+		}
+		if err := ping(t.Context(), outcome.data); err == nil {
+			t.Error("the databases are still open")
+		}
+	})
+}
+
+func TestStopDoesNotWaitForARequestThatIgnoresIt(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		outcome := stopDuringRequest(t, func(_ http.ResponseWriter, r *http.Request, data storage) {
+			time.Sleep(time.Hour)
+			if err := ping(context.WithoutCancel(r.Context()), data); err != nil {
+				t.Errorf("the request lost the databases: %v", err)
+			}
+		})
+		if outcome.err == nil || outcome.took != 9*time.Second {
+			t.Errorf("the stop took %v and ended with %v, want 9s and an error", outcome.took, outcome.err)
+		}
+	})
 }
 
 func TestSQLiteStaysUntouchedWhenDuckDBDoesNotOpen(t *testing.T) {
@@ -346,17 +421,7 @@ func startProgram(t *testing.T, environ map[string]string, files fstest.MapFS) p
 	}()
 
 	lines := bufio.NewReader(logReader)
-	address := regexp.MustCompile(`INFO.+listening.+(127\.0\.0\.1:\d+)`)
-	var startLog string
-	var started []string
-	for started == nil {
-		line, err := lines.ReadString('\n')
-		if err != nil {
-			t.Fatalf("the log ended before the address: %v\n%s", err, startLog)
-		}
-		startLog += line
-		started = address.FindStringSubmatch(line)
-	}
+	startLog, address := readAddress(t, lines)
 
 	// A pipe has no buffer: the program would block on its next log line if nobody read it.
 	exited := make(chan error, 1)
@@ -371,7 +436,156 @@ func startProgram(t *testing.T, environ map[string]string, files fstest.MapFS) p
 		}
 	})
 	t.Cleanup(stop)
-	return program{url: "http://" + started[1], startLog: startLog, stop: stop}
+	return program{url: "http://" + address, startLog: startLog, stop: stop}
+}
+
+// programProcess is the program in a process of its own: this test binary, see TestMain. It is killed
+// after 10 seconds.
+func programProcess(t *testing.T, dir string) *exec.Cmd {
+	t.Helper()
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, kill := context.WithTimeout(t.Context(), 10*time.Second)
+	t.Cleanup(kill)
+	process := exec.CommandContext(ctx, executable) //nolint:gosec // it is this test binary
+	process.Env = []string{runAsProgram + "=1", "HTTP_ADDR=127.0.0.1:0", "DATA_DIR=" + dir}
+	return process
+}
+
+func startProcess(t *testing.T, dir string) (process *exec.Cmd, address string) {
+	t.Helper()
+	process = programProcess(t, dir)
+	log, err := process.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = process.Start(); err != nil {
+		t.Fatal(err)
+	}
+	_, address = readAddress(t, bufio.NewReader(log))
+	return process, address
+}
+
+// readAddress reads the log up to the line with the address.
+func readAddress(t *testing.T, log *bufio.Reader) (startLog, address string) {
+	t.Helper()
+	listening := regexp.MustCompile(`INFO.+listening.+(127\.0\.0\.1:\d+)`)
+	for {
+		line, err := log.ReadString('\n')
+		startLog += line
+		if err != nil {
+			t.Fatalf("the log ended before the address: %v\n%s", err, startLog)
+		}
+		if found := listening.FindStringSubmatch(line); found != nil {
+			return startLog, found[1]
+		}
+	}
+}
+
+type stopOutcome struct {
+	answer string // what the client received, or its error
+	took   time.Duration
+	err    error
+	data   storage
+}
+
+// stopDuringRequest stops the server while it is busy with a request to a test route. Call it inside
+// synctest.Test: the time there is fake and jumps ahead when everyone waits.
+func stopDuringRequest(t *testing.T, route func(http.ResponseWriter, *http.Request, storage)) stopOutcome {
+	t.Helper()
+	data, err := openStorage(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan struct{})
+	client, stop, stopped := startWithTestRoute(t, data, func(w http.ResponseWriter, r *http.Request) {
+		defer close(ended)
+		route(w, r, data)
+	})
+	t.Cleanup(func() { // whatever still runs or is open at the end of synctest.Test is a panic
+		<-ended
+		if closeErr := data.close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+	})
+	const url = "http://duorabbit/test"
+	answered := make(chan string)
+	go func() {
+		_, answer, requestErr := fetch(t.Context(), client, url)
+		if requestErr != nil {
+			answer = requestErr.Error()
+		}
+		answered <- answer
+	}()
+	synctest.Wait() // until the route is busy
+
+	signaled := time.Now() //nolint:forbidigo // the test is about the time of the stop
+	stop()
+	synctest.Wait() // until the server waits for the route
+	if _, _, err = fetch(t.Context(), client, url); err == nil {
+		t.Error("the server took a new request after the stop signal")
+	}
+	answer, err := <-answered, <-stopped
+	took := time.Since(signaled) //nolint:forbidigo // the test is about the time of the stop
+	return stopOutcome{answer: answer, took: took, err: err, data: data}
+}
+
+// startWithTestRoute runs the HTTP server with one more route, /test, because no real one is slow.
+// Clients connect in memory, because the fake time of synctest stands still while anything waits for
+// the real network.
+func startWithTestRoute(
+	t *testing.T, data storage, route http.HandlerFunc,
+) (client *http.Client, stop context.CancelFunc, stopped <-chan error) {
+	t.Helper()
+	router, err := server.NewRouter("v1.2.3", fstest.MapFS{}, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	router.HandleFunc("/test", route)
+	listener := memoryListener{conns: make(chan net.Conn), closed: make(chan struct{})}
+	client = &http.Client{Transport: &http.Transport{DialContext: listener.dial, DisableKeepAlives: true}}
+	ctx, stop := context.WithCancel(t.Context())
+	exited := make(chan error, 1)
+	go func() { exited <- serve(ctx, listener, router, data) }()
+	return client, stop, exited
+}
+
+type memoryListener struct {
+	conns  chan net.Conn
+	closed chan struct{}
+}
+
+func (l memoryListener) dial(context.Context, string, string) (net.Conn, error) {
+	client, accepted := net.Pipe()
+	select {
+	case l.conns <- accepted:
+		return client, nil
+	case <-l.closed:
+		return nil, net.ErrClosed
+	}
+}
+
+func (l memoryListener) Accept() (net.Conn, error) {
+	select {
+	case conn := <-l.conns:
+		return conn, nil
+	case <-l.closed:
+		return nil, net.ErrClosed
+	}
+}
+
+func (l memoryListener) Close() error {
+	close(l.closed)
+	return nil
+}
+
+func (l memoryListener) Addr() net.Addr { return &net.TCPAddr{} }
+
+// ping fails if a database is closed.
+func ping(ctx context.Context, data storage) error {
+	return errors.Join(data.duckdb.PingContext(ctx), data.sqlite.PingContext(ctx))
 }
 
 func queryString(t *testing.T, driver, source, query string) (value string) {
@@ -389,18 +603,23 @@ func queryString(t *testing.T, driver, source, query string) (value string) {
 
 func get(t *testing.T, url string) (status int, body string) {
 	t.Helper()
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, url, http.NoBody)
+	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+	status, body, err := fetch(t.Context(), client, url)
 	if err != nil {
 		t.Fatal(err)
 	}
-	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+	return status, body
+}
+
+func fetch(ctx context.Context, client *http.Client, url string) (status int, body string, err error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
+	if err != nil {
+		return 0, "", fmt.Errorf("make a request: %w", err)
+	}
 	resp, err := client.Do(req)
 	if err != nil {
-		t.Fatal(err)
+		return 0, "", fmt.Errorf("send the request: %w", err)
 	}
 	content, err := io.ReadAll(resp.Body)
-	if err = errors.Join(err, resp.Body.Close()); err != nil {
-		t.Fatal(err)
-	}
-	return resp.StatusCode, string(content)
+	return resp.StatusCode, string(content), errors.Join(err, resp.Body.Close())
 }

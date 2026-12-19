@@ -81,6 +81,9 @@ run through `go run` at the version in the `Makefile`.
 - Change the API in `api/openapi.yaml` first, then run `make generate`: the compilers show the code
   that does not fit any more. An error is a body with the single field `code`, and every code is in the
   contract.
+- A request handler ends soon after the context of its request is done. A stop gives the running requests
+  8 seconds, cuts the rest off and waits one more second for their handlers before it closes the
+  databases. If a handler is still running then, the program ends without closing them.
 - Wrap an error with what was being done: `open <file>: <cause>`. Return it up to `run`, which
   reports it once.
 - Add a package, an option or an interface together with the first code that needs it.
@@ -97,6 +100,9 @@ run through `go run` at the version in the `Makefile`.
 - Go tests cover the rest: settings, storage, logs, the stop. They start the whole program through
   `run`, with their own environment, data directory and dashboard files, and talk to it over real HTTP.
   They do not need a built dashboard.
+- The one exception is `startWithTestRoute`: the HTTP server with one more route, for a request that is
+  slower than any real route. What a real route can show is tested through `run`.
+- A test of an exit code or a signal starts the program as a process of its own, with `startProcess`.
 - The databases in tests are real, in a temporary directory.
 - Run the Go tests as an ordinary user: root may write to read-only files, so a test of them fails on
   purpose.

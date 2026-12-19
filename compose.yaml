@@ -7,5 +7,6 @@ services:
     ports: ['127.0.0.1:8090:8090']
     volumes: [data:/data]
     restart: unless-stopped
+    stop_grace_period: 10s # a Docker daemon may wait less by default, and the program takes up to 9s
 volumes:
   data:

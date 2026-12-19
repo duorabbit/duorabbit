@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -20,6 +21,12 @@ import (
 
 	"github.com/duorabbit/duorabbit/backend/internal/server"
 	"github.com/duorabbit/duorabbit/backend/internal/ui"
+)
+
+// The container is killed 10 seconds after the signal. What these two leave is for closing the databases.
+const (
+	finishLimit = 8 * time.Second // for the running requests
+	cutOffLimit = time.Second     // for those that did not finish, to notice that nobody waits for them
 )
 
 // version is set by the build: -ldflags "-X main.version=…".
@@ -48,13 +55,13 @@ func run(
 		return errors.Join(err, printErr)
 	}
 	logger := newLogger(cfg, std.out)
-	if err = serve(ctx, version, cfg, files, logger); err != nil {
+	if err = start(ctx, version, cfg, files, logger); err != nil {
 		logger.ErrorContext(ctx, "stopped", "error", err)
 	}
 	return err
 }
 
-func serve(ctx context.Context, version string, cfg config, files fs.FS, logger *slog.Logger) (err error) {
+func start(ctx context.Context, version string, cfg config, files fs.FS, logger *slog.Logger) error {
 	router, err := server.NewRouter(version, files, logger)
 	if err != nil {
 		return fmt.Errorf("set up the routes: %w", err)
@@ -63,33 +70,57 @@ func serve(ctx context.Context, version string, cfg config, files fs.FS, logger 
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, data.close()) }()
-	return listenAndServe(ctx, cfg.HTTPAddr, router, logger)
-}
-
-func listenAndServe(ctx context.Context, addr string, handler http.Handler, logger *slog.Logger) error {
-	listener, err := new(net.ListenConfig).Listen(ctx, "tcp", addr)
+	listener, err := new(net.ListenConfig).Listen(ctx, "tcp", cfg.HTTPAddr)
 	if err != nil {
-		return fmt.Errorf("listen on HTTP_ADDR: %w", err)
+		return errors.Join(fmt.Errorf("listen on HTTP_ADDR: %w", err), data.close())
 	}
 	logger.InfoContext(ctx, "listening", "addr", listener.Addr().String())
+	return serve(ctx, listener, router, data)
+}
 
+// serve answers requests until ctx is done, lets the running ones finish and then closes data.
+func serve(ctx context.Context, listener net.Listener, handler http.Handler, data storage) error {
+	var connections sync.WaitGroup
 	httpServer := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       2 * time.Minute,
+		ConnState: func(_ net.Conn, state http.ConnState) {
+			if state == http.StateNew {
+				connections.Add(1)
+			}
+			if state == http.StateClosed { // the request on it, if any, has ended too
+				connections.Done()
+			}
+		},
 	}
 	failed := make(chan error, 1)
 	go func() { failed <- httpServer.Serve(listener) }()
+	var err error
 	select {
 	case err = <-failed:
-		return fmt.Errorf("serve: %w", err)
+		err = fmt.Errorf("serve: %w", err)
 	case <-ctx.Done():
 	}
-	if err = httpServer.Close(); err != nil {
-		return fmt.Errorf("stop the server: %w", err)
+
+	// ctx can be done already, and Shutdown would give up at once with it.
+	limited, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishLimit)
+	defer cancel()
+	if unfinished := httpServer.Shutdown(limited); unfinished != nil {
+		err = errors.Join(err, fmt.Errorf("finish the running requests: %w", unfinished), httpServer.Close())
 	}
-	return nil
+	ended := make(chan struct{})
+	go func() {
+		connections.Wait()
+		close(ended)
+	}()
+	select {
+	case <-ended:
+		return errors.Join(err, data.close())
+	case <-time.After(cutOffLimit):
+		// The request may still write. The databases recover from an end of the process without closing.
+		return errors.Join(err, errors.New("a request does not end, so the databases are not closed"))
+	}
 }
