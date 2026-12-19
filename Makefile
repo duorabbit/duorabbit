@@ -9,6 +9,8 @@ OAPI_CODEGEN  := $(call go_tool,oapi-codegen) -config internal/server/contract/o
 OPENAPI_TS := bun --bun run --cwd frontend openapi-typescript ../api/openapi.yaml -o app/contract.gen.ts
 
 GO_VERSION  = $(shell sed -n 's/^go //p' backend/go.mod)
+# The linter refuses code for a newer Go than the one it was built with, and its module does not know ours.
+export GOTOOLCHAIN = go$(GO_VERSION)+auto
 BUN_VERSION = $(shell sed -n 's/.*"packageManager": "bun@\([^"]*\)".*/\1/p' package.json)
 
 .PHONY: run generate build fmt check e2e
