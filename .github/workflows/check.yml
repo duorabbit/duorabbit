@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: '17 5 * * 1' # new vulnerabilities appear without a change here
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -51,3 +54,16 @@ jobs:
           SERVER_ADDR: 127.0.0.1:8090
       - if: failure()
         run: docker compose logs
+
+  # Not for a pull request: a new vulnerability in a package is no fault of the change.
+  audit:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - run: bun audit --audit-level=high
