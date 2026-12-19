@@ -97,10 +97,6 @@ linters:
           deny:
             - { pkg: log$, desc: use log/slog }
             - { pkg: math/rand$, desc: use math/rand/v2 or crypto/rand }
-  exclusions:
-    warn-unused: true
-    rules:
-      - { path: ^cmd/duorabbit/main\.go$, linters: [forbidigo], text: 'os\.Exit' }
 formatters:
   enable: [gofumpt, goimports]
   settings:

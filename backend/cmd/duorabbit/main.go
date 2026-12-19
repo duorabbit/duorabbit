@@ -39,7 +39,7 @@ func main() {
 	err := run(ctx, cmp.Or(version, "dev"), os.Args[1:], env.ToMap(os.Environ()), std, ui.Files)
 	stop()
 	if err != nil {
-		os.Exit(1)
+		os.Exit(1) //nolint:forbidigo // the only way to set the exit code, and no defer is left to skip
 	}
 }
 
