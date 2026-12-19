@@ -1,14 +1,16 @@
-# go run gives everyone the same version of a tool and checks it against the Go checksum database.
-GOLANGCI_LINT := go -C backend run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
-GOVULNCHECK   := go -C backend run golang.org/x/vuln/cmd/govulncheck@v1.11.0
-GITLEAKS      := go run github.com/zricethezav/gitleaks/v8@v8.30.1
-OAPI_CODEGEN  := go -C backend run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.9.0 \
-	-config internal/server/contract/oapi-codegen.yaml
+# Dependabot updates the tools in these modules. One for all would not build: their dependencies conflict.
+go_tool = go -C backend tool -modfile=../tools/$(1)/go.mod $(1)
+GOLANGCI_LINT := $(call go_tool,golangci-lint)
+GOVULNCHECK   := $(call go_tool,govulncheck)
+GITLEAKS      := $(call go_tool,gitleaks)
+OAPI_CODEGEN  := $(call go_tool,oapi-codegen) -config internal/server/contract/oapi-codegen.yaml
 
 # bun.lock has the version of this one.
 OPENAPI_TS := bun --bun run --cwd frontend openapi-typescript ../api/openapi.yaml -o app/contract.gen.ts
 
 GO_VERSION  = $(shell sed -n 's/^go //p' backend/go.mod)
+# The linter refuses code for a newer Go than the one it was built with, and its module does not know ours.
+export GOTOOLCHAIN = go$(GO_VERSION)+auto
 BUN_VERSION = $(shell sed -n 's/.*"packageManager": "bun@\([^"]*\)".*/\1/p' package.json)
 
 .PHONY: run generate build fmt check e2e
@@ -50,7 +52,7 @@ check:
 		echo 'The checks need Bun $(BUN_VERSION): curl -fsSL https://bun.com/install | bash -s bun-v$(BUN_VERSION)'; \
 		exit 1; }
 # Without HEAD gitleaks also reads the other local branches.
-	$(GITLEAKS) git --redact --verbose --no-banner --log-opts=HEAD
+	$(GITLEAKS) git --redact --verbose --no-banner --log-opts=HEAD ..
 	go -C backend mod tidy -diff
 	$(GOLANGCI_LINT) run
 	bun ci
