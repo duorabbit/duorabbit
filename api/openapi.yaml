@@ -3,9 +3,10 @@ info:
   title: duorabbit
   version: '1'
   description: |
-    Every operation under `/api/` is described here; any other address or method there is
-    `route_not_found`. An error has the body `{"code": "..."}`. No answer is cached:
-    `Cache-Control: no-store`.
+    Every operation under `/api/` is described here, and `HEAD` works where `GET` does; any other
+    address or method there is `route_not_found`. An error has the body `{"code": "..."}`. No answer is
+    cached: `Cache-Control: no-store`. The exception is an address with extra slashes or dots, such as
+    `/api//version`: a 307 without that header leads to the right one.
 paths:
   /api/version:
     get:
