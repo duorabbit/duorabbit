@@ -119,7 +119,8 @@ func serve(
 		unfinished = httpServer.Shutdown(limited) // out of time it checks once and does not wait
 	}
 	if unfinished != nil {
-		err = errors.Join(err, fmt.Errorf("finish the running requests: %w", unfinished), httpServer.Close())
+		unfinished = fmt.Errorf("finish the running requests: %w", unfinished)
+		err = errors.Join(err, unfinished, closeNamed("the HTTP server", httpServer))
 	}
 	ended := make(chan struct{})
 	go func() {

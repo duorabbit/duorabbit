@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -30,13 +31,20 @@ func openStorage(ctx context.Context, dir string) (storage, error) {
 	}
 	sqlite, err := openSQLite(ctx, filepath.Join(dir, "duorabbit.sqlite"))
 	if err != nil {
-		return storage{}, errors.Join(err, duckdb.Close())
+		return storage{}, errors.Join(err, closeNamed("DuckDB", duckdb))
 	}
 	return storage{duckdb: duckdb, sqlite: sqlite}, nil
 }
 
 func (s storage) close() error {
-	return errors.Join(s.sqlite.Close(), s.duckdb.Close())
+	return errors.Join(closeNamed("SQLite", s.sqlite), closeNamed("DuckDB", s.duckdb))
+}
+
+func closeNamed(name string, resource io.Closer) error {
+	if err := resource.Close(); err != nil {
+		return fmt.Errorf("close %s: %w", name, err)
+	}
+	return nil
 }
 
 func openSQLite(ctx context.Context, file string) (*sql.DB, error) {
@@ -48,7 +56,7 @@ func openSQLite(ctx context.Context, file string) (*sql.DB, error) {
 	// The write comes before any read, even a ping: a read would leave read-only -wal and -shm files,
 	// and they would stop the program after the file itself is writable again.
 	if _, err = db.ExecContext(ctx, "PRAGMA application_id = 0; PRAGMA journal_mode = WAL"); err != nil {
-		return nil, errors.Join(fmt.Errorf("open %s: %w", file, err), db.Close())
+		return nil, errors.Join(fmt.Errorf("open %s: %w", file, err), closeNamed("SQLite", db))
 	}
 	return db, nil
 }
