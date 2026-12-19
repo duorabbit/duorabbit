@@ -17,7 +17,6 @@ import (
 	"sync"
 	"testing"
 	"testing/fstest"
-	"time"
 )
 
 func TestEveryRequestLeavesOneLine(t *testing.T) {
@@ -188,38 +187,28 @@ func TestFailedRequestGetsNoHeadersOfTheAnswerThatNeverCame(t *testing.T) {
 
 func TestPanicAfterTheAnswerBeganBreaksTheConnection(t *testing.T) {
 	t.Parallel()
-	for name, begin := range map[string]func(http.ResponseWriter) error{
-		"written": writeHalf,
-		"flushed": flush,
-		"written and flushed": func(w http.ResponseWriter) error {
-			return errors.Join(writeHalf(w), flush(w))
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			url, stop := serveTestRoute(t, func(w http.ResponseWriter, r *http.Request) {
-				if err := begin(w); err != nil {
-					t.Error(err)
-				}
-				panic(r.RemoteAddr + " sent " + r.URL.RawQuery)
-			})
-			client := &http.Client{Transport: &http.Transport{}} // asks to keep the connection
-			if status, body, err := fetch(t.Context(), client, url+"/test?secret"); err == nil {
-				t.Errorf("the client took a part of the answer for the whole: %d %q", status, body)
-			}
-			// In HTTP/1.0 an answer can end with the connection, so the end alone is no sign of a failure.
-			if answer, err := send(t, url, "GET /test?secret HTTP/1.0\r\n\r\n"); err == nil {
-				t.Errorf("the client of HTTP/1.0 took a part of the answer for the whole: %q", answer)
-			}
-
-			log := stop()
-			cutOff := `"level":"INFO","msg":"request","method":"GET","route":"/test","status":200,"aborted":true`
-			if strings.Count(log, cutOff) != 2 || strings.Count(log, `"level":"ERROR"`) != 2 {
-				t.Errorf("want two failures and two requests that were cut off in the log:\n%s", log)
-			}
-			wantNone(t, log, "127.0.0.1", "secret")
-		})
+	half := strings.Repeat("h", 8<<10) // more than the buffers of net/http hold, so the client gets a part
+	url, stop := serveTestRoute(t, func(w http.ResponseWriter, r *http.Request) {
+		if _, err := io.WriteString(w, half); err != nil {
+			t.Error(err)
+		}
+		panic(r.RemoteAddr + " sent " + r.URL.RawQuery)
+	})
+	client := &http.Client{Transport: &http.Transport{}} // asks to keep the connection
+	if status, body, err := fetch(t.Context(), client, url+"/test?secret"); err == nil || body == "" {
+		t.Errorf("the client got %d, %d bytes and the error %v, want a part and an error", status, len(body), err)
 	}
+	// In HTTP/1.0 an answer can end with the connection, so the end alone is no sign of a failure.
+	if answer, err := send(t, url, "GET /test?secret HTTP/1.0\r\n\r\n"); err == nil || answer == "" {
+		t.Errorf("the client of HTTP/1.0 got %d bytes and the error %v, want a part and an error", len(answer), err)
+	}
+
+	log := stop()
+	cutOff := `"level":"INFO","msg":"request","method":"GET","route":"/test","status":200,"aborted":true`
+	if strings.Count(log, cutOff) != 2 || strings.Count(log, `"level":"ERROR"`) != 2 {
+		t.Errorf("want two failures and two requests that were cut off in the log:\n%s", log)
+	}
+	wantNone(t, log, "127.0.0.1", "secret")
 }
 
 func TestRequestOfAClientThatLeftIsNotAFailure(t *testing.T) {
@@ -231,48 +220,6 @@ func TestRequestOfAClientThatLeftIsNotAFailure(t *testing.T) {
 	log := stop()
 	wantAll(t, log, `"route":"/test","status":0,"aborted":true`)
 	wantNone(t, log, "ERROR")
-}
-
-func TestFlushedPartArrivesBeforeTheEndOfTheAnswer(t *testing.T) {
-	t.Parallel()
-	for name, flush := range map[string]func(http.ResponseWriter) error{
-		"http.ResponseController": flush,
-		"http.Flusher": func(w http.ResponseWriter) error {
-			flusher, ok := w.(http.Flusher)
-			if !ok {
-				return http.ErrNotSupported
-			}
-			flusher.Flush()
-			return nil
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			arrived := make(chan struct{})
-			url, _ := serveTestRoute(t, func(w http.ResponseWriter, _ *http.Request) {
-				if err := flush(w); err != nil {
-					t.Error(err)
-				}
-				select {
-				case <-arrived:
-				case <-time.After(3 * time.Second):
-					t.Error("the client got nothing while the answer was on its way")
-				}
-			})
-			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, url+"/test", http.NoBody)
-			if err != nil {
-				t.Fatal(err)
-			}
-			resp, err := (&http.Client{Transport: &http.Transport{}}).Do(req)
-			if err != nil {
-				t.Fatal(err)
-			}
-			close(arrived)
-			if err = resp.Body.Close(); err != nil {
-				t.Error(err)
-			}
-		})
-	}
 }
 
 func TestMessagesOfNetHTTPGoToTheSameLog(t *testing.T) {
@@ -336,15 +283,6 @@ func serveTestRoute(t *testing.T, route http.HandlerFunc) (url string, stop func
 	})
 	t.Cleanup(func() { stop() })
 	return "http://" + listener.Addr().String(), stop
-}
-
-func writeHalf(w http.ResponseWriter) error {
-	_, err := io.WriteString(w, "the first half")
-	return err //nolint:wrapcheck // the test reports it
-}
-
-func flush(w http.ResponseWriter) error {
-	return http.NewResponseController(w).Flush() //nolint:wrapcheck // the test reports it
 }
 
 func wantAll(t *testing.T, log string, parts ...string) {

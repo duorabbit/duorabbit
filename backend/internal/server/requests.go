@@ -126,20 +126,6 @@ func (a *answer) Write(content []byte) (int, error) {
 	return a.ResponseWriter.Write(content) //nolint:wrapcheck // passes on the result of what it wraps
 }
 
-// Unwrap gives http.ResponseController the rest of what the server can do with an answer.
-func (a *answer) Unwrap() http.ResponseWriter { return a.ResponseWriter }
-
-// FlushError is for http.ResponseController too: flushing begins the answer.
-func (a *answer) FlushError() error {
-	a.status = cmp.Or(a.status, http.StatusOK)
-	return http.NewResponseController(a.ResponseWriter).Flush() //nolint:wrapcheck // passes on the result of what it wraps
-}
-
-// Flush is for http.Flusher, which the generated code of a streamed answer asks for.
-func (a *answer) Flush() {
-	_ = a.FlushError() //nolint:errcheck // http.Flusher has no place for it
-}
-
 // method replaces what is not a method of HTTP: a client can send any word.
 func method(r *http.Request) string {
 	switch r.Method {
