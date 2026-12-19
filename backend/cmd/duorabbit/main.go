@@ -74,7 +74,13 @@ func listenAndServe(ctx context.Context, addr string, handler http.Handler, logg
 	}
 	logger.InfoContext(ctx, "listening", "addr", listener.Addr().String())
 
-	httpServer := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
+	httpServer := &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+	}
 	failed := make(chan error, 1)
 	go func() { failed <- httpServer.Serve(listener) }()
 	select {
