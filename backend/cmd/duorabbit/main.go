@@ -34,6 +34,7 @@ var version string
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	context.AfterFunc(ctx, stop) // gives the second Ctrl+C its usual effect: the process ends at once
 	std := streams{out: os.Stdout, err: os.Stderr}
 	err := run(ctx, cmp.Or(version, "dev"), os.Args[1:], env.ToMap(os.Environ()), std, ui.Files)
 	stop()

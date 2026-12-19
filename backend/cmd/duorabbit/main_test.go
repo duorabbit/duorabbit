@@ -253,6 +253,45 @@ func TestProcessStopsWithCode0AndStartsAgain(t *testing.T) {
 	}
 }
 
+func TestSecondCtrlCStopsTheProcessAtOnce(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	process, address := startProcess(t, dir)
+	// The program waits for the rest of this request, so the first Ctrl+C alone does not end it soon.
+	unfinished, err := new(net.Dialer).DialContext(t.Context(), "tcp", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = io.WriteString(unfinished, "GET /livez HTTP/1.1\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	get(t, "http://"+address+"/livez") // connections are accepted in turn, so the first one is too
+
+	ended := make(chan error, 1)
+	go func() { ended <- process.Wait() }()
+	tooLate := time.After(3 * time.Second)
+	for running := true; running; {
+		// Signals that come too close together arrive as one.
+		if err = process.Process.Signal(os.Interrupt); err != nil && !errors.Is(err, os.ErrProcessDone) {
+			t.Fatal(err)
+		}
+		select {
+		case err = <-ended:
+			running = false
+		case <-time.After(50 * time.Millisecond):
+		case <-tooLate:
+			t.Fatal("the process goes on after the second Ctrl+C")
+		}
+	}
+	if process.ProcessState.String() != "signal: interrupt" {
+		t.Errorf("the process ended with %v, want it interrupted", err)
+	}
+	if err = unfinished.Close(); err != nil {
+		t.Error(err)
+	}
+	startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{}) // the data is still usable
+}
+
 func TestStopLetsARunningRequestFinish(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
