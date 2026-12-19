@@ -82,7 +82,7 @@ func TestBadSettingsAreReportedTogether(t *testing.T) {
 	})
 	for _, problem := range []string{
 		`HTTP_ADDR is "8090", want host:port`,
-		`DATA_DIR is "` + parent + `/100%/what?", want a path without ? and %`,
+		`DATA_DIR is "` + parent + `/100%/what?", want a path without ?, % and #`,
 		`LOG_FORMAT is "xml", want text or json`,
 		`LOG_LEVEL is "loud", want debug, info, warn or error`,
 	} {
@@ -95,6 +95,18 @@ func TestBadSettingsAreReportedTogether(t *testing.T) {
 	}
 	if entries, err := os.ReadDir(parent); err != nil || len(entries) > 0 {
 		t.Errorf("the program left %v next to its data directory, error %v", entries, err)
+	}
+}
+
+func TestDataDirectoryMayNotHaveWhatADriverTakesForItself(t *testing.T) {
+	t.Parallel()
+	for _, character := range []string{"?", "%", "#"} {
+		_, stderr := failToStart(t, nil, map[string]string{
+			"HTTP_ADDR": "127.0.0.1:0", "DATA_DIR": filepath.Join(t.TempDir(), character),
+		})
+		if !strings.Contains(stderr, "DATA_DIR is ") {
+			t.Errorf("stderr does not refuse %s in DATA_DIR:\n%s", character, stderr)
+		}
 	}
 }
 

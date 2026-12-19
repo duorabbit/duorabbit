@@ -33,7 +33,7 @@ Everything has a default. The settings are environment variables; for the contai
 | Variable     | Default          | In the container | Meaning                                                     |
 | ------------ | ---------------- | ---------------- | ----------------------------------------------------------- |
 | `HTTP_ADDR`  | `127.0.0.1:8090` | `:8090`          | Host and port; without a host, every address of the machine |
-| `DATA_DIR`   | `data`           | `/data`          | Folder of the databases; its path has no `?` and no `%`     |
+| `DATA_DIR`   | `data`           | `/data`          | Folder of the databases; its path has no `?`, `%` or `#`    |
 | `LOG_FORMAT` | `text`           | `json`           | `text` or `json`                                            |
 | `LOG_LEVEL`  | `info`           | `info`           | `debug`, `info`, `warn` or `error`                          |
 

@@ -40,9 +40,9 @@ func readConfig(args []string, environ map[string]string) (config, error) {
 	if !isHostPort(cfg.HTTPAddr) {
 		problems = append(problems, fmt.Errorf("HTTP_ADDR is %q, want host:port", cfg.HTTPAddr))
 	}
-	// The drivers take what follows "?" for their options, and the one of DuckDB also decodes "%".
-	if strings.ContainsAny(cfg.DataDir, "?%") {
-		problems = append(problems, fmt.Errorf("DATA_DIR is %q, want a path without ? and %%", cfg.DataDir))
+	// The drivers take options after "?". The one of DuckDB also decodes "%" and loses the options after "#".
+	if strings.ContainsAny(cfg.DataDir, "?%#") {
+		problems = append(problems, fmt.Errorf("DATA_DIR is %q, want a path without ?, %% and #", cfg.DataDir))
 	}
 	if cfg.LogFormat != "text" && cfg.LogFormat != "json" {
 		problems = append(problems, fmt.Errorf("LOG_FORMAT is %q, want text or json", cfg.LogFormat))
