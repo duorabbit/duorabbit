@@ -1,0 +1,39 @@
+version: 2
+
+# A bad release is usually withdrawn within days, so a new version waits for a week.
+updates:
+  - package-ecosystem: gomod
+    directory: /backend
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      go:
+        update-types: [minor, patch]
+        # Its minor number holds the version of DuckDB: a small step there can change the format of the file.
+        exclude-patterns: ['github.com/duckdb/*']
+
+  - package-ecosystem: gomod
+    directories: [/tools/*]
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+
+  - package-ecosystem: bun
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      bun:
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      actions:
+        patterns: ['*']

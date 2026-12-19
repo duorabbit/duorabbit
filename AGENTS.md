@@ -72,6 +72,23 @@ eslint.config.mts       the lint rules for all TypeScript and Vue, also outside 
 Commands that need JavaScript packages install them from `bun.lock` themselves, and the tools for Go
 run through `go tool` at the version in `tools/<tool>/go.mod`.
 
+## CI and dependencies
+
+- `check` runs for every pull request and for `main`. Once a week and by hand it also runs
+  `bun audit --audit-level=high`, because Dependabot makes no security updates for Bun.
+- `image` is started by hand for a branch. It builds the image on amd64 and arm64, starts both and only
+  then publishes them to `ghcr.io/duorabbit/duorabbit` as `sha-<commit>`, and as `edge` from `main`.
+- Dependabot proposes updates once a week. Its pull request for the image of Go or Bun changes only the
+  `Dockerfile`, so `make check` fails there and names the other place: change that one in the same pull
+  request.
+- `duckdb-go` always comes alone. `2.20001.0` there means DuckDB 2.0.1, and a new DuckDB can write a file
+  that the one before does not open.
+- For a vulnerable package: update it; if another package holds it back, put it into `overrides` in
+  `package.json`; if there is no fix, or the flaw cannot reach us, add `--ignore=<advisory>` to the audit
+  with the reason next to it.
+- `tar` is in `overrides` because `@mapbox/node-pre-gyp`, which comes with Nuxt, asks for version 7, and
+  that has known vulnerabilities. Remove it when Nuxt no longer brings version 7.
+
 ## Code
 
 - Work is finished when `make check` is green.
