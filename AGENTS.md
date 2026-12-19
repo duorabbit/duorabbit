@@ -37,6 +37,7 @@ frontend/               the dashboard, a workspace of the root package.json
   app/contract.gen.ts   the TypeScript types generated from the contract
 packages/tracker/       the script at /script.js, also a workspace
 tests/                  the end-to-end tests of a running server
+tools/                  a Go module for each tool that the Makefile runs, with its version
 playwright.config.ts    starts bin/duorabbit for them, or takes the address of another server
 eslint.config.mts       the lint rules for all TypeScript and Vue, also outside frontend/
 ```
@@ -69,7 +70,7 @@ eslint.config.mts       the lint rules for all TypeScript and Vue, also outside 
   the version of the checkout. Without `VERSION` the dashboard shows `dev`.
 
 Commands that need JavaScript packages install them from `bun.lock` themselves, and the tools for Go
-run through `go run` at the version in the `Makefile`.
+run through `go tool` at the version in `tools/<tool>/go.mod`.
 
 ## Code
 
