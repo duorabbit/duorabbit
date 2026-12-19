@@ -1,0 +1,21 @@
+.DS_Store
+node_modules/
+/frontend/.nuxt/
+/frontend/.output/
+# Nuxt links it to the folder of the build.
+/frontend/dist
+
+# make build and make run
+/bin/
+/data/
+
+# Claude Code keeps personal settings and worktrees next to the shared settings.
+/.claude/*
+!/.claude/settings.json
+
+# The frontend builds into the folder that Go embeds; the placeholder lets Go compile without a build.
+/backend/internal/ui/dist/*
+!/backend/internal/ui/dist/.gitkeep
+
+# Playwright
+/test-results/

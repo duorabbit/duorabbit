@@ -1,0 +1,104 @@
+version: '2'
+linters:
+  default: none
+  enable:
+    # errors are never lost
+    - errcheck
+    - errorlint
+    - nilerr
+    - nilnesserr
+    - nilnil
+    - wrapcheck
+    - errname
+    # correctness
+    - govet
+    - staticcheck
+    - ineffassign
+    - unused
+    - unparam
+    - wastedassign
+    - exhaustive
+    - exhaustruct_v5
+    - forcetypeassert
+    - durationcheck
+    - makezero
+    - musttag
+    - recvcheck
+    - reassign
+    - copyloopvar
+    - bidichk
+    # context, network, resources
+    - bodyclose
+    - noctx
+    - contextcheck
+    - fatcontext
+    - containedctx
+    - sqlclosecheck
+    - rowserrcheck
+    # security
+    - gosec
+    # architecture
+    - depguard
+    - forbidigo
+    - gochecknoglobals
+    - gochecknoinits
+    - iface
+    - gomoddirectives
+    # logs
+    - sloglint
+    # simplicity
+    - gocognit
+    - gocritic
+    - revive
+    - modernize
+    - unconvert
+    - usestdlibvars
+    - misspell
+    # tests
+    - paralleltest
+    - tparallel
+    - testpackage
+    - thelper
+    - usetesting
+    # exceptions need a reason
+    - nolintlint
+  settings:
+    errcheck: { check-type-assertions: true, check-blank: true }
+    govet: { enable-all: true, disable: [fieldalignment] }
+    exhaustive: { default-signifies-exhaustive: false }
+    # the compiler leaves a forgotten field empty without a word
+    exhaustruct_v5:
+      { explicit-mode: true, enforce-patterns: ['github\.com/duorabbit/duorabbit/backend/.+'] }
+    nolintlint: { require-explanation: true, require-specific: true }
+    sloglint: { static-msg: true, context: scope, key-naming-case: snake }
+    gocognit: { min-complexity: 20 }
+    # "#nosec" would hide a finding without a reason; //nolint:gosec needs one
+    gosec: { config: { global: { nosec: true } } }
+    revive:
+      enable-default-rules: true
+      directives: [{ name: specify-disable-reason }, { name: specify-disable-rule }]
+      rules: [{ name: exported, disabled: true }]
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - { pattern: '^(fmt\.Print.*|print|println)$', msg: write to the logger }
+        - { pattern: '^time\.(Now|Since|Until)$', msg: take the current time as a parameter }
+        - { pattern: '^os\.Exit$', msg: return an error; os.Exit skips every defer }
+        # httptest.Server.Close drops the idle connections of every test that shares the transport
+        - {
+            pattern: '^http\.Default(Client|Transport)$',
+            msg: shared by the whole process; make an http.Client with its own Transport,
+          }
+    depguard:
+      rules:
+        everywhere:
+          list-mode: lax
+          files: [$all]
+          deny:
+            - { pkg: log$, desc: use log/slog }
+            - { pkg: math/rand$, desc: use math/rand/v2 or crypto/rand }
+formatters:
+  enable: [gofumpt, goimports]
+  settings:
+    goimports: { local-prefixes: [github.com/duorabbit/duorabbit] }
+issues: { max-issues-per-linter: 0, max-same-issues: 0, uniq-by-line: false }

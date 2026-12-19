@@ -1,0 +1,137 @@
+// Command duorabbit runs the duorabbit server.
+package main
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/caarlos0/env/v11"
+
+	"github.com/duorabbit/duorabbit/backend/internal/server"
+	"github.com/duorabbit/duorabbit/backend/internal/ui"
+)
+
+// The container is killed 10 seconds after the signal. What these two leave is for closing the databases.
+const (
+	finishLimit = 8 * time.Second // for the running requests
+	cutOffLimit = time.Second     // for those that did not finish, to notice that nobody waits for them
+)
+
+// version is set by the build: -ldflags "-X main.version=…".
+var version string
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	context.AfterFunc(ctx, stop) // gives the second Ctrl+C its usual effect: the process ends at once
+	std := streams{out: os.Stdout, err: os.Stderr}
+	err := run(ctx, cmp.Or(version, "dev"), os.Args[1:], env.ToMap(os.Environ()), std, ui.Files)
+	stop()
+	if err != nil {
+		os.Exit(1) //nolint:forbidigo // the only way to set the exit code, and no defer is left to skip
+	}
+}
+
+type streams struct {
+	out, err io.Writer
+}
+
+func run(
+	ctx context.Context, version string, args []string, environ map[string]string, std streams, files fs.FS,
+) error {
+	cfg, err := readConfig(args, environ)
+	if err != nil {
+		_, printErr := fmt.Fprintln(std.err, "duorabbit:", err)
+		return errors.Join(err, printErr)
+	}
+	logger := newLogger(cfg, std.out)
+	if err = start(ctx, version, cfg, files, logger); err != nil {
+		logger.ErrorContext(ctx, "stopped", "error", err)
+	}
+	return err
+}
+
+func start(ctx context.Context, version string, cfg config, files fs.FS, logger *slog.Logger) error {
+	router, err := server.NewRouter(version, files, logger)
+	if err != nil {
+		return fmt.Errorf("set up the routes: %w", err)
+	}
+	// A stop signal during the start is not a failure: serve sees it at once.
+	starting := context.WithoutCancel(ctx)
+	data, err := openStorage(starting, cfg.DataDir)
+	if err != nil {
+		return err
+	}
+	listener, err := new(net.ListenConfig).Listen(starting, "tcp", cfg.HTTPAddr)
+	if err != nil {
+		return errors.Join(fmt.Errorf("listen on HTTP_ADDR: %w", err), data.close())
+	}
+	logger.InfoContext(ctx, "listening", "addr", listener.Addr().String())
+	return serve(ctx, listener, router, data, logger)
+}
+
+// serve answers requests until ctx is done, lets the running ones finish and then closes data.
+func serve(
+	ctx context.Context, listener net.Listener, handler http.Handler, data storage, logger *slog.Logger,
+) error {
+	var connections sync.WaitGroup
+	httpServer := &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		ConnState: func(_ net.Conn, state http.ConnState) {
+			if state == http.StateNew {
+				connections.Add(1)
+			}
+			if state == http.StateClosed { // the request on it, if any, has ended too
+				connections.Done()
+			}
+		},
+	}
+	server.Supervise(httpServer, logger)
+	failed := make(chan error, 1)
+	go func() { failed <- httpServer.Serve(listener) }()
+	var err error
+	select {
+	case err = <-failed:
+		err = fmt.Errorf("serve: %w", err)
+	case <-ctx.Done():
+	}
+
+	// ctx can be done already, and Shutdown would give up at once with it.
+	limited, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishLimit)
+	defer cancel()
+	unfinished := httpServer.Shutdown(limited) // checks only every 500 ms
+	if errors.Is(unfinished, context.DeadlineExceeded) {
+		unfinished = httpServer.Shutdown(limited) // out of time it checks once and does not wait
+	}
+	if unfinished != nil {
+		unfinished = fmt.Errorf("finish the running requests: %w", unfinished)
+		err = errors.Join(err, unfinished, closeNamed("the HTTP server", httpServer))
+	}
+	ended := make(chan struct{})
+	go func() {
+		connections.Wait()
+		close(ended)
+	}()
+	select {
+	case <-ended:
+		return errors.Join(err, data.close())
+	case <-time.After(cutOffLimit):
+		// The request may still write. The databases recover from an end of the process without closing.
+		return errors.Join(err, errors.New("a request does not end, so the databases are not closed"))
+	}
+}

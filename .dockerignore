@@ -1,0 +1,18 @@
+# Send only what the build needs.
+**
+!package.json
+!bun.lock
+!frontend/package.json
+!frontend/nuxt.config.ts
+!frontend/tsconfig.json
+!frontend/app/
+!packages/tracker/package.json
+!packages/tracker/src/
+!backend/go.mod
+!backend/go.sum
+!backend/cmd/
+!backend/internal/
+
+# The image builds its own dashboard and tracker, and local files stay out of the folders above too.
+backend/internal/ui/dist
+**/.*

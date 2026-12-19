@@ -1,0 +1,138 @@
+# AGENTS.md
+
+Instructions for AI coding agents and humans working in this repository.
+
+## Project
+
+duorabbit is open-source anonymous web analytics in early development: it does not collect anything
+yet. One Go binary serves the dashboard and the tracker, the script that sites embed, and keeps its
+data in SQLite and DuckDB inside the process, so a server runs one container with one volume.
+
+The licence is AGPL-3.0, except for the tracker: `packages/tracker` is MIT with a `LICENSE` of its own.
+
+## Stack
+
+- Backend: Go with the router of the standard library, `log/slog`, `caarlos0/env`, SQLite through
+  `modernc.org/sqlite` and DuckDB through `duckdb-go`. DuckDB uses cgo, so building and
+  testing need a C and C++ compiler.
+- Contract between the two: OpenAPI 3.0. `oapi-codegen` makes the strict server code for Go from it,
+  `openapi-typescript` the types for the `openapi-fetch` client of the dashboard.
+- Frontend: Nuxt 4 as a single-page app, Vue 3 and TypeScript 6. Bun installs the packages and runs
+  them; Node.js is not needed.
+- Tracker: TypeScript that `bun build` turns into one minified classic script.
+- End-to-end tests: Playwright with Chromium, from the root `package.json`.
+- `backend/go.mod` and `packageManager` in `package.json` set the versions of Go and Bun. The
+  `Dockerfile` repeats them with a digest: change the version, the tag and the digest together.
+
+## Layout
+
+```
+api/openapi.yaml        the contract: every address under /api/
+backend/                the Go module
+  cmd/duorabbit/        the program: reads settings, opens the storage, runs the server
+  internal/server/      the HTTP layer: the routes, the request log and what happens after a panic
+    contract/           the Go code generated from the contract
+  internal/ui/          embeds dist/, where the builds put the dashboard and the tracker
+frontend/               the dashboard, a workspace of the root package.json
+  app/contract.gen.ts   the TypeScript types generated from the contract
+packages/tracker/       the script at /script.js, also a workspace
+tests/                  the end-to-end tests of a running server
+playwright.config.ts    starts bin/duorabbit for them, or takes the address of another server
+eslint.config.mts       the lint rules for all TypeScript and Vue, also outside frontend/
+```
+
+- `.dockerignore` lists what the image build may read. Add every new input of the build there.
+- The user documentation lives in `duorabbit/website`.
+
+## Commands
+
+- `make run` starts the server on 127.0.0.1:8090 with its data in `data/`. It serves the dashboard and
+  the tracker of the last `make build`.
+- `bun run dev` starts the development server of the dashboard. It passes `/api` on to the server of
+  `make run` on 127.0.0.1:8090. It empties the built dashboard: run `make build` again before you look
+  at the page through the Go server.
+- `make generate` writes the Go code and the TypeScript types from `api/openapi.yaml`. Commit them
+  together with the contract: `make check` stops when they do not match.
+- `make build` builds the dashboard, the tracker and then the binary, `bin/duorabbit`, with the version
+  from `git describe`. A binary that was given no version calls itself `dev`.
+- `make fmt` fixes the formatting: gofumpt and goimports for Go, Oxfmt for the rest. It leaves the
+  generated code alone.
+- `make check` runs every check and leaves tracked files alone. CI runs exactly this command. It needs
+  neither Docker nor a built dashboard.
+- `make e2e` builds the binary, installs Chromium and runs the end-to-end tests. The binary gets a free
+  port and a temporary data directory, so a running `make run` is not in the way. On Linux Chromium
+  needs system libraries: the `README.md` has the command.
+- `SERVER_ADDR=127.0.0.1:8090 bun --bun playwright test` runs the same tests against a server that is
+  already there and starts nothing; `make e2e` has to run once before it, for the packages and Chromium.
+  CI does this with the container of `compose.yaml`.
+- `VERSION=$(git describe --tags --always --dirty) docker compose up --build` runs the container with
+  the version of the checkout. Without `VERSION` the dashboard shows `dev`.
+
+Commands that need JavaScript packages install them from `bun.lock` themselves, and the tools for Go
+run through `go run` at the version in the `Makefile`.
+
+## Code
+
+- Work is finished when `make check` is green.
+- `run` in `backend/cmd/duorabbit` gets everything it depends on from outside: the stop signal,
+  arguments, environment, output, the version and the files of the dashboard and the tracker. There is
+  no global state, and only this package reads the environment.
+- Every setting is an environment variable in `backend/cmd/duorabbit/config.go`, checked there, and has a
+  row in the table of `README.md`. A bad value stops the start: the message names the variable and the
+  allowed values, for all bad ones at once.
+- Change the API in `api/openapi.yaml` first, then run `make generate`: the compilers show the code
+  that does not fit any more. An error is a body with the single field `code`, and every code is in the
+  contract.
+- A request handler ends soon after the context of its request is done. A stop gives the running requests
+  8 seconds, cuts the rest off and waits one more second for their handlers before it closes the
+  databases. If a handler is still running then, the program ends without closing them.
+- Wrap an error with what was being done: `open <file>: <cause>`. Return it up to `run`, which
+  reports it once.
+- Add a package, an option or an interface together with the first code that needs it.
+- A comment tells why: a reason or a trap that the code cannot show.
+- An exception from a linter covers one line and names the rule and the reason:
+  `//nolint:rule // reason` in Go, `// eslint-disable-next-line rule -- reason` in TypeScript.
+
+## Tests
+
+- Test what is visible from outside: an HTTP answer, an exit, a line of the log. A test should survive
+  a change of the internal structure.
+- `tests/` covers what a browser or an HTTP client sees. These tests know the address of the server and
+  nothing else about it: the same ones run against the binary and the container.
+- Go tests cover the rest: settings, storage, logs, the stop. They start the whole program through
+  `run`, with their own environment, data directory and dashboard files, and talk to it over real HTTP.
+  They do not need a built dashboard.
+- The one exception is `startWithTestRoute`: the HTTP server with one more route, for a request that is
+  slower than any real route or that fails. `serveTestRoute` is the same on the real network, with the
+  log. What a real route can show is tested through `run`.
+- A test of an exit code or a signal starts the program as a process of its own, with `startProcess` or,
+  if the program must refuse to start, with `programProcess`.
+- The databases in tests are real, in a temporary directory.
+- Run the Go tests as an ordinary user: root may write to read-only files, so a test of them fails on
+  purpose.
+- Go tests use the standard `testing` package alone.
+- A bug fix starts with a test that shows the bug.
+
+## Logs
+
+The product promises anonymity, and the logs keep that promise at every level, `debug` included. A log
+line never holds the IP address of a client, `User-Agent`, `Referer`, the path or parameters of a
+request, its headers, cookies or body. Log the pattern of the route instead of the path. The text of an
+error or a panic can quote a request too, so check it before you log it.
+
+- `server.Supervise` writes the line of each request: method, route, status, duration. A method that HTTP
+  does not know is `OTHER`. `unmatched` is an address that the router does not match and every `CONNECT`.
+  `aborted` marks an answer that was cut off.
+- An error that an operation of the API returns, and a panic in any handler, give the client a 500 with
+  `internal_error` and the log the types of the error and the stack, never the text. Only the text of a
+  panic from Go itself is there, without its numbers. If the answer has already begun, the connection
+  breaks, so that the client does not take a part for the whole.
+- Do not log `debug.Stack()`: it prints the arguments of the calls, and an IP address is readable there.
+- `panic(http.ErrAbortHandler)` ends a request whose client is gone. It is not logged as a failure.
+
+## Language and commits
+
+- Code, comments, commit messages and documentation are in English.
+- A commit message starts with an imperative verb: `Add the event endpoint`.
+- Commits and pull requests carry no AI attribution: no `Co-authored-by` trailer for an AI, no
+  "Generated with" line.

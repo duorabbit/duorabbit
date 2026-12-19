@@ -1,0 +1,12 @@
+name: duorabbit # the volume is named after it; without it a renamed folder would start with empty data
+services:
+  duorabbit:
+    build:
+      context: .
+      args: [VERSION] # from the environment; without it the dashboard shows "dev"
+    ports: ['127.0.0.1:8090:8090']
+    volumes: [data:/data]
+    restart: unless-stopped
+    stop_grace_period: 10s # a Docker daemon may wait less by default, and the program takes up to 9s
+volumes:
+  data:
