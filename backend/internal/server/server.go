@@ -28,5 +28,6 @@ func NewRouter(version string, files fs.FS, logger *slog.Logger) (*http.ServeMux
 
 // live answers as long as the process runs: it checks nothing else.
 func live(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Cache-Control", "no-cache")
 	w.WriteHeader(http.StatusOK)
 }

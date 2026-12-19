@@ -63,3 +63,7 @@ test('the browser asks for the page every time and keeps hashed assets for good'
   expect(asset.headers()['cache-control']).toBe('public, max-age=31536000, immutable')
   expect((await request.head(asset.url())).status()).toBe(200)
 })
+
+test('no cache answers /livez instead of the server', async ({ request }) => {
+  expect((await request.get('/livez')).headers()['cache-control']).toBe('no-cache')
+})
