@@ -4,6 +4,6 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "build": "bun build src/script.ts --minify --format=iife --banner='/*! duorabbit tracker | MIT License | Copyright (c) 2026 duorabbit contributors */' --outfile=../../backend/internal/ui/dist/tracker/script.js"
+    "build": "bun build src/script.ts --minify --format=iife --banner='/*! duoRabbit tracker | MIT License | Copyright (c) 2026 duoRabbit contributors */' --outfile=../../backend/internal/ui/dist/tracker/script.js"
   }
 }

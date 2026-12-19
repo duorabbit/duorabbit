@@ -1,6 +1,6 @@
 openapi: 3.0.3
 info:
-  title: duorabbit
+  title: duoRabbit
   version: '1'
   description: |
     Every operation under `/api/` is described here, and `HEAD` works where `GET` does; any other

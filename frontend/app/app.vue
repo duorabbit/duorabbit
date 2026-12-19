@@ -11,7 +11,7 @@ const { data: version, error } = useLazyAsyncData('version', async () => {
 
 <template>
   <main>
-    <h1>duorabbit</h1>
+    <h1>duoRabbit</h1>
     <p role="status">
       <template v-if="version">Version {{ version }}</template>
       <template v-else-if="error">

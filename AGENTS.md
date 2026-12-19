@@ -4,7 +4,7 @@ Instructions for AI coding agents and humans working in this repository.
 
 ## Project
 
-duorabbit is open-source anonymous web analytics in early development: it does not collect anything
+duoRabbit is open-source anonymous web analytics in early development: it does not collect anything
 yet. One Go binary serves the dashboard and the tracker, the script that sites embed, and keeps its
 data in SQLite and DuckDB inside the process, so a server runs one container with one volume.
 
@@ -154,6 +154,8 @@ error or a panic can quote a request too, so check it before you log it.
 ## Language and commits
 
 - Code, comments, commit messages and documentation are in English.
+- The product is duoRabbit in text and on screen. Addresses, paths, packages, the binary, its files and
+  the image stay `duorabbit`.
 - A commit message starts with an imperative verb: `Add the event endpoint`.
 - Commits and pull requests carry no AI attribution: no `Co-authored-by` trailer for an AI, no
   "Generated with" line.
