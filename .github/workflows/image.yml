@@ -1,13 +1,14 @@
 name: image
 
-# Started by hand for a branch: builds the image of duorabbit, tries it and publishes it to ghcr.io.
 on: workflow_dispatch
 
 permissions:
   contents: read
 
 # One run at a time: an older one that ends later would move the tag "edge" back.
-concurrency: image
+concurrency:
+  group: image
+  queue: max # by default a third run cancels the one that waits
 
 jobs:
   build:

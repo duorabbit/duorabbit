@@ -55,7 +55,7 @@ jobs:
       - if: failure()
         run: docker compose logs
 
-  # Not for a pull request: a new vulnerability in a package is no fault of the change.
+  # Not for a pull request: a new vulnerability in a JavaScript package is no fault of the change.
   audit:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest

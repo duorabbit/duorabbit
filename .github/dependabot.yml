@@ -1,6 +1,7 @@
 version: 2
 
-# A bad release is usually withdrawn within days, so a new version waits for a week.
+# A bad release is usually withdrawn within days, so a new version waits for a week. Only the base image
+# from gcr.io does not: Dependabot does not know when it came out.
 updates:
   - package-ecosystem: gomod
     directory: /backend
