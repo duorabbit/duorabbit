@@ -198,6 +198,41 @@ func TestEventKeepsTheHostAndThePathOfThePageAndTheTimeOfTheServer(t *testing.T)
 	waitForToday(t, p.url, session, id, 3)
 }
 
+func TestEventKeepsTheHostAndThePathThatTheVisitorCameFrom(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	p := startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
+	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
+	id := createShop(t, p.url, session)
+	referrers := []string{
+		"https://News.Example.ORG:8443/Caf%C3%A9/%FF%20story?id=7#top",
+		"http://example.org",
+		"https://www.example.com/",
+		"",
+		"https://example.com/shoes?size=42",
+		"https://EXAMPLE.com:8443/",
+		"android-app://com.google.android.gm/",
+		"ftp://example.org/",
+		"news.example.org/story",
+		"https:///story",
+		"https://example.org/%zz",
+	}
+	for i, referrer := range referrers {
+		sent := fmt.Sprintf(`{"project":%q,"url":"https://example.com/%02d","referrer":%q}`, id, i, referrer)
+		wantAccepted(t, call(t, "POST", p.url+"/api/event", sent, asScript()))
+	}
+	waitForToday(t, p.url, session, id, len(referrers))
+	p.stop()
+
+	kept := queryDuckDB(t, dir, `SELECT string_agg(concat_ws(' ', path, coalesce(referrer, 'none')), chr(10)
+		ORDER BY path) FROM events`)
+	want := "/00 news.example.org/Café/\uFFFD story\n/01 example.org/\n/02 www.example.com/\n/03 none\n" +
+		"/04 none\n/05 none\n/06 none\n/07 none\n/08 none\n/09 none\n/10 none"
+	if kept != want {
+		t.Errorf("DuckDB has the events\n%s\nwant\n%s", kept, want)
+	}
+}
+
 func TestEventsAreWrittenASecondAfterTheFirstOrAtOnceWhenThereAre500(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {

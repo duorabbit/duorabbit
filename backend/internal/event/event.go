@@ -64,6 +64,7 @@ type pageview struct {
 	visitor  uint64
 	hostname string
 	path     string
+	referrer string // empty when absent, like the other fields below
 }
 
 // New needs DuckDB and SQLite with the schemas of the package migrations. Write has to run for the events to reach
@@ -117,6 +118,7 @@ func (s *Service) Accept(
 		visitor:  visitor,
 		hostname: validUTF8(host),
 		path:     validUTF8(cmp.Or(page.Path, "/")), // as a browser has it in location.pathname, but decoded
+		referrer: validUTF8(cameFrom(referrer, host)),
 	}
 	s.mu.Lock()
 	if s.writing+len(s.buffer) >= maxBuffer {
@@ -203,6 +205,18 @@ func (s *Service) DeleteEndedSalts(ctx context.Context, now time.Time) error {
 		return fmt.Errorf("delete the ended salts: %w", err)
 	}
 	return nil
+}
+
+// cameFrom is the host and the path of the page at referrer, unless it is on host.
+func cameFrom(referrer, host string) string {
+	previous, err := url.Parse(referrer)
+	if err != nil || (previous.Scheme != "http" && previous.Scheme != "https") || previous.Hostname() == "" {
+		return ""
+	}
+	if from := strings.ToLower(previous.Hostname()); from != host {
+		return from + cmp.Or(previous.Path, "/")
+	}
+	return ""
 }
 
 // validUTF8 replaces what DuckDB would refuse. A decoded address can have it, such as %FF from anyone or /caf%E9 of an
@@ -316,8 +330,8 @@ func (s *Service) append(ctx context.Context, batch []pageview) (kept []pageview
 		kept = make([]pageview, 0, len(batch))
 		for _, e := range batch {
 			// The rest of the columns is unknown yet.
-			rowErr := appender.AppendRow(e.project, e.time, e.visitor, e.hostname, e.path,
-				nil, nil, nil, nil, nil, nil, nil, nil, nil)
+			rowErr := appender.AppendRow(e.project, e.time, e.visitor, e.hostname, e.path, absent(e.referrer),
+				nil, nil, nil, nil, nil, nil, nil, nil)
 			if rowErr != nil {
 				// The Appender leaves out only this row and goes on.
 				refusal = cmp.Or(refusal, fmt.Errorf("append an event: %w", rowErr))
@@ -331,6 +345,14 @@ func (s *Service) append(ctx context.Context, batch []pageview) (kept []pageview
 		return nil
 	})
 	return kept, refusal, err //nolint:wrapcheck // the function given to Raw wraps its errors
+}
+
+// absent is NULL for an empty value.
+func absent(value string) driver.Value {
+	if value == "" {
+		return nil
+	}
+	return value
 }
 
 // EraseProject erases the project and then its events, so that a project restored meanwhile keeps them. It fails like
