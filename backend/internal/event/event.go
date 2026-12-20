@@ -388,9 +388,10 @@ func (s *Service) append(ctx context.Context, batch []pageview) (kept []pageview
 		}
 		kept = make([]pageview, 0, len(batch))
 		for _, e := range batch {
-			rowErr := appender.AppendRow(e.project, e.time, e.visitor, e.hostname, e.path, absent(e.referrer),
-				absent(e.utmSource), absent(e.utmMedium), absent(e.utmCampaign), absent(e.utmContent),
-				absent(e.utmTerm), absent(e.browser), absent(e.os), absent(e.device))
+			rowErr := appender.AppendRow(e.project, e.time, e.visitor, e.hostname, e.path,
+				nullIfEmpty(e.referrer), nullIfEmpty(e.utmSource), nullIfEmpty(e.utmMedium), nullIfEmpty(e.utmCampaign),
+				nullIfEmpty(e.utmContent), nullIfEmpty(e.utmTerm), nullIfEmpty(e.browser), nullIfEmpty(e.os),
+				nullIfEmpty(e.device))
 			if rowErr != nil {
 				// The Appender leaves out only this row and goes on.
 				refusal = cmp.Or(refusal, fmt.Errorf("append an event: %w", rowErr))
@@ -406,8 +407,8 @@ func (s *Service) append(ctx context.Context, batch []pageview) (kept []pageview
 	return kept, refusal, err //nolint:wrapcheck // the function given to Raw wraps its errors
 }
 
-// absent is NULL for an empty value.
-func absent(value string) driver.Value {
+// nullIfEmpty is NULL for an empty value.
+func nullIfEmpty(value string) driver.Value {
 	if value == "" {
 		return nil
 	}
