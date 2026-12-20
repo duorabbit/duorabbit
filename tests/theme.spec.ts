@@ -39,7 +39,7 @@ test.describe('phone', () => {
     await page.route('/api/me', (route) => route.fulfill({ json: { email: 'owner@example.org' } }))
     await page.route('/api/projects', (route) => route.fulfill({ json: [] }))
     await page.goto('/')
-    await expect(page.getByRole('heading', { name: 'Projects' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible()
     const trigger = page.getByRole('button', { name: 'Theme' })
     await trigger.tap()
     const sheet = page.getByRole('dialog', { name: 'Theme' })

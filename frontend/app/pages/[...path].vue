@@ -12,7 +12,7 @@ const { access, retry } = useAccess()
       <p role="alert">{{ t(access.message) }}</p>
       <AppButton @click="retry">{{ t('common.retry') }}</AppButton>
     </section>
-    <ProjectsScreen v-else-if="access.screen === 'projects'" />
+    <ProjectsScreen v-else-if="access.screen === 'projects'" @unauthenticated="retry" />
     <AccountScreen v-else :mode="access.screen" />
   </main>
 </template>
