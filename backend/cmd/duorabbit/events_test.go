@@ -168,7 +168,7 @@ func TestEventsAreWrittenASecondAfterTheFirstOrAtOnceWhenThereAre500(t *testing.
 		}
 		pageviews := func(want int) {
 			t.Helper()
-			synctest.Wait() // until a write that has begun ends
+			synctest.Wait() // until the write that has begun ends
 			wantReply(t, request("GET", "/api/projects/"+id+"/stats?from=2000-01-01&to=2000-01-01", "", session),
 				http.StatusOK, fmt.Sprintf(`[{"date":"2000-01-01","pageviews":%d}]`, want))
 		}
@@ -263,6 +263,85 @@ func postSlowly(t *testing.T, client *http.Client, url string, body io.Reader) (
 		t.Error(err)
 	}
 	return response.StatusCode
+}
+
+func TestEventCountsOnItsDayInTheCurrentZoneOfTheProject(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		request := startInMemory(t)
+		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
+		create := func(zone string) string {
+			t.Helper()
+			settings := fmt.Sprintf(`{"name":"Shop","time_zone":%q}`, zone)
+			return idOf(t, request("POST", "/api/projects", settings, session))
+		}
+		utc, auckland := create("UTC"), create("Pacific/Auckland")
+		sendBoth := func() {
+			t.Helper()
+			for _, id := range []string{utc, auckland} {
+				wantAccepted(t, request("POST", "/api/event", pageview(id, "https://example.com/"), asScript()))
+			}
+		}
+		days := func(id, want string) {
+			t.Helper()
+			got := request("GET", "/api/projects/"+id+"/stats?from=1999-12-31&to=2000-01-02", "", session)
+			wantReply(t, got, http.StatusOK, want)
+		}
+
+		sendBoth()                  // 13:00 on 1 January in Auckland
+		time.Sleep(12 * time.Hour)  // 01:00 on 2 January there
+		sendBoth()
+		waitForTheWrite()
+		days(utc, `[{"date":"1999-12-31","pageviews":0},{"date":"2000-01-01","pageviews":2},{"date":"2000-01-02","pageviews":0}]`)
+		days(auckland, `[{"date":"1999-12-31","pageviews":0},{"date":"2000-01-01","pageviews":1},{"date":"2000-01-02","pageviews":1}]`)
+
+		wantReply(t, request("PUT", "/api/projects/"+utc, `{"name":"Shop","time_zone":"Pacific/Auckland"}`, session),
+			http.StatusOK, testProject{`"Shop"`, `""`, `"Pacific/Auckland"`, `[]`}.json(utc))
+		days(utc, `[{"date":"1999-12-31","pageviews":0},{"date":"2000-01-01","pageviews":1},{"date":"2000-01-02","pageviews":1}]`)
+	})
+}
+
+func TestDayBeginsWhenTheClockSkipsMidnight(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		request := startInMemory(t)
+		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
+		create := func(zone string) string {
+			t.Helper()
+			settings := fmt.Sprintf(`{"name":"Shop","time_zone":%q}`, zone)
+			return idOf(t, request("POST", "/api/projects", settings, session))
+		}
+		days := func(id, from, to, want string) {
+			t.Helper()
+			got := request("GET", "/api/projects/"+id+"/stats?from="+from+"&to="+to, "", session)
+			wantReply(t, got, http.StatusOK, want)
+		}
+		// Santiago skips the midnight of 6 September 2026, Kyiv the 3 o'clock of 29 March and has 3 o'clock twice
+		// on 25 October.
+		days(create("America/Santiago"), "2026-09-05", "2026-09-07",
+			`[{"date":"2026-09-05","pageviews":0},{"date":"2026-09-06","pageviews":0},{"date":"2026-09-07","pageviews":0}]`)
+		kyiv := create("Europe/Kyiv")
+		days(kyiv, "2026-03-28", "2026-03-30",
+			`[{"date":"2026-03-28","pageviews":0},{"date":"2026-03-29","pageviews":0},{"date":"2026-03-30","pageviews":0}]`)
+		days(kyiv, "2026-10-24", "2026-10-26",
+			`[{"date":"2026-10-24","pageviews":0},{"date":"2026-10-25","pageviews":0},{"date":"2026-10-26","pageviews":0}]`)
+
+		// The Azores went from 00:00 to 01:00 on 26 March 2000, the first skipped midnight after the fake time begins.
+		azores := create("Atlantic/Azores")
+		time.Sleep(time.Date(2000, 3, 26, 0, 30, 0, 0, time.UTC).Sub(time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)))
+		wantAccepted(t, request("POST", "/api/event", pageview(azores, "https://example.com/"), asScript())) // 23:30 there
+		waitForTheWrite()
+		session = sessionOf(request("POST", "/api/login", setupFor, nil)) // the first one is over
+		days(azores, "2000-03-25", "2000-03-25", `[{"date":"2000-03-25","pageviews":1}]`)
+		days(azores, "2000-03-26", "2000-03-26", `[{"date":"2000-03-26","pageviews":0}]`)
+	})
+}
+
+// waitForTheWrite lets the buffer go to DuckDB. Call it inside synctest.Test: the writer wakes at the same fake moment
+// as the test and may not be done yet.
+func waitForTheWrite() {
+	time.Sleep(time.Second)
+	synctest.Wait()
 }
 
 func TestStatsHaveEveryDayOfThePeriod(t *testing.T) {
