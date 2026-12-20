@@ -115,7 +115,7 @@ func TestLogSaysNothingOfAnAccount(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	p := startProgram(t, map[string]string{"DATA_DIR": dir, "LOG_LEVEL": "debug"}, fstest.MapFS{})
-	const setup = `{"email":"secret@example.com","password":"secret horse"}`
+	const setup = `{"email":"secret@example.com","password":"secret horse battery"}`
 	setUp := func(body string, header http.Header) reply {
 		return call(t, "POST", p.url+"/api/setup", body, header)
 	}
@@ -125,6 +125,7 @@ func TestLogSaysNothingOfAnAccount(t *testing.T) {
 		"secret",
 		`{"email":"secret","password":"secret horse"}`,
 		`{"email":"secret@example.com","password":"secret"}`,
+		`{"email":"secret@example.com","password":"secret@example.com"}`,
 	} {
 		if got := setUp(refused, nil); got.status != http.StatusBadRequest {
 			t.Errorf("%s = %d, want 400", got.request, got.status)

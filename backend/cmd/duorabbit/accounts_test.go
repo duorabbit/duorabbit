@@ -21,7 +21,7 @@ import (
 
 const (
 	me         = `{"email":"me@example.com"}`
-	setupFor   = `{"email":"me@example.com","password":"correct horse"}`
+	setupFor   = `{"email":"me@example.com","password":"correct horse battery"}`
 	wrongLogIn = `{"email":"me@example.com","password":"wrong horse battery"}`
 
 	unauthenticated = `{"code":"unauthenticated"}`
@@ -36,7 +36,7 @@ func TestSetupCreatesTheFirstUserAndSignsThemIn(t *testing.T) {
 	p := startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
 	wantReply(t, call(t, "GET", p.url+"/api/setup", "", nil), http.StatusOK, `{"needed":true}`)
 
-	created := call(t, "POST", p.url+"/api/setup", `{"email":" Me@Example.COM ","password":"correct horse"}`, nil)
+	created := call(t, "POST", p.url+"/api/setup", `{"email":" Me@Example.COM ","password":"correct horse battery"}`, nil)
 	wantReply(t, created, http.StatusCreated, me)
 	wantNewSession(t, created)
 	wantReply(t, call(t, "GET", p.url+"/api/setup", "", nil), http.StatusOK, `{"needed":false}`)
@@ -295,7 +295,7 @@ func TestOneOfManySetupsAtOnceWins(t *testing.T) {
 	var all sync.WaitGroup
 	for i := range replies {
 		all.Go(func() {
-			body := fmt.Sprintf(`{"email":"me%d@example.com","password":"correct horse"}`, i)
+			body := fmt.Sprintf(`{"email":"me%d@example.com","password":"correct horse battery"}`, i)
 			replies[i] = call(t, "POST", p.url+"/api/setup", body, nil)
 		})
 	}
@@ -322,17 +322,25 @@ func TestRefusedSetupStaysOpen(t *testing.T) {
 		return call(t, "POST", p.url+"/api/setup", fmt.Sprintf(`{"email":%q,"password":%q}`, email, password), nil)
 	}
 	for _, email := range []string{"", "me", "me@localhost", "пошта@example.com"} {
-		wantReply(t, setUp(email, "correct horse"), http.StatusBadRequest, `{"code":"invalid_email"}`)
+		wantReply(t, setUp(email, "correct horse battery"), http.StatusBadRequest, `{"code":"invalid_email"}`)
 	}
 	for _, password := range []string{"", "1234567", strings.Repeat("a", 129), "правильний кінь"} {
 		wantReply(t, setUp("me@example.com", password), http.StatusBadRequest, `{"code":"invalid_password"}`)
 	}
+	for _, weak := range []struct{ email, password string }{
+		{"me@example.com", "Password1"},
+		{"me@example.com", "me@example.com"},
+		{"me@zelenyhai.io", "zelenyhai2026"},
+		{"me@example.com", strings.Repeat("a", 40) + "k7#Vq9!xTz2&"},
+	} {
+		wantReply(t, setUp(weak.email, weak.password), http.StatusBadRequest, `{"code":"weak_password"}`)
+	}
 	wantReply(t, call(t, "POST", p.url+"/api/setup", `{}`, nil), http.StatusBadRequest, `{"code":"invalid_email"}`)
 	wantReply(t, call(t, "GET", p.url+"/api/setup", "", nil), http.StatusOK, `{"needed":true}`)
-	wantReply(t, setUp("me@example.com", "12345678"), http.StatusCreated, me)
+	wantReply(t, setUp("me@example.com", "kq7#Vm2x"), http.StatusCreated, me)
 
 	p = startProgram(t, map[string]string{}, fstest.MapFS{})
-	wantReply(t, setUp("me@example.com", strings.Repeat("a", 128)), http.StatusCreated, me)
+	wantReply(t, setUp("me@example.com", strings.Repeat("correct horse battery ", 6)[:128]), http.StatusCreated, me)
 }
 
 func TestClosedOperationNeedsALiveSession(t *testing.T) {
@@ -415,7 +423,7 @@ func TestOnlyReadableJSONReachesAnOperation(t *testing.T) {
 	}
 	wantReply(t, call(t, "GET", p.url+"/api/setup", "", nil), http.StatusOK, `{"needed":true}`)
 
-	more := `{"unknown":[1],"email":"me@example.com","password":"correct horse"}` + strings.Repeat(" }", limit)
+	more := `{"unknown":[1],"email":"me@example.com","password":"correct horse battery"}` + strings.Repeat(" }", limit)
 	wantReply(t, call(t, "POST", p.url+"/api/setup", more, nil), http.StatusCreated, me)
 }
 
@@ -440,7 +448,7 @@ func TestStolenDatabaseGivesNeitherThePasswordNorASession(t *testing.T) {
 		t.Error("the address is not in the file, so the test looks in a wrong place")
 	}
 	for name, secret := range map[string][]byte{
-		"password": []byte("correct horse"), "token": []byte(token), "decoded token": raw,
+		"password": []byte("correct horse battery"), "token": []byte(token), "decoded token": raw,
 	} {
 		if bytes.Contains(content, secret) {
 			t.Errorf("the %s is in the file", name)

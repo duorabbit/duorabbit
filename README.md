@@ -46,6 +46,8 @@ The server answers with your address, or with a code that says what is wrong.
 
 - The password has 8 to 128 characters: Latin letters, digits, spaces and ASCII punctuation. In the line
   above, put a `\` before every `"` and `\` in it.
+- A password that is easy to guess is refused, for example one made of your address. A few
+  unrelated words are enough, without digits or capital letters.
 - Keep the password safe: there is no way to recover it yet.
 - A server in a network needs HTTPS, for example from a proxy in front of it. Without HTTPS the password
   travels in the open, and a browser does not keep you signed in.

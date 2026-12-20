@@ -22,7 +22,8 @@ func (s *Service) NeedsSetup(ctx context.Context) (bool, error) {
 }
 
 // SetUp creates the first user, signs them in and returns the token for the cookie. It fails with
-// ErrAlreadySetUp, ErrInvalidEmail or ErrInvalidPassword. The hash is expensive, so it comes after the checks.
+// ErrAlreadySetUp, ErrInvalidEmail, ErrInvalidPassword or ErrWeakPassword. The strength and the hash are
+// expensive, so they come after the other checks.
 func (s *Service) SetUp(ctx context.Context, email, password string, now time.Time) (User, string, error) {
 	needed, err := s.NeedsSetup(ctx)
 	if err != nil {
@@ -37,6 +38,9 @@ func (s *Service) SetUp(ctx context.Context, email, password string, now time.Ti
 	}
 	if !validPassword(password) {
 		return User{}, "", ErrInvalidPassword
+	}
+	if err = s.hasher.checkStrength(ctx, password, address); err != nil {
+		return User{}, "", err
 	}
 	passwordHash, err := s.hasher.hash(ctx, password)
 	if err != nil {

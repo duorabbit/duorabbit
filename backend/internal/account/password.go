@@ -21,15 +21,16 @@ const (
 	saltLen      = 16
 )
 
-// maxHashes is how many Argon2id runs go at a time: each one takes ~19 MiB and a whole core.
+// maxHashes is how many Argon2id runs and scores of a password go at a time: each one takes a whole core, and
+// a run also ~19 MiB.
 const maxHashes = 2
 
-// hasher bounds concurrent Argon2id runs.
+// hasher bounds concurrent Argon2id runs and scores.
 type hasher struct{ sem chan struct{} }
 
 func newHasher() *hasher { return &hasher{sem: make(chan struct{}, maxHashes)} }
 
-// acquire takes a slot for one Argon2id run, waiting for a free one or ctx.Done(); release gives it back.
+// acquire takes a slot for one of them, waiting for a free one or ctx.Done(); release gives it back.
 func (h *hasher) acquire(ctx context.Context) error {
 	select {
 	case h.sem <- struct{}{}:

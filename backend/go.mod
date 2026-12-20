@@ -7,6 +7,7 @@ exclude modernc.org/libc v1.80.2
 
 require (
 	github.com/caarlos0/env/v11 v11.4.2
+	github.com/ccojocar/zxcvbn-go v1.0.4
 	github.com/duckdb/duckdb-go/v2 v2.20001.0
 	github.com/oapi-codegen/runtime v1.10.0
 	github.com/pressly/goose/v3 v3.30.2

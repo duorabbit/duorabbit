@@ -34,7 +34,7 @@ export interface paths {
         /**
          * Create the first user and sign them in
          * @description Works once. After that it fails with `already_set_up`, whatever the body says. Its other errors
-         *     are `invalid_email` and `invalid_password`, and they leave the setup open.
+         *     are `invalid_email`, `invalid_password` and `weak_password`, and they leave the setup open.
          */
         post: operations["setUp"];
         delete?: never;
@@ -150,10 +150,12 @@ export interface components {
              *       254 characters.
              *     - `invalid_password` (400): not 8 to 128 characters, or one of them is not printable ASCII.
              *       A space is fine.
+             *     - `weak_password` (400): too easy to guess for someone who knows the address. Only the first 40
+             *       characters count.
              *     - `internal_error` (500): the server failed.
              * @enum {string}
              */
-            code: "route_not_found" | "cross_origin" | "invalid_request" | "request_too_large" | "unauthenticated" | "invalid_credentials" | "too_many_attempts" | "already_set_up" | "invalid_email" | "invalid_password" | "internal_error";
+            code: "route_not_found" | "cross_origin" | "invalid_request" | "request_too_large" | "unauthenticated" | "invalid_credentials" | "too_many_attempts" | "already_set_up" | "invalid_email" | "invalid_password" | "weak_password" | "internal_error";
         };
     };
     responses: {

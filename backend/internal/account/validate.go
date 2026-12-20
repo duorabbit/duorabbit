@@ -16,6 +16,7 @@ const (
 var (
 	ErrInvalidEmail    = errors.New("not an address that can have an account")
 	ErrInvalidPassword = errors.New("the password has a wrong length or wrong characters")
+	ErrWeakPassword    = errors.New("the password is too easy to guess")
 )
 
 var (

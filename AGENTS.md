@@ -13,9 +13,9 @@ The licence is AGPL-3.0, except for the tracker: `packages/tracker` is MIT with 
 ## Stack
 
 - Backend: Go with the router of the standard library, `log/slog`, `caarlos0/env`, SQLite through
-  `modernc.org/sqlite`, its migrations with `goose`, DuckDB through `duckdb-go`, and Argon2id for the
-  passwords from `golang.org/x/crypto`. DuckDB uses cgo, so building and testing need a C and C++
-  compiler.
+  `modernc.org/sqlite`, its migrations with `goose`, DuckDB through `duckdb-go`, Argon2id for the
+  passwords from `golang.org/x/crypto`, and `zxcvbn-go` for their strength. DuckDB uses cgo, so building
+  and testing need a C and C++ compiler.
 - Contract between the two: OpenAPI 3.0. `oapi-codegen` makes the strict server code for Go from it,
   `openapi-typescript` the types for the `openapi-fetch` client of the dashboard.
 - Frontend: Nuxt 4 as a single-page app, Vue 3 and TypeScript 6. Bun installs the packages and runs
@@ -145,9 +145,9 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
   log. `startInMemory` gives the real routes to a test that needs fake time, such as 30 days without a
   request. What a real route can show in real time is tested through `run`.
 - The other exception is the tests inside `backend/internal/account`, only for what no answer shows: the
-  format of a hash, the queue for hashing, how a token is stored, the long lists of addresses and passwords,
-  which logins cost a hash, a password that changes during a login, the removal of ended sessions and of
-  ended counters of attempts.
+  format of a hash, the queue for hashing and scoring, how a token is stored, the long lists of addresses and
+  passwords, which logins cost a hash, a password that changes during a login, the removal of ended sessions
+  and of ended counters of attempts.
 - A test of an exit code or a signal starts the program as a process of its own, with `startProcess` or,
   if the program must refuse to start, with `programProcess`.
 - The databases in tests are real, in a temporary directory.

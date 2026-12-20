@@ -121,7 +121,7 @@ func TestDummyCostsAsMuchAsAHashAndNeverMatches(t *testing.T) {
 	}
 }
 
-func TestHashAndVerifyWaitForSlotUntilContextEnds(t *testing.T) {
+func TestExpensiveWorkWaitsForASlotUntilContextEnds(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		h := newHasher()
@@ -131,6 +131,9 @@ func TestHashAndVerifyWaitForSlotUntilContextEnds(t *testing.T) {
 		for name, run := range map[string]func(context.Context) error{
 			"hash":   func(ctx context.Context) error { _, err := h.hash(ctx, "whatever1"); return err },
 			"verify": func(ctx context.Context) error { _, err := h.verify(ctx, dummyPHC(), "whatever1"); return err },
+			"strength": func(ctx context.Context) error {
+				return h.checkStrength(ctx, "correct horse battery", "me@example.com")
+			},
 		} {
 			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 			err := run(ctx)
@@ -138,6 +141,12 @@ func TestHashAndVerifyWaitForSlotUntilContextEnds(t *testing.T) {
 			if !errors.Is(err, context.DeadlineExceeded) {
 				t.Errorf("%s: err = %v, want DeadlineExceeded", name, err)
 			}
+
+			time.AfterFunc(time.Minute, h.release)
+			if err := run(t.Context()); err != nil {
+				t.Errorf("%s with a free slot: %v", name, err)
+			}
+			h.sem <- struct{}{} // hangs if the slot was not given back
 		}
 	})
 }

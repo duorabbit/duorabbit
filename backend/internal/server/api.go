@@ -107,6 +107,8 @@ func operationError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusBadRequest, contract.InvalidEmail)
 	case errors.Is(err, account.ErrInvalidPassword):
 		writeError(w, http.StatusBadRequest, contract.InvalidPassword)
+	case errors.Is(err, account.ErrWeakPassword):
+		writeError(w, http.StatusBadRequest, contract.WeakPassword)
 	default:
 		panic(err)
 	}
