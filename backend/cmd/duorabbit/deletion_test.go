@@ -395,7 +395,7 @@ func TestRestoredProjectHasItsEarlierEvents(t *testing.T) {
 		time.Sleep(time.Hour) // the cleanup runs
 		wantReply(t, request("POST", "/api/projects/"+id+"/restore", "", session), http.StatusOK, aShop().json(id))
 		wantReply(t, request("GET", "/api/projects/"+id+"/stats?from=2000-01-01&to=2000-01-01", "", session),
-			http.StatusOK, `[{"date":"2000-01-01","pageviews":1}]`)
+			http.StatusOK, `[{"date":"2000-01-01","pageviews":1,"visitors":1}]`)
 	})
 }
 
