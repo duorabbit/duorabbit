@@ -59,6 +59,9 @@ func neverCached(next http.Handler) http.Handler {
 // readBody reads the whole body, up to 64 KiB, before the operation. The generated code stops at the end of
 // the JSON, and as long as something is left, net/http does not notice that the client is gone: the operation
 // would go on for nobody.
+//
+// The upload of a picture only gets its limit here, 1 MiB, and reads the body itself, after the session is
+// checked: otherwise anyone could make the server hold a megabyte for each request.
 func readBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// MaxBytesReader makes net/http wait a little before it closes the connection: a client that still
@@ -66,6 +69,11 @@ func readBody(next http.Handler) http.Handler {
 		original := w
 		if sent, ok := w.(*answer); ok {
 			original = sent.ResponseWriter
+		}
+		if r.Pattern == "PUT /api/projects/{id}/picture" {
+			r.Body = http.MaxBytesReader(original, r.Body, 1<<20)
+			next.ServeHTTP(w, r)
+			return
 		}
 		body, err := io.ReadAll(http.MaxBytesReader(original, r.Body, 64<<10))
 		if err != nil {
@@ -99,6 +107,11 @@ func requestError(w http.ResponseWriter, _ *http.Request, err error) {
 // not here is a failure of the server: serveSafely catches the panic, logs the error without its text, which
 // can quote the request, and sends the answer.
 func operationError(w http.ResponseWriter, r *http.Request, err error) {
+	// This one goes first: net/http ends the context of a request when its body cannot be read.
+	if errors.Is(err, errUnreadBody) {
+		requestError(w, r, err)
+		return
+	}
 	if r.Context().Err() != nil {
 		panic(http.ErrAbortHandler) // the client is gone
 	}
@@ -126,6 +139,8 @@ func operationError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusBadRequest, contract.WeakPassword)
 	case errors.Is(err, project.ErrNotFound):
 		writeError(w, http.StatusNotFound, contract.ProjectNotFound)
+	case errors.Is(err, project.ErrNoPicture):
+		writeError(w, http.StatusNotFound, contract.PictureNotFound)
 	case errors.Is(err, project.ErrInvalidName):
 		writeError(w, http.StatusBadRequest, contract.InvalidName)
 	case errors.Is(err, project.ErrInvalidDescription):
@@ -136,6 +151,8 @@ func operationError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusBadRequest, contract.InvalidDomain)
 	case errors.Is(err, project.ErrTooManyDomains):
 		writeError(w, http.StatusBadRequest, contract.TooManyDomains)
+	case errors.Is(err, project.ErrInvalidPicture):
+		writeError(w, http.StatusBadRequest, contract.InvalidPicture)
 	default:
 		panic(err)
 	}

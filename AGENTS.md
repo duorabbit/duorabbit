@@ -126,6 +126,9 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
 - An operation is closed until it is opened: without a session it answers 401. `needsNoSession` in
   `backend/internal/server` lists the open ones. `security: []` in the contract only tells the reader
   about it: the generated code does not have it.
+- The body of a request is read before its session is checked, up to 64 KiB. The upload of a picture is the
+  exception: the session comes first and then up to 1 MiB, because otherwise anyone could make the server
+  hold a megabyte for each request. `readBody` in `backend/internal/server` sets both limits.
 - `operationError` in `backend/internal/server` is the one place that gives an expected error of an
   operation its status and code.
 - A request handler ends soon after the context of its request is done. A stop gives the running requests

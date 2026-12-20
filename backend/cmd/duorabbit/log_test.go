@@ -205,6 +205,10 @@ func TestLogSaysNothingOfAProject(t *testing.T) {
 	request("PUT", "/"+id, settings, http.StatusOK)
 	request("GET", "/secret", "", http.StatusNotFound)
 	request("PUT", "/secret", settings, http.StatusNotFound)
+	request("GET", "/"+id+"/picture", "", http.StatusNotFound)
+	request("PUT", "/"+id+"/picture", png+"secret", http.StatusNoContent)
+	request("PUT", "/"+id+"/picture", "secret", http.StatusBadRequest)
+	request("PUT", "/secret/picture", png+"secret", http.StatusNotFound)
 	for _, refused := range []string{
 		strings.TrimSuffix(settings, "}"),
 		strings.Replace(settings, `"name":"secret"`, `"name":{"secret":"secret"}`, 1),
@@ -221,10 +225,13 @@ func TestLogSaysNothingOfAProject(t *testing.T) {
 	request("POST", "", settings, http.StatusInternalServerError)
 	request("GET", "/"+id, "", http.StatusInternalServerError)
 	request("PUT", "/"+id, settings, http.StatusInternalServerError)
+	request("GET", "/"+id+"/picture", "", http.StatusInternalServerError)
+	request("PUT", "/"+id+"/picture", png+"secret", http.StatusInternalServerError)
+	request("DELETE", "/"+id+"/picture", "", http.StatusInternalServerError)
 
 	log := p.stop()
 	wantAll(t, log, "route=/api/projects status=201", "route=/api/projects/{id} status=404",
-		"route=/api/projects/{id} status=500", "*sqlite.Error")
+		"route=/api/projects/{id} status=500", "route=/api/projects/{id}/picture status=500", "*sqlite.Error")
 	wantNone(t, log, "secret", id)
 }
 

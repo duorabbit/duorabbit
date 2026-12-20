@@ -59,5 +59,6 @@ func asContract(p project.Project) contract.Project {
 		Description:    p.Description,
 		TimeZone:       p.TimeZone,
 		AllowedDomains: p.AllowedDomains,
+		HasPicture:     p.HasPicture,
 	}
 }

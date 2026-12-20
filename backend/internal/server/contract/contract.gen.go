@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 
 	"github.com/oapi-codegen/runtime"
@@ -25,8 +26,10 @@ const (
 	InvalidEmail       ErrorCode = "invalid_email"
 	InvalidName        ErrorCode = "invalid_name"
 	InvalidPassword    ErrorCode = "invalid_password"
+	InvalidPicture     ErrorCode = "invalid_picture"
 	InvalidRequest     ErrorCode = "invalid_request"
 	InvalidTimeZone    ErrorCode = "invalid_time_zone"
+	PictureNotFound    ErrorCode = "picture_not_found"
 	ProjectNotFound    ErrorCode = "project_not_found"
 	RequestTooLarge    ErrorCode = "request_too_large"
 	RouteNotFound      ErrorCode = "route_not_found"
@@ -59,9 +62,13 @@ func (e ErrorCode) Valid() bool {
 		return true
 	case InvalidPassword:
 		return true
+	case InvalidPicture:
+		return true
 	case InvalidRequest:
 		return true
 	case InvalidTimeZone:
+		return true
+	case PictureNotFound:
 		return true
 	case ProjectNotFound:
 		return true
@@ -103,7 +110,7 @@ type Error struct {
 	// - `cross_origin` (403): a page of another origin sent a request that can change something.
 	// - `invalid_request` (400): the body did not arrive whole, is not JSON or has a field of
 	//   another type.
-	// - `request_too_large` (413): the body is larger than 64 KiB.
+	// - `request_too_large` (413): the body is larger than 64 KiB, or than 1 MiB if it is a picture.
 	// - `unauthenticated` (401): there is no session, or it has ended.
 	// - `invalid_credentials` (401): no user has this address and this password.
 	// - `wrong_password` (403): the current password is another one. The session goes on.
@@ -111,6 +118,7 @@ type Error struct {
 	//   to try again.
 	// - `already_set_up` (409): the first user exists.
 	// - `project_not_found` (404): no project has this identifier.
+	// - `picture_not_found` (404): the project has no picture.
 	// - `invalid_email` (400): not a plain ASCII address with a dot in its domain, or longer than
 	//   254 characters.
 	// - `invalid_password` (400): not 8 to 128 characters, or one of them is not printable ASCII.
@@ -128,6 +136,8 @@ type Error struct {
 	//   between the dots. `localhost` and an IPv4 address are fine; a scheme, a port, a path, `*.` and a
 	//   dot at the end are not.
 	// - `too_many_domains` (400): more than 20 different domains.
+	// - `invalid_picture` (400): the file does not begin like a PNG, a JPEG or a WebP. An SVG is none of
+	//   them.
 	// - `internal_error` (500): the server failed.
 	Code ErrorCode `json:"code"`
 }
@@ -136,7 +146,7 @@ type Error struct {
 //   - `cross_origin` (403): a page of another origin sent a request that can change something.
 //   - `invalid_request` (400): the body did not arrive whole, is not JSON or has a field of
 //     another type.
-//   - `request_too_large` (413): the body is larger than 64 KiB.
+//   - `request_too_large` (413): the body is larger than 64 KiB, or than 1 MiB if it is a picture.
 //   - `unauthenticated` (401): there is no session, or it has ended.
 //   - `invalid_credentials` (401): no user has this address and this password.
 //   - `wrong_password` (403): the current password is another one. The session goes on.
@@ -144,6 +154,7 @@ type Error struct {
 //     to try again.
 //   - `already_set_up` (409): the first user exists.
 //   - `project_not_found` (404): no project has this identifier.
+//   - `picture_not_found` (404): the project has no picture.
 //   - `invalid_email` (400): not a plain ASCII address with a dot in its domain, or longer than
 //     254 characters.
 //   - `invalid_password` (400): not 8 to 128 characters, or one of them is not printable ASCII.
@@ -161,6 +172,8 @@ type Error struct {
 //     between the dots. `localhost` and an IPv4 address are fine; a scheme, a port, a path, `*.` and a
 //     dot at the end are not.
 //   - `too_many_domains` (400): more than 20 different domains.
+//   - `invalid_picture` (400): the file does not begin like a PNG, a JPEG or a WebP. An SVG is none of
+//     them.
 //   - `internal_error` (500): the server failed.
 type ErrorCode string
 
@@ -185,6 +198,9 @@ type Project struct {
 
 	// Description Plain text without spaces around it. A line ends with `\n`, and `\r\n` turns into that.
 	Description string `json:"description"`
+
+	// HasPicture Whether `/api/projects/{id}/picture` has a file.
+	HasPicture bool `json:"has_picture"`
 
 	// Id 12 characters, small Latin letters and digits from 2 to 7. The server chooses it, and it
 	// never changes.
@@ -250,6 +266,9 @@ type Version struct {
 	Version string `json:"version"`
 }
 
+// ProjectId defines model for ProjectId.
+type ProjectId = string
+
 // AttemptLimit defines model for AttemptLimit.
 type AttemptLimit = Error
 
@@ -295,10 +314,19 @@ type ServerInterface interface {
 	CreateProject(w http.ResponseWriter, r *http.Request)
 	// GetProject One project
 	// (GET /api/projects/{id})
-	GetProject(w http.ResponseWriter, r *http.Request, id string)
+	GetProject(w http.ResponseWriter, r *http.Request, id ProjectId)
 	// ChangeProject Replace all settings of a project
 	// (PUT /api/projects/{id})
-	ChangeProject(w http.ResponseWriter, r *http.Request, id string)
+	ChangeProject(w http.ResponseWriter, r *http.Request, id ProjectId)
+	// DeletePicture Take the picture off a project
+	// (DELETE /api/projects/{id}/picture)
+	DeletePicture(w http.ResponseWriter, r *http.Request, id ProjectId)
+	// GetPicture The picture of a project
+	// (GET /api/projects/{id}/picture)
+	GetPicture(w http.ResponseWriter, r *http.Request, id ProjectId)
+	// SetPicture Give a project a picture, or replace it
+	// (PUT /api/projects/{id}/picture)
+	SetPicture(w http.ResponseWriter, r *http.Request, id ProjectId)
 	// GetSetup Whether the server still needs its first user
 	// (GET /api/setup)
 	GetSetup(w http.ResponseWriter, r *http.Request)
@@ -431,7 +459,7 @@ func (siw *ServerInterfaceWrapper) GetProject(w http.ResponseWriter, r *http.Req
 	_ = err
 
 	// ------------- Path parameter "id" -------------
-	var id string
+	var id ProjectId
 
 	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
 	if err != nil {
@@ -457,7 +485,7 @@ func (siw *ServerInterfaceWrapper) ChangeProject(w http.ResponseWriter, r *http.
 	_ = err
 
 	// ------------- Path parameter "id" -------------
-	var id string
+	var id ProjectId
 
 	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
 	if err != nil {
@@ -467,6 +495,84 @@ func (siw *ServerInterfaceWrapper) ChangeProject(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ChangeProject(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeletePicture operation middleware
+func (siw *ServerInterfaceWrapper) DeletePicture(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ProjectId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeletePicture(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetPicture operation middleware
+func (siw *ServerInterfaceWrapper) GetPicture(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ProjectId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPicture(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetPicture operation middleware
+func (siw *ServerInterfaceWrapper) SetPicture(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ProjectId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetPicture(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -649,6 +755,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/projects", wrapper.CreateProject)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/projects/{id}", wrapper.GetProject)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/projects/{id}", wrapper.ChangeProject)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/projects/{id}/picture", wrapper.DeletePicture)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/projects/{id}/picture", wrapper.GetPicture)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/projects/{id}/picture", wrapper.SetPicture)
 
 	return m
 }
@@ -965,7 +1074,7 @@ func (response CreateProjectdefaultJSONResponse) VisitCreateProjectResponse(w ht
 }
 
 type GetProjectRequestObject struct {
-	Id string `json:"id"`
+	Id ProjectId `json:"id"`
 }
 
 type GetProjectResponseObject interface {
@@ -1004,7 +1113,7 @@ func (response GetProjectdefaultJSONResponse) VisitGetProjectResponse(w http.Res
 }
 
 type ChangeProjectRequestObject struct {
-	Id   string `json:"id"`
+	Id   ProjectId `json:"id"`
 	Body *ChangeProjectJSONRequestBody
 }
 
@@ -1032,6 +1141,132 @@ type ChangeProjectdefaultJSONResponse struct {
 }
 
 func (response ChangeProjectdefaultJSONResponse) VisitChangeProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeletePictureRequestObject struct {
+	Id ProjectId `json:"id"`
+}
+
+type DeletePictureResponseObject interface {
+	VisitDeletePictureResponse(w http.ResponseWriter) error
+}
+
+type DeletePicture204Response struct {
+}
+
+func (response DeletePicture204Response) VisitDeletePictureResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeletePicturedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeletePicturedefaultJSONResponse) VisitDeletePictureResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPictureRequestObject struct {
+	Id ProjectId `json:"id"`
+}
+
+type GetPictureResponseObject interface {
+	VisitGetPictureResponse(w http.ResponseWriter) error
+}
+
+type GetPicture200ResponseHeaders struct {
+	XContentTypeOptions string
+}
+
+type GetPicture200ImageResponse struct {
+	Body          io.Reader
+	Headers       GetPicture200ResponseHeaders
+	ContentType   string
+	ContentLength int64
+}
+
+func (response GetPicture200ImageResponse) VisitGetPictureResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", response.ContentType)
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Content-Type-Options", response.Headers.XContentTypeOptions, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Content-Type-Options: %w", err)
+		}
+		w.Header().Set("X-Content-Type-Options", v)
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetPicturedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetPicturedefaultJSONResponse) VisitGetPictureResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPictureRequestObject struct {
+	Id          ProjectId `json:"id"`
+	ContentType string
+	Body        io.Reader
+}
+
+type SetPictureResponseObject interface {
+	VisitSetPictureResponse(w http.ResponseWriter) error
+}
+
+type SetPicture204Response struct {
+}
+
+func (response SetPicture204Response) VisitSetPictureResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SetPicturedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SetPicturedefaultJSONResponse) VisitSetPictureResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -1198,6 +1433,15 @@ type StrictServerInterface interface {
 	// ChangeProject Replace all settings of a project
 	// (PUT /api/projects/{id})
 	ChangeProject(ctx context.Context, request ChangeProjectRequestObject) (ChangeProjectResponseObject, error)
+	// DeletePicture Take the picture off a project
+	// (DELETE /api/projects/{id}/picture)
+	DeletePicture(ctx context.Context, request DeletePictureRequestObject) (DeletePictureResponseObject, error)
+	// GetPicture The picture of a project
+	// (GET /api/projects/{id}/picture)
+	GetPicture(ctx context.Context, request GetPictureRequestObject) (GetPictureResponseObject, error)
+	// SetPicture Give a project a picture, or replace it
+	// (PUT /api/projects/{id}/picture)
+	SetPicture(ctx context.Context, request SetPictureRequestObject) (SetPictureResponseObject, error)
 	// GetSetup Whether the server still needs its first user
 	// (GET /api/setup)
 	GetSetup(ctx context.Context, request GetSetupRequestObject) (GetSetupResponseObject, error)
@@ -1419,7 +1663,7 @@ func (sh *strictHandler) CreateProject(w http.ResponseWriter, r *http.Request) {
 }
 
 // GetProject operation middleware
-func (sh *strictHandler) GetProject(w http.ResponseWriter, r *http.Request, id string) {
+func (sh *strictHandler) GetProject(w http.ResponseWriter, r *http.Request, id ProjectId) {
 	var request GetProjectRequestObject
 
 	request.Id = id
@@ -1445,7 +1689,7 @@ func (sh *strictHandler) GetProject(w http.ResponseWriter, r *http.Request, id s
 }
 
 // ChangeProject operation middleware
-func (sh *strictHandler) ChangeProject(w http.ResponseWriter, r *http.Request, id string) {
+func (sh *strictHandler) ChangeProject(w http.ResponseWriter, r *http.Request, id ProjectId) {
 	var request ChangeProjectRequestObject
 
 	request.Id = id
@@ -1470,6 +1714,87 @@ func (sh *strictHandler) ChangeProject(w http.ResponseWriter, r *http.Request, i
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ChangeProjectResponseObject); ok {
 		if err := validResponse.VisitChangeProjectResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeletePicture operation middleware
+func (sh *strictHandler) DeletePicture(w http.ResponseWriter, r *http.Request, id ProjectId) {
+	var request DeletePictureRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeletePicture(ctx, request.(DeletePictureRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeletePicture")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeletePictureResponseObject); ok {
+		if err := validResponse.VisitDeletePictureResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPicture operation middleware
+func (sh *strictHandler) GetPicture(w http.ResponseWriter, r *http.Request, id ProjectId) {
+	var request GetPictureRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetPicture(ctx, request.(GetPictureRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPicture")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPictureResponseObject); ok {
+		if err := validResponse.VisitGetPictureResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetPicture operation middleware
+func (sh *strictHandler) SetPicture(w http.ResponseWriter, r *http.Request, id ProjectId) {
+	var request SetPictureRequestObject
+
+	request.Id = id
+	request.ContentType = r.Header.Get("Content-Type")
+
+	request.Body = r.Body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetPicture(ctx, request.(SetPictureRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetPicture")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetPictureResponseObject); ok {
+		if err := validResponse.VisitSetPictureResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

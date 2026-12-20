@@ -12,8 +12,12 @@ info:
     without it say `security: []`.
 
     Three errors come before the session and the rules of an operation: `cross_origin`, then
-    `invalid_request` and `request_too_large` for the body. The server reads the first JSON value there
-    and ignores unknown fields and all that follows the value. A missing field counts as an empty one.
+    `invalid_request` and `request_too_large` for the body, which has up to 64 KiB. The server reads the
+    first JSON value there and ignores unknown fields and all that follows the value. A missing field
+    counts as an empty one.
+
+    The exception is the upload of a picture. Its body has up to 1 MiB and is read after the session is
+    checked, so without one even a file that is too large gives `unauthenticated`.
 security:
   - session: []
 paths:
@@ -182,11 +186,7 @@ paths:
         default: { $ref: '#/components/responses/Error' }
   /api/projects/{id}:
     parameters:
-      - name: id
-        in: path
-        required: true
-        description: The identifier that the server gave the project.
-        schema: { type: string }
+      - $ref: '#/components/parameters/ProjectId'
     get:
       operationId: getProject
       summary: One project
@@ -215,7 +215,58 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Project' }
         default: { $ref: '#/components/responses/Error' }
+  /api/projects/{id}/picture:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      operationId: getPicture
+      summary: The picture of a project
+      description: Fails with `picture_not_found` if the project has none.
+      responses:
+        '200':
+          description: The file, byte for byte as it was uploaded. `Content-Type` is the format of the file.
+          headers:
+            X-Content-Type-Options:
+              description: Always `nosniff`. No browser takes the file for a page or a script.
+              required: true
+              schema: { type: string }
+          content:
+            image/*:
+              schema: { type: string, format: binary }
+        default: { $ref: '#/components/responses/Error' }
+    put:
+      operationId: setPicture
+      summary: Give a project a picture, or replace it
+      description: |
+        The body is the file itself: PNG, JPEG or WebP, up to 1 MiB. The server looks at how the file begins
+        and not at `Content-Type`. Anything else is `invalid_picture`, and that comes before
+        `project_not_found`.
+      requestBody:
+        required: true
+        content:
+          # Not the three types: with those in a request oapi-codegen makes code that does not compile.
+          image/*:
+            schema: { type: string, format: binary }
+      responses:
+        '204':
+          description: The project has this picture.
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: deletePicture
+      summary: Take the picture off a project
+      description: Succeeds too if the project has none.
+      responses:
+        '204':
+          description: The project has no picture.
+        default: { $ref: '#/components/responses/Error' }
 components:
+  parameters:
+    ProjectId:
+      name: id
+      in: path
+      required: true
+      description: The identifier that the server gave the project.
+      schema: { type: string }
   securitySchemes:
     session:
       type: apiKey
@@ -311,7 +362,7 @@ components:
     Project:
       allOf:
         - type: object
-          required: [id]
+          required: [id, has_picture]
           properties:
             id:
               type: string
@@ -319,6 +370,9 @@ components:
                 12 characters, small Latin letters and digits from 2 to 7. The server chooses it, and it
                 never changes.
               example: k3v5x2mq7tbz
+            has_picture:
+              type: boolean
+              description: Whether `/api/projects/{id}/picture` has a file.
         - $ref: '#/components/schemas/ProjectSettings'
     Error:
       type: object
@@ -331,7 +385,7 @@ components:
             - `cross_origin` (403): a page of another origin sent a request that can change something.
             - `invalid_request` (400): the body did not arrive whole, is not JSON or has a field of
               another type.
-            - `request_too_large` (413): the body is larger than 64 KiB.
+            - `request_too_large` (413): the body is larger than 64 KiB, or than 1 MiB if it is a picture.
             - `unauthenticated` (401): there is no session, or it has ended.
             - `invalid_credentials` (401): no user has this address and this password.
             - `wrong_password` (403): the current password is another one. The session goes on.
@@ -339,6 +393,7 @@ components:
               to try again.
             - `already_set_up` (409): the first user exists.
             - `project_not_found` (404): no project has this identifier.
+            - `picture_not_found` (404): the project has no picture.
             - `invalid_email` (400): not a plain ASCII address with a dot in its domain, or longer than
               254 characters.
             - `invalid_password` (400): not 8 to 128 characters, or one of them is not printable ASCII.
@@ -356,6 +411,8 @@ components:
               between the dots. `localhost` and an IPv4 address are fine; a scheme, a port, a path, `*.` and a
               dot at the end are not.
             - `too_many_domains` (400): more than 20 different domains.
+            - `invalid_picture` (400): the file does not begin like a PNG, a JPEG or a WebP. An SVG is none of
+              them.
             - `internal_error` (500): the server failed.
           enum:
             - route_not_found
@@ -368,6 +425,7 @@ components:
             - too_many_attempts
             - already_set_up
             - project_not_found
+            - picture_not_found
             - invalid_email
             - invalid_password
             - same_password
@@ -377,4 +435,5 @@ components:
             - invalid_time_zone
             - invalid_domain
             - too_many_domains
+            - invalid_picture
             - internal_error

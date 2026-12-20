@@ -229,6 +229,10 @@ func TestUnknownProjectIsNotFound(t *testing.T) {
 		wantReply(t, call(t, "GET", url, "", session), http.StatusNotFound, unknownProject)
 		wantReply(t, call(t, "PUT", url, aShop().json(id), session), http.StatusNotFound, unknownProject)
 		wantReply(t, call(t, "PUT", url, `{}`, session), http.StatusBadRequest, `{"code":"invalid_name"}`)
+		wantReply(t, call(t, "GET", url+"/picture", "", session), http.StatusNotFound, unknownProject)
+		wantReply(t, call(t, "PUT", url+"/picture", png, session), http.StatusNotFound, unknownProject)
+		wantReply(t, call(t, "PUT", url+"/picture", "", session), http.StatusBadRequest, `{"code":"invalid_picture"}`)
+		wantReply(t, call(t, "DELETE", url+"/picture", "", session), http.StatusNotFound, unknownProject)
 	}
 	wantReply(t, call(t, "GET", p.url+"/api/projects", "", session), http.StatusOK, "["+aShop().json(id)+"]")
 }
@@ -245,6 +249,8 @@ func TestProjectsNeedALiveSession(t *testing.T) {
 			{"POST", "/api/projects", other},
 			{"GET", "/api/projects/" + id, ""},
 			{"PUT", "/api/projects/" + id, other},
+			{"GET", "/api/projects/" + id + "/picture", ""},
+			{"DELETE", "/api/projects/" + id + "/picture", ""},
 		} {
 			refused := call(t, operation.method, p.url+operation.path, operation.body, header)
 			wantReply(t, refused, http.StatusUnauthorized, unauthenticated)
@@ -276,9 +282,9 @@ func aShop() testProject {
 	return testProject{name: `"Shop"`, description: `""`, timeZone: `"UTC"`, domains: `[]`}
 }
 
-// json is the project as the server writes it. In a request the server ignores the identifier.
+// json is a project without a picture as the server writes it. In a request the server ignores what is not a setting.
 func (p testProject) json(id string) string {
-	return fmt.Sprintf(`{"allowed_domains":%s,"description":%s,"id":%q,"name":%s,"time_zone":%s}`,
+	return fmt.Sprintf(`{"allowed_domains":%s,"description":%s,"has_picture":false,"id":%q,"name":%s,"time_zone":%s}`,
 		p.domains, p.description, id, p.name, p.timeZone)
 }
 

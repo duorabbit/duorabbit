@@ -155,7 +155,7 @@ export interface paths {
             header?: never;
             path: {
                 /** @description The identifier that the server gave the project. */
-                id: string;
+                id: components["parameters"]["ProjectId"];
             };
             cookie?: never;
         };
@@ -169,6 +169,39 @@ export interface paths {
         put: operations["changeProject"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{id}/picture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier that the server gave the project. */
+                id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The picture of a project
+         * @description Fails with `picture_not_found` if the project has none.
+         */
+        get: operations["getPicture"];
+        /**
+         * Give a project a picture, or replace it
+         * @description The body is the file itself: PNG, JPEG or WebP, up to 1 MiB. The server looks at how the file begins
+         *     and not at `Content-Type`. Anything else is `invalid_picture`, and that comes before
+         *     `project_not_found`.
+         */
+        put: operations["setPicture"];
+        post?: never;
+        /**
+         * Take the picture off a project
+         * @description Succeeds too if the project has none.
+         */
+        delete: operations["deletePicture"];
         options?: never;
         head?: never;
         patch?: never;
@@ -241,6 +274,8 @@ export interface components {
              * @example k3v5x2mq7tbz
              */
             id: string;
+            /** @description Whether `/api/projects/{id}/picture` has a file. */
+            has_picture: boolean;
         } & components["schemas"]["ProjectSettings"];
         Error: {
             /**
@@ -248,7 +283,7 @@ export interface components {
              *     - `cross_origin` (403): a page of another origin sent a request that can change something.
              *     - `invalid_request` (400): the body did not arrive whole, is not JSON or has a field of
              *       another type.
-             *     - `request_too_large` (413): the body is larger than 64 KiB.
+             *     - `request_too_large` (413): the body is larger than 64 KiB, or than 1 MiB if it is a picture.
              *     - `unauthenticated` (401): there is no session, or it has ended.
              *     - `invalid_credentials` (401): no user has this address and this password.
              *     - `wrong_password` (403): the current password is another one. The session goes on.
@@ -256,6 +291,7 @@ export interface components {
              *       to try again.
              *     - `already_set_up` (409): the first user exists.
              *     - `project_not_found` (404): no project has this identifier.
+             *     - `picture_not_found` (404): the project has no picture.
              *     - `invalid_email` (400): not a plain ASCII address with a dot in its domain, or longer than
              *       254 characters.
              *     - `invalid_password` (400): not 8 to 128 characters, or one of them is not printable ASCII.
@@ -273,10 +309,12 @@ export interface components {
              *       between the dots. `localhost` and an IPv4 address are fine; a scheme, a port, a path, `*.` and a
              *       dot at the end are not.
              *     - `too_many_domains` (400): more than 20 different domains.
+             *     - `invalid_picture` (400): the file does not begin like a PNG, a JPEG or a WebP. An SVG is none of
+             *       them.
              *     - `internal_error` (500): the server failed.
              * @enum {string}
              */
-            code: "route_not_found" | "cross_origin" | "invalid_request" | "request_too_large" | "unauthenticated" | "invalid_credentials" | "wrong_password" | "too_many_attempts" | "already_set_up" | "project_not_found" | "invalid_email" | "invalid_password" | "same_password" | "weak_password" | "invalid_name" | "invalid_description" | "invalid_time_zone" | "invalid_domain" | "too_many_domains" | "internal_error";
+            code: "route_not_found" | "cross_origin" | "invalid_request" | "request_too_large" | "unauthenticated" | "invalid_credentials" | "wrong_password" | "too_many_attempts" | "already_set_up" | "project_not_found" | "picture_not_found" | "invalid_email" | "invalid_password" | "same_password" | "weak_password" | "invalid_name" | "invalid_description" | "invalid_time_zone" | "invalid_domain" | "too_many_domains" | "invalid_picture" | "internal_error";
         };
     };
     responses: {
@@ -301,7 +339,10 @@ export interface components {
             };
         };
     };
-    parameters: never;
+    parameters: {
+        /** @description The identifier that the server gave the project. */
+        ProjectId: string;
+    };
     requestBodies: never;
     headers: never;
     pathItems: never;
@@ -527,7 +568,7 @@ export interface operations {
             header?: never;
             path: {
                 /** @description The identifier that the server gave the project. */
-                id: string;
+                id: components["parameters"]["ProjectId"];
             };
             cookie?: never;
         };
@@ -551,7 +592,7 @@ export interface operations {
             header?: never;
             path: {
                 /** @description The identifier that the server gave the project. */
-                id: string;
+                id: components["parameters"]["ProjectId"];
             };
             cookie?: never;
         };
@@ -569,6 +610,80 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Project"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getPicture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier that the server gave the project. */
+                id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file, byte for byte as it was uploaded. `Content-Type` is the format of the file. */
+            200: {
+                headers: {
+                    /** @description Always `nosniff`. No browser takes the file for a page or a script. */
+                    "X-Content-Type-Options": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setPicture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier that the server gave the project. */
+                id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/*": string;
+            };
+        };
+        responses: {
+            /** @description The project has this picture. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deletePicture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier that the server gave the project. */
+                id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The project has no picture. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };

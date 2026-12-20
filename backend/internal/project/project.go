@@ -30,6 +30,7 @@ func New(db *sql.DB) *Service {
 type Project struct {
 	ID string
 	Settings
+	HasPicture bool
 }
 
 // List returns all projects in the order of their creation.
@@ -104,5 +105,6 @@ func fromRow(row queries.FindProjectRow) Project {
 		Description:    row.Description,
 		TimeZone:       row.TimeZone,
 		AllowedDomains: strings.Fields(row.AllowedDomains),
+		HasPicture:     row.HasPicture,
 	}
 }

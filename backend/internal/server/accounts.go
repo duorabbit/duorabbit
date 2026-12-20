@@ -106,7 +106,8 @@ func needsNoSession(operation string) bool {
 	}
 }
 
-// requireSession runs after the body is decoded: broken JSON is reported before a missing session.
+// requireSession runs after the body is decoded: broken JSON is reported before a missing session. Only a
+// picture is not read yet.
 func (a api) requireSession(next contract.StrictHandlerFunc, operation string) contract.StrictHandlerFunc {
 	if needsNoSession(operation) {
 		return next

@@ -58,8 +58,30 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) er
 	return err
 }
 
+const deletePicture = `-- name: DeletePicture :exec
+DELETE FROM project_pictures WHERE project_id = ?
+`
+
+func (q *Queries) DeletePicture(ctx context.Context, projectID string) error {
+	_, err := q.db.ExecContext(ctx, deletePicture, projectID)
+	return err
+}
+
+const findPicture = `-- name: FindPicture :one
+SELECT content FROM projects LEFT JOIN project_pictures ON project_id = id WHERE id = ?
+`
+
+func (q *Queries) FindPicture(ctx context.Context, id string) ([]byte, error) {
+	row := q.db.QueryRowContext(ctx, findPicture, id)
+	var content []byte
+	err := row.Scan(&content)
+	return content, err
+}
+
 const findProject = `-- name: FindProject :one
-SELECT id, name, description, time_zone, allowed_domains FROM projects WHERE id = ?
+SELECT id, name, description, time_zone, allowed_domains,
+	EXISTS (SELECT 1 FROM project_pictures WHERE project_id = id) AS has_picture
+FROM projects WHERE id = ?
 `
 
 type FindProjectRow struct {
@@ -68,6 +90,7 @@ type FindProjectRow struct {
 	Description    string
 	TimeZone       string
 	AllowedDomains string
+	HasPicture     bool
 }
 
 func (q *Queries) FindProject(ctx context.Context, id string) (FindProjectRow, error) {
@@ -79,12 +102,15 @@ func (q *Queries) FindProject(ctx context.Context, id string) (FindProjectRow, e
 		&i.Description,
 		&i.TimeZone,
 		&i.AllowedDomains,
+		&i.HasPicture,
 	)
 	return i, err
 }
 
 const listProjects = `-- name: ListProjects :many
-SELECT id, name, description, time_zone, allowed_domains FROM projects ORDER BY number
+SELECT id, name, description, time_zone, allowed_domains,
+	EXISTS (SELECT 1 FROM project_pictures WHERE project_id = id) AS has_picture
+FROM projects ORDER BY number
 `
 
 type ListProjectsRow struct {
@@ -93,6 +119,7 @@ type ListProjectsRow struct {
 	Description    string
 	TimeZone       string
 	AllowedDomains string
+	HasPicture     bool
 }
 
 func (q *Queries) ListProjects(ctx context.Context) ([]ListProjectsRow, error) {
@@ -110,6 +137,7 @@ func (q *Queries) ListProjects(ctx context.Context) ([]ListProjectsRow, error) {
 			&i.Description,
 			&i.TimeZone,
 			&i.AllowedDomains,
+			&i.HasPicture,
 		); err != nil {
 			return nil, err
 		}
@@ -122,4 +150,22 @@ func (q *Queries) ListProjects(ctx context.Context) ([]ListProjectsRow, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const setPicture = `-- name: SetPicture :execrows
+INSERT INTO project_pictures (project_id, content) SELECT id, ?1 FROM projects WHERE id = ?2
+ON CONFLICT (project_id) DO UPDATE SET content = excluded.content
+`
+
+type SetPictureParams struct {
+	Content []byte
+	ID      string
+}
+
+func (q *Queries) SetPicture(ctx context.Context, arg SetPictureParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setPicture, arg.Content, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
