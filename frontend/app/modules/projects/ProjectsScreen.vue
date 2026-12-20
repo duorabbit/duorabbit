@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { IconCheck, IconPlus, IconWorld } from '@tabler/icons-vue'
-import { useQuery } from '@tanstack/vue-query'
-import { api, requestErrorKey } from '~/shared/api'
+import { ApiError, requestErrorKey } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { AppButton } from '~/shared/ui'
 import SetupSteps from '~/shared/ui/SetupSteps.vue'
 
 import ProjectForm from './ProjectForm.vue'
-import { isProject, type Project } from './project'
+import { useProjects } from './queries'
+import type { Project } from './project'
 
 const creating = ref(false)
 const completed = ref(false)
@@ -26,25 +26,9 @@ function viewProjects() {
 
 defineProps<{ firstVisit?: boolean }>()
 const emit = defineEmits<{ unauthenticated: [] }>()
-const {
-  data: projects,
-  isFetching,
-  error,
-  refetch,
-} = useQuery({
-  queryKey: ['projects'],
-  queryFn: async ({ signal }) => {
-    if (!navigator.onLine) throw new Error('offline')
-    const { data, response } = await api.GET('/api/projects', { signal })
-    if (response.status === 401 && !signal.aborted) emit('unauthenticated')
-    if (!Array.isArray(data) || !data.every(isProject)) throw new Error()
-    return data.filter((project) => project.delete_at === undefined)
-  },
-  gcTime: 0,
-  retry: false,
-  networkMode: 'always',
-  refetchOnReconnect: false,
-  refetchOnWindowFocus: false,
+const { data: projects, isFetching, error, refetch } = useProjects()
+watch(error, (failure) => {
+  if (failure instanceof ApiError && failure.kind === 'unauthorized') emit('unauthenticated')
 })
 const message = computed(() => t(requestErrorKey(error.value)))
 </script>

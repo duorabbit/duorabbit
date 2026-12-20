@@ -99,3 +99,43 @@ test('a 401 while loading projects returns the owner to sign-in', async ({ page 
   await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
   await expect(page.getByText('No projects yet')).toHaveCount(0)
 })
+
+test('an invalid deletion marker cannot turn a list into an invitation', async ({ page }) => {
+  await page.route('/api/projects', (route) =>
+    route.fulfill({
+      json: [
+        {
+          id: 'k3v5x2mq7tbz',
+          name: 'Shop',
+          allowed_domains: [],
+          time_zone: 'UTC',
+          description: '',
+          has_picture: false,
+          delete_at: null,
+        },
+      ],
+    }),
+  )
+  await page.goto('/')
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(page.getByText('No projects yet')).toHaveCount(0)
+})
+
+test('signing in again with the same email never reuses the fresh list', async ({ page }) => {
+  const email = 'owner@example.org'
+  await page.route('/api/logout', (route) => route.fulfill({ status: 204 }))
+  await page.route('/api/login', (route) => route.fulfill({ json: { email } }))
+  let reads = 0
+  await page.route('/api/projects', (route) => {
+    reads++
+    return route.fulfill({ json: [] })
+  })
+  await page.goto('/')
+  await expect(page.getByText('No projects yet')).toBeVisible()
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password', { exact: true }).fill(' keep spaces ')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByText('No projects yet')).toBeVisible()
+  expect(reads).toBe(2)
+})
