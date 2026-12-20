@@ -46,6 +46,7 @@
   "projects.new": "New project",
   "projects.empty": "No projects yet",
   "projects.invitation": "Create a project for the first site you want to measure.",
+  "projects.stale": "This list may be out of date.",
   "projects.title": "Projects",
   "account.firstSetup": "First setup",
   "account.firstStep": "1",
