@@ -56,7 +56,11 @@ func readConfig(args []string, environ map[string]string) (config, error) {
 	if _, known := logLevels()[cfg.LogLevel]; !known {
 		problems = append(problems, fmt.Errorf("LOG_LEVEL is %q, want debug, info, warn or error", cfg.LogLevel))
 	}
-	if cfg.TrustedProxies, err = parseProxies(defaultProxies); err != nil {
+	proxies, set := environ["TRUSTED_PROXIES"]
+	if !set {
+		proxies = defaultProxies
+	}
+	if cfg.TrustedProxies, err = parseProxies(proxies); err != nil {
 		problems = append(problems, err)
 	}
 	if len(problems) > 0 {
@@ -65,9 +69,12 @@ func readConfig(args []string, environ map[string]string) (config, error) {
 	return cfg, nil
 }
 
-// parseProxies takes addresses and networks separated by commas.
+// parseProxies takes addresses and networks separated by commas. An empty list trusts nobody.
 func parseProxies(list string) ([]netip.Prefix, error) {
 	var proxies []netip.Prefix
+	if strings.TrimSpace(list) == "" {
+		return proxies, nil
+	}
 	for entry := range strings.SplitSeq(list, ",") {
 		entry = strings.TrimSpace(entry)
 		network, err := netip.ParsePrefix(entry)

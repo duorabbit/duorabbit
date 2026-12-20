@@ -100,3 +100,58 @@ func wantNoneInFiles(t *testing.T, dir string, secrets ...string) {
 		}
 	}
 }
+
+func TestClientIsTheFirstAddressFromTheRightThatIsNotATrustedProxy(t *testing.T) {
+	t.Parallel()
+	p := startProgram(t, map[string]string{}, fstest.MapFS{})
+	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
+	tests := []struct {
+		name          string
+		first, second []string // the headers X-Forwarded-For
+		visitors      int
+	}{
+		{
+			"a made-up address, the client and a proxy",
+			[]string{"198.51.100.1, 203.0.113.7,10.0.0.2"},
+			[]string{"203.0.113.7"},
+			1,
+		},
+		{"the same in two headers", []string{"198.51.100.1, 203.0.113.7", "10.0.0.2"}, []string{"203.0.113.7"}, 1},
+		{"what is not an address", []string{"203.0.113.7, unknown, 10.0.0.2"}, []string{"10.0.0.2"}, 1},
+		{"only proxies, the leftmost differs", []string{"10.0.0.3, ::1, 10.0.0.2"}, []string{"10.0.0.4, 10.0.0.2"}, 2},
+	}
+	projects := make([]string, len(tests))
+	for i, test := range tests {
+		projects[i] = createShop(t, p.url, session)
+		for _, chain := range [][]string{test.first, test.second} {
+			header := visit{"https://example.com/", "", firefox}.header()
+			header["X-Forwarded-For"] = chain
+			wantAccepted(t, call(t, "POST", p.url+"/api/event", pageview(projects[i], "https://example.com/"), header))
+		}
+	}
+	for i, test := range tests {
+		if got := waitForToday(t, p.url, session, projects[i], 2); got != test.visitors {
+			t.Errorf("%s: %d visitors, want %d", test.name, got, test.visitors)
+		}
+	}
+}
+
+func TestOnlyTrustedProxiesNameTheClient(t *testing.T) {
+	t.Parallel()
+	for proxies, visitors := range map[string]int{
+		"10.0.0.0/8, ::1":                        1,
+		"":                                       1,
+		" 10.0.0.0/8 ,127.0.0.1 , 2001:db8::/32": 2,
+	} {
+		p := startProgram(t, map[string]string{"TRUSTED_PROXIES": proxies}, fstest.MapFS{})
+		session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
+		id := createShop(t, p.url, session)
+		for _, address := range []string{"203.0.113.7", "203.0.113.8"} {
+			sent := visit{"https://example.com/", address, firefox}
+			wantAccepted(t, call(t, "POST", p.url+"/api/event", pageview(id, sent.page), sent.header()))
+		}
+		if got := waitForToday(t, p.url, session, id, 2); got != visitors {
+			t.Errorf("TRUSTED_PROXIES=%q: %d visitors, want %d", proxies, got, visitors)
+		}
+	}
+}

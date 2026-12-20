@@ -82,12 +82,16 @@ func TestBadSettingsAreReportedTogether(t *testing.T) {
 		"DATA_DIR":   parent + "/100%/what?",
 		"LOG_FORMAT": "xml",
 		"LOG_LEVEL":  "loud",
+		// a proxy that the client wrote itself would make any address its own
+		"TRUSTED_PROXIES": "10.0.0.0/8, proxy",
 	})
 	for _, problem := range []string{
 		`HTTP_ADDR is "8090", want host:port`,
 		`DATA_DIR is "` + parent + `/100%/what?", want a path without ?, % and #`,
 		`LOG_FORMAT is "xml", want text or json`,
 		`LOG_LEVEL is "loud", want debug, info, warn or error`,
+		`TRUSTED_PROXIES is "10.0.0.0/8, proxy", want IPv4 and IPv6 addresses and networks in CIDR notation, ` +
+			`separated by commas`,
 	} {
 		if !strings.Contains(stderr, problem) {
 			t.Errorf("stderr does not say: %s\n%s", problem, stderr)
