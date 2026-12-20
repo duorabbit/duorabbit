@@ -242,7 +242,7 @@ func TestEventKeepsTheTagsOfACampaignAndNoOtherParameters(t *testing.T) {
 	pages := []string{
 		"https://example.com/1?email=me%40example.org&utm_source=News%20Letter&utm_medium=e-mail&" +
 			"utm_campaign=Winter+Sale&utm_content=Top%2FBanner&utm_term=red%20shoes&utm_source=Repeated-Source&gclid=Click-7#top",
-		"https://example.com/2?utm_source=&utm_medium&utm_campaign=%FF&UTM_TERM=shoes",
+		"https://example.com/2%FF?utm_source=%FF&utm_medium&utm_campaign=&UTM_TERM=shoes",
 		"https://example.com/3",
 	}
 	for _, page := range pages {
@@ -254,7 +254,7 @@ func TestEventKeepsTheTagsOfACampaignAndNoOtherParameters(t *testing.T) {
 	kept := queryDuckDB(t, dir, `SELECT string_agg(concat_ws('|', path, coalesce(utm_source, 'none'),
 		coalesce(utm_medium, 'none'), coalesce(utm_campaign, 'none'), coalesce(utm_content, 'none'),
 		coalesce(utm_term, 'none')), chr(10) ORDER BY path) FROM events`)
-	want := "/1|News Letter|e-mail|Winter Sale|Top/Banner|red shoes\n/2|none|none|\uFFFD|none|none\n" +
+	want := "/1|News Letter|e-mail|Winter Sale|Top/Banner|red shoes\n/2\uFFFD|\uFFFD|none|none|none|none\n" +
 		"/3|none|none|none|none|none"
 	if kept != want {
 		t.Errorf("DuckDB has the events\n%s\nwant\n%s", kept, want)
