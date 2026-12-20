@@ -154,8 +154,10 @@ func TestFailedEraseIsRepeatedAfterAnHour(t *testing.T) {
 		wantReply(t, request("GET", "/api/projects/"+id, "", session), http.StatusNotFound, unknownProject)
 		time.Sleep(5 * time.Hour) // nothing is due any more
 		synctest.Wait()
+		// The events go on without the projects, and they need the list of them too.
 		const failed = `level=ERROR msg="could not erase the projects that are due" ` +
-			`error="erase the due projects: SQL logic error: no such table: projects (1)"` + "\n"
+			`error="erase the due projects: SQL logic error: no such table: projects (1)"` + "\n" +
+			`level=ERROR msg="could not erase the events of projects that are gone"` + "\n"
 		if got := withoutRequests(log.String()); got != failed+erasedOne {
 			t.Errorf("the log is\n%s\nwant\n%s", got, failed+erasedOne)
 		}
@@ -314,6 +316,63 @@ func TestStartErasesTheProjectThatIsDue(t *testing.T) {
 	if pictures := querySQLite(t, dir, "SELECT count(*) FROM project_pictures"); pictures != "2" {
 		t.Errorf("there are %s pictures, want 2", pictures)
 	}
+}
+
+func TestErasedProjectTakesItsEventsAndTheOthersStay(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	p := startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
+	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
+	erased, other := createShop(t, p.url, session), createShop(t, p.url, session)
+	for _, id := range []string{erased, other} {
+		wantAccepted(t, call(t, "POST", p.url+"/api/event", pageview(id, "https://example.com/"), asScript()))
+		waitForPageviewsToday(t, p.url, session, id, 1)
+	}
+
+	wantNoContent(t, call(t, "POST", p.url+"/api/projects/"+erased+"/erase", "", session))
+	p.stop()
+	if left := queryDuckDB(t, dir, "SELECT string_agg(project_id, ' ') FROM events"); left != other {
+		t.Errorf("DuckDB has the events of %q, want only %q", left, other)
+	}
+}
+
+func TestEventsLeftByAnEraseGoWithinAnHour(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var log bytes.Buffer
+		request, data := startWithStorage(t, &log)
+		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
+		id := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
+		wantAccepted(t, request("POST", "/api/event", pageview(id, "https://example.com/"), asScript()))
+		waitForTheWrite()
+		changeEvents := func(statement string) {
+			t.Helper()
+			if _, err := data.duckdb.ExecContext(t.Context(), statement); err != nil {
+				t.Fatal(err)
+			}
+		}
+		events := func(want int) {
+			t.Helper()
+			var got int
+			if err := data.duckdb.QueryRowContext(t.Context(), "SELECT count(*) FROM events").Scan(&got); err != nil ||
+				got != want {
+				t.Errorf("DuckDB has %d events, %v, want %d", got, err, want)
+			}
+		}
+
+		changeEvents("ALTER TABLE events RENAME TO away")
+		wantNoContent(t, request("POST", "/api/projects/"+id+"/erase", "", session))
+		changeEvents("ALTER TABLE away RENAME TO events")
+		events(1)
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		events(0)
+		const want = `level=ERROR msg="could not erase the events of an erased project"` + "\n" +
+			`level=INFO msg="erased the events of projects that are gone" count=1` + "\n"
+		if got := withoutRequests(log.String()); got != want {
+			t.Errorf("the log is\n%s\nwant\n%s", got, want)
+		}
+	})
 }
 
 // holdWrites lets nobody write until the transaction ends. Whoever writes next waits on a connection that is ready for
