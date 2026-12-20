@@ -11,6 +11,8 @@ import (
 
 	_ "github.com/duckdb/duckdb-go/v2"
 	_ "modernc.org/sqlite"
+
+	"github.com/duorabbit/duorabbit/backend/internal/migrations"
 )
 
 type storage struct {
@@ -48,7 +50,10 @@ func closeNamed(name string, resource io.Closer) error {
 }
 
 func openSQLite(ctx context.Context, file string) (*sql.DB, error) {
-	db, err := sql.Open("sqlite", file)
+	// In the address they apply to every connection. With _txlock a transaction locks the file when it begins:
+	// one that first reads and then writes would fail at once if another wrote in between, without any waiting.
+	const params = "?_busy_timeout=5000&_foreign_keys=on&_txlock=immediate"
+	db, err := sql.Open("sqlite", file+params)
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", file, err)
 	}
@@ -56,6 +61,9 @@ func openSQLite(ctx context.Context, file string) (*sql.DB, error) {
 	// The write comes before any read, even a ping: a read would leave read-only -wal and -shm files,
 	// and they would stop the program after the file itself is writable again.
 	if _, err = db.ExecContext(ctx, "PRAGMA application_id = 0; PRAGMA journal_mode = WAL"); err != nil {
+		return nil, errors.Join(fmt.Errorf("open %s: %w", file, err), closeNamed("SQLite", db))
+	}
+	if err = migrations.Apply(ctx, db); err != nil {
 		return nil, errors.Join(fmt.Errorf("open %s: %w", file, err), closeNamed("SQLite", db))
 	}
 	return db, nil

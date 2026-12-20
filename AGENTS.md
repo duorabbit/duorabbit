@@ -13,8 +13,9 @@ The licence is AGPL-3.0, except for the tracker: `packages/tracker` is MIT with 
 ## Stack
 
 - Backend: Go with the router of the standard library, `log/slog`, `caarlos0/env`, SQLite through
-  `modernc.org/sqlite` and DuckDB through `duckdb-go`. DuckDB uses cgo, so building and
-  testing need a C and C++ compiler.
+  `modernc.org/sqlite`, its migrations with `goose`, its queries with `sqlc`, which makes Go functions
+  from SQL, DuckDB through `duckdb-go`, Argon2id for the passwords from `golang.org/x/crypto`, and
+  `zxcvbn-go` for their strength. DuckDB uses cgo, so building and testing need a C and C++ compiler.
 - Contract between the two: OpenAPI 3.0. `oapi-codegen` makes the strict server code for Go from it,
   `openapi-typescript` the types for the `openapi-fetch` client of the dashboard.
 - Frontend: Nuxt 4 as a single-page app, Vue 3 and TypeScript 6. Bun installs the packages and runs
@@ -32,6 +33,9 @@ backend/                the Go module
   cmd/duorabbit/        the program: reads settings, opens the storage, runs the server
   internal/server/      the HTTP layer: the routes, the request log and what happens after a panic
     contract/           the Go code generated from the contract
+  internal/account/     users, passwords and sessions: their rules and their rows in SQLite
+    queries/            the SQL for those rows and the Go code generated from it
+  internal/migrations/  the schema of SQLite: numbered SQL files and the function that applies them
   internal/ui/          embeds dist/, where the builds put the dashboard and the tracker
 frontend/               the dashboard, a workspace of the root package.json
   app/contract.gen.ts   the TypeScript types generated from the contract
@@ -52,8 +56,9 @@ eslint.config.mts       the lint rules for all TypeScript and Vue, also outside 
 - `bun run dev` starts the development server of the dashboard. It passes `/api` on to the server of
   `make run` on 127.0.0.1:8090. It empties the built dashboard: run `make build` again before you look
   at the page through the Go server.
-- `make generate` writes the Go code and the TypeScript types from `api/openapi.yaml`. Commit them
-  together with the contract: `make check` stops when they do not match.
+- `make generate` writes the Go code and the TypeScript types from `api/openapi.yaml`, and the Go code from
+  the SQL that `backend/sqlc.yaml` lists. Commit them together with their source: `make check` stops when
+  they do not match.
 - `make build` builds the dashboard, the tracker and then the binary, `bin/duorabbit`, with the version
   from `git describe`. A binary that was given no version calls itself `dev`.
 - `make fmt` fixes the formatting: gofumpt and goimports for Go, Oxfmt for the rest. It leaves the
@@ -86,6 +91,9 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
   by hand.
 - `duckdb-go` always comes alone. `2.20001.0` there means DuckDB 2.0.1, and a new DuckDB can write a file
   that the one before does not open.
+- `modernc.org/sqlite` needs exactly the version of `modernc.org/libc` in its own `go.mod`, and `goose` asks
+  for a newer one, so `backend/go.mod` has an `exclude`. It names a single version: after an update of either
+  `make check` can stop at another one and tells what to change.
 - For a vulnerable package: update it; if another package holds it back, put it into `overrides` in
   `package.json`; if there is no fix, or the flaw cannot reach us, add `--ignore=<advisory>` to the audit
   with the reason next to it.
@@ -101,9 +109,21 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
 - Every setting is an environment variable in `backend/cmd/duorabbit/config.go`, checked there, and has a
   row in the table of `README.md`. A bad value stops the start: the message names the variable and the
   allowed values, for all bad ones at once.
+- The start brings SQLite up to the newest migration, and tests get the schema from there too. To change it,
+  add a file with the next number to `backend/internal/migrations`. Never edit one that is in `main`: the
+  databases that have it do not run it again. There is no way back, and a program does not start on a
+  database that is newer than its migrations.
+- The queries of SQLite are in files such as `backend/internal/account/queries/queries.sql`. After a change
+  there or in a migration run `make generate`. `sqlc` does not find every mistake, for example a wrong column
+  after `ON CONFLICT`, so a test has to run each query. In a transaction use only the queries of `WithTx`.
 - Change the API in `api/openapi.yaml` first, then run `make generate`: the compilers show the code
   that does not fit any more. An error is a body with the single field `code`, and every code is in the
   contract.
+- An operation is closed until it is opened: without a session it answers 401. `needsNoSession` in
+  `backend/internal/server` lists the open ones. `security: []` in the contract only tells the reader
+  about it: the generated code does not have it.
+- `operationError` in `backend/internal/server` is the one place that gives an expected error of an
+  operation its status and code.
 - A request handler ends soon after the context of its request is done. A stop gives the running requests
   8 seconds, cuts the rest off and waits one more second for their handlers before it closes the
   databases. If a handler is still running then, the program ends without closing them.
@@ -119,13 +139,22 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
 - Test what is visible from outside: an HTTP answer, an exit, a line of the log. A test should survive
   a change of the internal structure.
 - `tests/` covers what a browser or an HTTP client sees. These tests know the address of the server and
-  nothing else about it: the same ones run against the binary and the container.
-- Go tests cover the rest: settings, storage, logs, the stop. They start the whole program through
+  nothing else about it: the same ones run against the binary and the container. They leave no trace
+  there, because the address can be the one of a server in use.
+- Go tests cover the rest: the API with a fresh database for each test, because the first setup works only
+  once, and also settings, storage, logs, the stop. They start the whole program through
   `run`, with their own environment, data directory and dashboard files, and talk to it over real HTTP.
   They do not need a built dashboard.
-- The one exception is `startWithTestRoute`: the HTTP server with one more route, for a request that is
+- One exception is `startWithTestRoute`: the HTTP server with one more route, for a request that is
   slower than any real route or that fails. `serveTestRoute` is the same on the real network, with the
-  log. What a real route can show is tested through `run`.
+  log. `startInMemory` gives the real routes to a test that needs fake time, such as 30 days without a
+  request. What a real route can show in real time is tested through `run`.
+- Another is the tests inside `backend/internal/account`, only for what no answer shows: the
+  format of a hash, the queue for hashing and scoring, how a token is stored, the long lists of addresses and
+  passwords, which setups, logins and password changes cost a hash or a score, a password that changes during a
+  login or another change, the removal of ended sessions and of ended counters of attempts.
+- The last one is the two tests of `openSQLite` with tables of their own: what its parameters promise to every
+  transaction and connection.
 - A test of an exit code or a signal starts the program as a process of its own, with `startProcess` or,
   if the program must refuse to start, with `programProcess`.
 - The databases in tests are real, in a temporary directory.
@@ -137,17 +166,18 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
 ## Logs
 
 The product promises anonymity, and the logs keep that promise at every level, `debug` included. A log
-line never holds the IP address of a client, `User-Agent`, `Referer`, the path or parameters of a
-request, its headers, cookies or body. Log the pattern of the route instead of the path. The text of an
-error or a panic can quote a request too, so check it before you log it.
+line never holds the IP address of a client, the email address of a user, `User-Agent`, `Referer`, the
+path or parameters of a request, its headers, cookies or body. Log the pattern of the route instead of
+the path. The text of an error or a panic can quote a request too, so check it before you log it.
 
 - `server.Supervise` writes the line of each request: method, route, status, duration. A method that HTTP
   does not know is `OTHER`. `unmatched` is an address that the router does not match and every `CONNECT`.
   `aborted` marks an answer that was cut off.
-- An error that an operation of the API returns, and a panic in any handler, give the client a 500 with
-  `internal_error` and the log the types of the error and the stack, never the text. Only the text of a
-  panic from Go itself is there, without its numbers. If the answer has already begun, the connection
-  breaks, so that the client does not take a part for the whole.
+- An expected error of an operation has a status and a code of its own and leaves only the line of the
+  request. An unexpected one, and a panic in any handler, give the client a 500 with `internal_error` and
+  the log the types of the error and the stack, never the text. Only the text of a panic from Go itself is
+  there, without its numbers. If the answer has already begun, the connection breaks, so that the client
+  does not take a part for the whole.
 - Do not log `debug.Stack()`: it prints the arguments of the calls, and an IP address is readable there.
 - `panic(http.ErrAbortHandler)` ends a request whose client is gone. It is not logged as a failure.
 

@@ -25,6 +25,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/duorabbit/duorabbit/backend/internal/account"
 	"github.com/duorabbit/duorabbit/backend/internal/server"
 )
 
@@ -588,12 +589,35 @@ func stopDuringRequest(t *testing.T, route func(http.ResponseWriter, *http.Reque
 	return stopOutcome{answer: answer, took: took, err: err, data: data}
 }
 
+// startInMemory runs the server with its real routes and returns what call is for the real network. Call it
+// inside synctest.Test, for a test in which days pass.
+func startInMemory(t *testing.T) (request func(method, path, body string, header http.Header) reply) {
+	t.Helper()
+	data, err := openStorage(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener := memoryListener{conns: make(chan net.Conn), closed: make(chan struct{})}
+	stop, stopped := startWithTestRoute(t, listener, slog.New(slog.DiscardHandler), data, http.NotFound)
+	t.Cleanup(func() {
+		stop()
+		if err := <-stopped; err != nil {
+			t.Error(err)
+		}
+	})
+	client := &http.Client{Transport: &http.Transport{DialContext: listener.dial, DisableKeepAlives: true}}
+	return func(method, path, body string, header http.Header) reply {
+		t.Helper()
+		return callWith(t, client, method, "http://duorabbit"+path, body, header)
+	}
+}
+
 // startWithTestRoute runs the HTTP server with one more route, /test, because no real one is slow or fails.
 func startWithTestRoute(
 	t *testing.T, listener net.Listener, logger *slog.Logger, data storage, route http.HandlerFunc,
 ) (stop context.CancelFunc, stopped <-chan error) {
 	t.Helper()
-	router, err := server.NewRouter("v1.2.3", fstest.MapFS{}, slog.New(slog.DiscardHandler))
+	router, err := server.NewRouter("v1.2.3", account.New(data.sqlite), fstest.MapFS{}, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}

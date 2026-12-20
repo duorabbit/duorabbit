@@ -1,0 +1,10 @@
+version: '2'
+sql:
+  - engine: sqlite
+    schema: internal/migrations
+    queries: internal/account/queries
+    gen:
+      go:
+        package: queries
+        out: internal/account/queries
+        omit_unused_structs: true

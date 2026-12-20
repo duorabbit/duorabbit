@@ -7,11 +7,21 @@ info:
     address or method there is `route_not_found`. An error has the body `{"code": "..."}`. No answer is
     cached: `Cache-Control: no-store`. The exception is an address with extra slashes or dots, such as
     `/api//version`: a 307 without that header leads to the right one.
+
+    An operation needs a session, and without one it fails with `unauthenticated`. Those that work
+    without it say `security: []`.
+
+    Three errors come before the session and the rules of an operation: `cross_origin`, then
+    `invalid_request` and `request_too_large` for the body. The server reads the first JSON value there
+    and ignores unknown fields and all that follows the value. A missing field counts as an empty one.
+security:
+  - session: []
 paths:
   /api/version:
     get:
       operationId: getVersion
       summary: The version of the running server
+      security: []
       responses:
         '200':
           description: The version that the server was built with.
@@ -19,10 +29,148 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Version' }
         default: { $ref: '#/components/responses/Error' }
+  /api/setup:
+    get:
+      operationId: getSetup
+      summary: Whether the server still needs its first user
+      security: []
+      responses:
+        '200':
+          description: The state of the first setup.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Setup' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      operationId: setUp
+      summary: Create the first user and sign them in
+      description: |
+        Works once. After that it fails with `already_set_up`, whatever the body says. Its other errors
+        are `invalid_email`, `invalid_password` and `weak_password`, and they leave the setup open.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Credentials' }
+      responses:
+        '201':
+          description: The user exists and is signed in.
+          headers:
+            Set-Cookie:
+              description: The cookie of the new session.
+              required: true
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/login:
+    post:
+      operationId: logIn
+      summary: Sign in on one more device
+      description: |
+        The other sessions go on. A wrong password and an unknown address fail alike, with
+        `invalid_credentials`. After 10 such failures for one address even the right password gives
+        `too_many_attempts`, until 15 minutes have passed since the first of them. A success starts the
+        count again, and an address or a password that nobody can have does not count.
+        `/api/password` shares this count.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Credentials' }
+      responses:
+        '200':
+          description: The user is signed in.
+          headers:
+            Set-Cookie:
+              description: The cookie of the new session.
+              required: true
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '429': { $ref: '#/components/responses/AttemptLimit' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/logout:
+    post:
+      operationId: logOut
+      summary: Sign out on this device
+      description: Ends the session of the cookie. Without a live session it succeeds too.
+      security: []
+      parameters:
+        - name: __Host-session
+          in: cookie
+          x-go-name: Session
+          schema: { type: string }
+      responses:
+        '204':
+          description: Nobody is signed in with this cookie.
+          headers:
+            Set-Cookie:
+              description: Removes the cookie.
+              required: true
+              schema: { type: string }
+        default: { $ref: '#/components/responses/Error' }
+  /api/me:
+    get:
+      operationId: getMe
+      summary: Who is signed in
+      responses:
+        '200':
+          description: The user of the session.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/password:
+    post:
+      operationId: changePassword
+      summary: Change the password and end every other session
+      description: |
+        The session of the cookie ends too, and a new one takes its place. The new password is checked
+        first: `invalid_password`, `same_password` and `weak_password` use up no attempt. A wrong current
+        password gives `wrong_password` and counts together with the failed logins of this address, so it
+        can lead to `too_many_attempts`. One that nobody can have does not count.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasswordChange' }
+      responses:
+        '204':
+          description: Only the new password works, and only the new session is live.
+          headers:
+            Set-Cookie:
+              description: The cookie of the new session.
+              required: true
+              schema: { type: string }
+        '429': { $ref: '#/components/responses/AttemptLimit' }
+        default: { $ref: '#/components/responses/Error' }
 components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: __Host-session
+      description: |
+        A browser keeps this cookie only from HTTPS. Chromium also takes it from `http://127.0.0.1` and
+        `http://localhost`.
   responses:
     Error:
       description: The request failed, and the code tells why.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    AttemptLimit:
+      description: The code is `too_many_attempts`.
+      headers:
+        Retry-After:
+          description: After how many whole seconds the next attempt is allowed.
+          required: true
+          schema: { type: integer }
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
@@ -35,6 +183,42 @@ components:
           type: string
           description: The output of `git describe`, or `dev` for a build that was given no version.
           example: v1.2.3
+    Setup:
+      type: object
+      required: [needed]
+      properties:
+        needed:
+          type: boolean
+          description: True until the first user exists.
+    Credentials:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          description: Spaces around it and capital letters make no difference.
+          example: me@example.com
+        password:
+          type: string
+          description: Taken exactly as it is, with the spaces around it.
+    PasswordChange:
+      type: object
+      required: [current_password, new_password]
+      properties:
+        current_password:
+          type: string
+          description: Taken exactly as it is, with the spaces around it.
+        new_password:
+          type: string
+          description: Taken exactly as it is, with the spaces around it.
+    User:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          description: Without spaces around it and in small letters.
+          example: me@example.com
     Error:
       type: object
       required: [code]
@@ -42,6 +226,37 @@ components:
         code:
           type: string
           description: |
-            `route_not_found` (404) means that there is no such operation, `internal_error` (500) that
-            the server failed.
-          enum: [route_not_found, internal_error]
+            - `route_not_found` (404): there is no such operation.
+            - `cross_origin` (403): a page of another origin sent a request that can change something.
+            - `invalid_request` (400): the body did not arrive whole, is not JSON or has a field of
+              another type.
+            - `request_too_large` (413): the body is larger than 64 KiB.
+            - `unauthenticated` (401): there is no session, or it has ended.
+            - `invalid_credentials` (401): no user has this address and this password.
+            - `wrong_password` (403): the current password is another one. The session goes on.
+            - `too_many_attempts` (429): too many wrong passwords for this address. `Retry-After` tells when
+              to try again.
+            - `already_set_up` (409): the first user exists.
+            - `invalid_email` (400): not a plain ASCII address with a dot in its domain, or longer than
+              254 characters.
+            - `invalid_password` (400): not 8 to 128 characters, or one of them is not printable ASCII.
+              A space is fine.
+            - `same_password` (400): the new password is the current one.
+            - `weak_password` (400): too easy to guess for someone who knows the address. Only the first 40
+              characters count.
+            - `internal_error` (500): the server failed.
+          enum:
+            - route_not_found
+            - cross_origin
+            - invalid_request
+            - request_too_large
+            - unauthenticated
+            - invalid_credentials
+            - wrong_password
+            - too_many_attempts
+            - already_set_up
+            - invalid_email
+            - invalid_password
+            - same_password
+            - weak_password
+            - internal_error

@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
@@ -107,6 +108,81 @@ func TestLogSaysNothingOfTheClient(t *testing.T) {
 			}
 			wantNone(t, log, "secret", "SECRET", "203.0.113.9", "127.0.0.1")
 		})
+	}
+}
+
+func TestLogSaysNothingOfAnAccount(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	p := startProgram(t, map[string]string{"DATA_DIR": dir, "LOG_LEVEL": "debug"}, fstest.MapFS{})
+	const setup = `{"email":"secret@example.com","password":"secret horse battery"}`
+	setUp := func(body string, header http.Header) reply {
+		return call(t, "POST", p.url+"/api/setup", body, header)
+	}
+	for _, refused := range []string{
+		strings.TrimSuffix(setup, `"}`),
+		`{"email":"secret@example.com","password":{"secret":"secret horse"}}`,
+		"secret",
+		`{"email":"secret","password":"secret horse"}`,
+		`{"email":"secret@example.com","password":"secret"}`,
+		`{"email":"secret@example.com","password":"secret@example.com"}`,
+	} {
+		if got := setUp(refused, nil); got.status != http.StatusBadRequest {
+			t.Errorf("%s = %d, want 400", got.request, got.status)
+		}
+	}
+	setUp(setup, http.Header{"Origin": {"http://secret.example"}})
+	created := setUp(setup, nil)
+	wantReply(t, created, http.StatusCreated, `{"email":"secret@example.com"}`)
+	setUp(setup, nil)
+	call(t, "GET", p.url+"/api/me", "", sessionOf(created))
+	call(t, "GET", p.url+"/api/me", "", http.Header{"Cookie": {"__Host-session=secret"}})
+	logIn := func(body string) reply { return call(t, "POST", p.url+"/api/login", body, nil) }
+	for body, want := range map[string]int{
+		strings.TrimSuffix(setup, `"}`):                          http.StatusBadRequest,
+		strings.Replace(setup, "secret@", "other.secret@", 1):    http.StatusUnauthorized,
+		`{"email":"secret@example.com","password":"secret cow"}`: http.StatusUnauthorized,
+	} {
+		if got := logIn(body); got.status != want {
+			t.Errorf("%s = %d, want %d", got.request, got.status, want)
+		}
+	}
+	another := logIn(setup)
+	for _, header := range []http.Header{sessionOf(another), {"Cookie": {"__Host-session=secret"}}} {
+		call(t, "POST", p.url+"/api/logout", "", header)
+	}
+	change := func(body string) reply { return call(t, "POST", p.url+"/api/password", body, sessionOf(created)) }
+	const right = `{"current_password":"secret horse battery","new_password":"secret magnet orbit"}`
+	for body, want := range map[string]int{
+		strings.TrimSuffix(right, `"}`): http.StatusBadRequest,
+		`{"current_password":"secret horse battery","new_password":{"secret":"secret"}}`:    http.StatusBadRequest,
+		`{"current_password":"secret horse battery","new_password":"secret"}`:               http.StatusBadRequest,
+		`{"current_password":"secret horse battery","new_password":"secret horse battery"}`: http.StatusBadRequest,
+		`{"current_password":"secret horse battery","new_password":"secret@example.com"}`:   http.StatusBadRequest,
+		strings.Replace(right, "secret horse", "secret cow", 1):                             http.StatusForbidden,
+	} {
+		if got := change(body); got.status != want {
+			t.Errorf("%s = %d, want %d", got.request, got.status, want)
+		}
+	}
+	changed := change(right)
+
+	// The errors of a broken database are the ones that nobody expects.
+	changeSQLite(t, dir, "DROP TABLE auth_sessions; DROP TABLE users")
+	const failed = `{"code":"internal_error"}`
+	wantReply(t, call(t, "GET", p.url+"/api/me", "", sessionOf(created)), http.StatusInternalServerError, failed)
+	wantReply(t, setUp(setup, nil), http.StatusInternalServerError, failed)
+	wantReply(t, logIn(setup), http.StatusInternalServerError, failed)
+	wantReply(t, call(t, "POST", p.url+"/api/logout", "", sessionOf(created)), http.StatusInternalServerError, failed)
+
+	log := p.stop()
+	wantAll(t, log, `level=ERROR msg="request failed" type="*fmt.wrapError: `, "*sqlite.Error",
+		"route=/api/me status=401", "route=/api/me status=500",
+		"route=/api/login status=200", "route=/api/login status=401", "route=/api/logout status=204",
+		"route=/api/password status=400", "route=/api/password status=403", "route=/api/password status=204")
+	wantNone(t, log, "secret", "no such table", "127.0.0.1")
+	for _, signedIn := range []reply{created, another, changed} {
+		wantNone(t, log, strings.TrimPrefix(sessionOf(signedIn).Get("Cookie"), "__Host-session="))
 	}
 }
 
@@ -221,6 +297,42 @@ func TestRequestOfAClientThatLeftIsNotAFailure(t *testing.T) {
 	log := stop()
 	wantAll(t, log, `"route":"/test","status":0,"aborted":true`)
 	wantNone(t, log, "ERROR")
+}
+
+func TestClientThatLeavesAnOperationIsNotAFailure(t *testing.T) {
+	t.Parallel()
+	length := func(body string) string { return fmt.Sprintf("Content-Length: %d\r\n\r\n%s", len(body), body) }
+	for name, body := range map[string]string{
+		"only JSON":       length(setupFor),
+		"more after JSON": length(setupFor + strings.Repeat(" ", 8000)),
+		"chunks":          fmt.Sprintf("Transfer-Encoding: chunked\r\n\r\n%x\r\n%s\r\n0\r\n\r\n", len(setupFor), setupFor),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			p := startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
+			// The setup cannot end while this transaction lasts.
+			db, err := openSQLite(t.Context(), filepath.Join(dir, "duorabbit.sqlite"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			blocking, err := db.BeginTx(t.Context(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			answer, err := send(t, p.url, "POST /api/setup HTTP/1.1\r\nHost: example.com\r\n"+body) // closes its side at once
+			if answer != "" {
+				t.Errorf("the answer is %q, error %v, want none", answer, err)
+			}
+			if err = errors.Join(blocking.Rollback(), db.Close()); err != nil {
+				t.Error(err)
+			}
+			wantReply(t, call(t, "GET", p.url+"/api/setup", "", nil), http.StatusOK, `{"needed":true}`)
+			log := p.stop()
+			wantAll(t, log, "method=POST route=/api/setup status=0 aborted=true")
+			wantNone(t, log, "ERROR")
+		})
+	}
 }
 
 func TestMessagesOfNetHTTPGoToTheSameLog(t *testing.T) {

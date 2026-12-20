@@ -6,18 +6,22 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+
+	"github.com/duorabbit/duorabbit/backend/internal/account"
 )
 
-// NewRouter serves the API, which reports the given version, and the dashboard and the tracker from
-// files, which are laid out like ui.Files. It warns if they have no dashboard.
-func NewRouter(version string, files fs.FS, logger *slog.Logger) (*http.ServeMux, error) {
+// NewRouter serves the API, which reports the given version and works with accounts, and the dashboard
+// and the tracker from files, which are laid out like ui.Files. It warns if they have no dashboard.
+func NewRouter(
+	version string, accounts *account.Service, files fs.FS, logger *slog.Logger,
+) (*http.ServeMux, error) {
 	dashboard, err := fs.Sub(files, "dist/dashboard")
 	if err != nil {
 		return nil, fmt.Errorf("find the dashboard: %w", err)
 	}
 	router := http.NewServeMux()
 	router.HandleFunc("GET /livez", live)
-	addAPI(router, version)
+	addAPI(router, api{version: version, accounts: accounts})
 	router.HandleFunc("GET /script.js", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "public, max-age=3600") // ServeFileFS takes it off an error
 		http.ServeFileFS(w, r, files, "dist/tracker/script.js")
