@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -251,9 +253,12 @@ func TestLogSaysNothingOfAnEventAndBelow500OnlyInDebug(t *testing.T) {
 	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
 	id := createShop(t, p.url, session)
 	const page = "https://secret.example.com/secret?utm_source=secret#secret"
+	header := asScript()
+	header["X-Forwarded-For"] = []string{"203.0.113.77"}
+	header["User-Agent"] = []string{"Mozilla/5.0 (secret)"}
 	send := func(body string, want int) {
 		t.Helper()
-		if got := call(t, "POST", p.url+"/api/event", body, asScript()); got.status != want {
+		if got := call(t, "POST", p.url+"/api/event", body, header); got.status != want {
 			t.Errorf("%s = %d %s, want %d", got.request, got.status, got.body, want)
 		}
 	}
@@ -280,7 +285,15 @@ func TestLogSaysNothingOfAnEventAndBelow500OnlyInDebug(t *testing.T) {
 		}
 	}
 	wantAll(t, log, "status=500", "*sqlite.Error")
-	wantNone(t, log, "secret", id)
+	wantNone(t, log, "secret", id, "203.0.113.77")
+	salt := querySQLite(t, dir, "SELECT salt FROM salts")
+	visitor, err := strconv.ParseUint(queryDuckDB(t, dir, "SELECT any_value(visitor) FROM events"), 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantNone(t, log, salt, strconv.Quote(salt), hex.EncodeToString([]byte(salt)), strings.ToUpper(hex.EncodeToString([]byte(salt))),
+		base64.StdEncoding.EncodeToString([]byte(salt)), strconv.FormatUint(visitor, 10), fmt.Sprintf("%x", visitor),
+		fmt.Sprintf("%X", visitor))
 }
 
 func TestPanicFailsOnlyItsOwnRequest(t *testing.T) {
