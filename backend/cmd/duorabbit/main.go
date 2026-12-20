@@ -74,11 +74,11 @@ func start(ctx context.Context, version string, cfg config, files fs.FS, logger 
 	}
 	router, err := server.NewRouter(version, account.New(data.sqlite), project.New(data.sqlite), files, logger)
 	if err != nil {
-		return errors.Join(fmt.Errorf("set up the routes: %w", err), data.close())
+		return errors.Join(fmt.Errorf("set up the routes: %w", err), data.close(ctx))
 	}
 	listener, err := new(net.ListenConfig).Listen(starting, "tcp", cfg.HTTPAddr)
 	if err != nil {
-		return errors.Join(fmt.Errorf("listen on HTTP_ADDR: %w", err), data.close())
+		return errors.Join(fmt.Errorf("listen on HTTP_ADDR: %w", err), data.close(ctx))
 	}
 	logger.InfoContext(ctx, "listening", "addr", listener.Addr().String())
 	return serve(ctx, listener, router, data, logger)
@@ -138,7 +138,7 @@ func serve(
 	}()
 	select {
 	case <-ended:
-		return errors.Join(err, data.close())
+		return errors.Join(err, data.close(ctx))
 	case <-time.After(cutOffLimit):
 		// The request may still write. The databases recover from an end of the process without closing.
 		return errors.Join(err, errors.New("a request does not end, so the databases are not closed"))

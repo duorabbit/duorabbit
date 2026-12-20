@@ -131,16 +131,20 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
   hold a megabyte for each request. `readBody` in `backend/internal/server` sets both limits.
 - `operationError` in `backend/internal/server` is the one place that gives an expected error of an
   operation its status and code.
-- An erased project must not stay on the disk. `secure_delete` in the address of the database wipes the place of
-  a deleted row, but only in the file itself. The journal next to it, `-wal`, keeps everything that was written
-  until it is emptied, so an erase ends with `PRAGMA wal_checkpoint(TRUNCATE)`. `sqlc` does not take a `PRAGMA`.
-  The call does not fail when someone reads the journal for 5 seconds: the next one empties it.
+- An erased project must not stay on the disk. SQLite leaves copies of rows in the pages that it moves them from,
+  and even `secure_delete` does not wipe those, so an erase ends with `VACUUM`, which writes the whole file anew.
+  The journal next to it, `-wal`, keeps everything that was written until `PRAGMA wal_checkpoint(TRUNCATE)` empties
+  it. `sqlc` takes neither of the two. The `PRAGMA` gives up without an error when someone reads the journal for 5
+  seconds, and at once when SQLite is emptying it in another connection. Do not try again there: the hourly work does,
+  so what is erased is off the disk at once or, if the database is busy, within an hour.
 - At its start and then every hour `serve` in `backend/cmd/duorabbit` erases the projects whose 7 days are over, and
-  empties the journal even when there are none: an erase before it could have left something there. A failure is one
-  line in the log, and the next hour tries again. A stop cancels this work and waits for its end before it closes
-  the databases. Closing them empties the journal too; if the program ends without that, the next start does it.
+  cleans the disk even when there are none: an erase before it could have been busy, failed or cut off. A failure is
+  one line in the log, and the next hour tries again. A stop waits for the `DELETE`, at most the 5 seconds that it
+  waits for a lock: the driver can report one as canceled after it has committed it, and then the log would not tell
+  that projects are gone. It cancels the rest, waits for its end and then closes the databases. The next start does
+  what is left.
 - A request handler ends soon after the context of its request is done. The exception is an erase: it goes on
-  without its client, because half of it would leave the project in the journal. A stop gives the running
+  without its client, because half of it would leave the project on the disk. A stop gives the running
   requests 8 seconds, cuts the rest off and waits one more second for their handlers before it closes the
   databases. If a handler is still running then, the program ends without closing them.
 - Wrap an error with what was being done: `open <file>: <cause>`. Return it up to `run`, which

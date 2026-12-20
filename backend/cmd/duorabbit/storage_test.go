@@ -21,7 +21,7 @@ func openTestSQLite(t *testing.T, schema string) *sql.DB {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := data.close(); err != nil {
+		if err := data.close(t.Context()); err != nil {
 			t.Error(err)
 		}
 	})

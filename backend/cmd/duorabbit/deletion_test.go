@@ -164,35 +164,44 @@ func TestFailedRemovalIsRepeatedAfterAnHour(t *testing.T) {
 	})
 }
 
-func TestJournalIsEmptiedEveryHour(t *testing.T) {
+func TestUnfinishedEraseIsFinishedWithinAnHour(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		dir := t.TempDir()
 		request, data := startInDir(t, dir, t.Output())
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
-		id := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
+		busy := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
+		cutOff := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
 		reading := readJournal(t, data.sqlite)
-		wantNoContent(t, request("POST", "/api/projects/"+id+"/erase", "", session))
-		if len(filesWith(t, dir, id)) == 0 {
-			t.Error("the erase has emptied the journal, so nobody was reading it")
-		}
-		if err := reading.Rollback(); err != nil {
+		wantNoContent(t, request("POST", "/api/projects/"+busy+"/erase", "", session))
+		// An erase gets only this far when the program dies.
+		_, err := data.sqlite.ExecContext(t.Context(), "DELETE FROM projects WHERE id = ?", cutOff)
+		if err = errors.Join(err, reading.Rollback()); err != nil {
 			t.Fatal(err)
 		}
+		for _, id := range []string{busy, cutOff} {
+			if len(filesWith(t, dir, id)) == 0 {
+				t.Errorf("%s is off the disk already, so nothing is left to finish", id)
+			}
+		}
 		time.Sleep(time.Hour)
-		if files := filesWith(t, dir, id); len(files) != 0 {
-			t.Errorf("an hour later the project is still in %v", files)
+		for _, id := range []string{busy, cutOff} {
+			if files := filesWith(t, dir, id); len(files) != 0 {
+				t.Errorf("an hour later %s is still in %v", id, files)
+			}
 		}
 	})
 }
 
 func TestStopCancelsTheRemovalAndWaitsForItsEnd(t *testing.T) {
 	t.Parallel()
+	// The driver tries again 1028 ms after the removal began to wait, and the stop comes after a second.
+	const nextTry = 28 * time.Millisecond
 	for name, test := range map[string]struct {
 		block func(*testing.T, *sql.DB) *sql.Tx
 		want  stoppedRemoval
 	}{
-		"before it erases":              {holdWrites, stoppedRemoval{log: "", left: "1", took: 0}},
+		"before it erases":              {holdWrites, stoppedRemoval{log: erasedOne, left: "0", took: nextTry + slowLine}},
 		"before it empties the journal": {readJournal, stoppedRemoval{log: erasedOne, left: "0", took: slowLine}},
 	} {
 		for reason, fail := range map[string]bool{"signal": false, "failed server": true} {
@@ -207,6 +216,30 @@ func TestStopCancelsTheRemovalAndWaitsForItsEnd(t *testing.T) {
 		}
 	}
 }
+
+// A stop right after the start meets the erase at different points.
+func TestStopAtAnyPointOfAnErase(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{}).stop()
+	for i := range 100 {
+		changeSQLite(t, dir, "INSERT OR IGNORE INTO "+dueProject)
+		p := startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
+		time.Sleep(time.Duration(i) * 10 * time.Microsecond)
+		log := withoutRequests(p.stop())
+		if _, err := os.Stat(filepath.Join(dir, "duorabbit.sqlite-wal")); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("the state of the journal after stop %d is %v, want no such file", i, err)
+		}
+		left := querySQLite(t, dir, "SELECT count(*) FROM projects")
+		if (log != "" || left != "1") && (log != erasedOne || left != "0") {
+			t.Errorf("stop %d left %s projects and the log %q, want one project and no line or none and the line", i, left, log)
+		}
+	}
+}
+
+// dueProject is what an INSERT needs for a project whose time is over.
+const dueProject = `projects (id, name, description, time_zone, allowed_domains, delete_at)
+	VALUES ('due', '', '', 'UTC', '', 0)`
 
 type stoppedRemoval struct {
 	log  string
@@ -223,9 +256,7 @@ func stopDuringRemoval(t *testing.T, block func(*testing.T, *sql.DB) *sql.Tx, fa
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = data.sqlite.ExecContext(t.Context(), `INSERT INTO projects
-		(id, name, description, time_zone, allowed_domains, delete_at) VALUES ('due', '', '', 'UTC', '', 0)`)
-	if err != nil {
+	if _, err = data.sqlite.ExecContext(t.Context(), "INSERT INTO "+dueProject); err != nil {
 		t.Fatal(err)
 	}
 	blocking := block(t, data.sqlite)

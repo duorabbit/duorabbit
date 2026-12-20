@@ -564,7 +564,7 @@ func stopDuringRequest(t *testing.T, route func(http.ResponseWriter, *http.Reque
 	})
 	t.Cleanup(func() { // whatever still runs or is open at the end of synctest.Test is a panic
 		<-ended
-		if closeErr := data.close(); closeErr != nil {
+		if closeErr := errors.Join(data.sqlite.Close(), data.duckdb.Close()); closeErr != nil {
 			t.Error(closeErr)
 		}
 	})

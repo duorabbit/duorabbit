@@ -221,8 +221,9 @@ export interface paths {
         put?: never;
         /**
          * Erase a project at once and for good
-         * @description This cannot be undone. The settings and the picture also disappear from the files of the database.
-         *     After `internal_error` the project can be gone and still be in those files.
+         * @description This cannot be undone. The settings and the picture disappear from the disk too: at once, or within an
+         *     hour if the database is busy. After `internal_error` the project can be gone and still be on the disk:
+         *     the server tries again within an hour.
          */
         post: operations["eraseProject"];
         delete?: never;

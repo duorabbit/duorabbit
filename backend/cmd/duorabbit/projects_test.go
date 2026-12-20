@@ -258,26 +258,31 @@ func TestErasedProjectLeavesNothingInTheFiles(t *testing.T) {
 	dir := t.TempDir()
 	p := startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
 	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
-	create := func(project testProject) (address, id string) {
-		id = idOf(t, call(t, "POST", p.url+"/api/projects", project.json(""), session))
-		address = p.url + "/api/projects/" + id
-		wantNoContent(t, call(t, "PUT", address+"/picture", png+strings.Repeat(project.name, 10_000), session))
-		return address, id
+	shop := func(descriptionLen int) testProject {
+		project := aShop()
+		project.description = `"` + strings.Repeat("a", descriptionLen) + `"`
+		return project
 	}
-	create(aShop())
-	address, id := create(testProject{
-		name: `"old name"`, description: `"old description"`, timeZone: `"UTC"`, domains: `["old.example.com"]`,
-	})
-	create(aShop())
-	changed := testProject{
-		name: `"new name"`, description: `"new description"`, timeZone: `"UTC"`, domains: `["new.example.com"]`,
+	// When rows grow, SQLite moves others to another page and can leave copies of them in the old one. With these
+	// lengths it leaves a copy of the erased project every time.
+	var ids []string
+	for i := range 25 {
+		ids = append(ids, idOf(t, call(t, "POST", p.url+"/api/projects", shop(i%2*480).json(""), session)))
 	}
-	wantReply(t, call(t, "PUT", address, changed.json(""), session), http.StatusOK, withPicture(changed.json(id)))
-	wantNoContent(t, call(t, "PUT", address+"/picture", jpeg+strings.Repeat("new picture", 10_000), session))
+	id, neighbour := ids[4], ids[2]
+	address := p.url + "/api/projects/" + id
+	texts := []string{id}
+	for _, version := range []string{"old", "new"} {
+		changed := testProject{
+			name: `"` + version + ` name"`, description: `"` + strings.Repeat(version+" text ", 55) + `"`,
+			timeZone: `"UTC"`, domains: `["` + version + `.example.com"]`,
+		}
+		call(t, "PUT", address, changed.json(""), session)
+		wantNoContent(t, call(t, "PUT", address+"/picture", png+strings.Repeat(version+" picture", 10_000), session))
+		texts = append(texts, version+" name", version+" text", version+".example.com", version+" picture")
+	}
+	call(t, "PUT", p.url+"/api/projects/"+neighbour, shop(500).json(""), session)
 
-	texts := []string{
-		id, "old name", "old description", "old.example.com", "new name", "new description", "new.example.com", "new picture",
-	}
 	for _, text := range texts {
 		if len(filesWith(t, dir, text)) == 0 {
 			t.Errorf("before the project is erased no file has %q", text)
@@ -371,7 +376,7 @@ func TestEraseGoesOnWithoutItsClient(t *testing.T) {
 }
 
 // Whoever erases a project must not believe that it is off the disk when it is not.
-func TestEraseThatCannotEmptyTheJournalFails(t *testing.T) {
+func TestEraseThatCannotBeFinishedFails(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	p := startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
@@ -379,7 +384,7 @@ func TestEraseThatCannotEmptyTheJournalFails(t *testing.T) {
 	large := idOf(t, call(t, "POST", p.url+"/api/projects", aShop().json(""), session))
 	wantNoContent(t, call(t, "PUT", p.url+"/api/projects/"+large+"/picture", sized(png, maxPicture), session))
 	project := p.url + "/api/projects/" + idOf(t, call(t, "POST", p.url+"/api/projects", aShop().json(""), session))
-	// SQLite does not write the journal to a file that has lost its end. Here that is most of the large picture.
+	// VACUUM does not copy a file that has lost its end. Here that is most of the large picture.
 	changeSQLite(t, dir, "PRAGMA wal_checkpoint(TRUNCATE)")
 	if err := os.Truncate(filepath.Join(dir, "duorabbit.sqlite"), maxPicture/2); err != nil {
 		t.Fatal(err)
