@@ -13,6 +13,13 @@ const page = () => {
   return url.href
 }
 
+// The server keeps only the host and the path of the referrer, and a long search would make it too long to count.
+const referrer = () => {
+  if (!document.referrer) return ''
+  const { origin, pathname } = new URL(document.referrer)
+  return origin + pathname
+}
+
 const ignored = () => {
   try {
     return localStorage.getItem('duorabbit_ignore') === 'true'
@@ -38,7 +45,7 @@ if (script && project && !navigator.webdriver && !ignored()) {
     }).catch(() => undefined)
   }
 
-  view(document.referrer)
+  view(referrer())
   for (const name of ['pushState', 'replaceState'] as const) {
     const original = history[name].bind(history)
     history[name] = (...args) => {

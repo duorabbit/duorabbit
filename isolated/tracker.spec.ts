@@ -95,6 +95,23 @@ test('a page of another site sends one view with its referrer', async ({ page, b
   expect(errors).toEqual([])
 })
 
+test('a referrer with a long query still counts, without its query and fragment', async ({
+  page,
+  baseURL,
+  site,
+}) => {
+  await asVisitor(page)
+  const { events, errors } = watch(page, baseURL)
+  await page.goto(`${site.origin}/`, {
+    referer: `http://example.com/search?q=${'x'.repeat(2100)}#results`,
+  })
+
+  await expect.poll(() => events.length).toBe(1)
+  expect(events[0]?.postDataJSON()).toMatchObject({ referrer: 'http://example.com/search' })
+  await expect.poll(site.pageviews).toBe(1)
+  expect(errors).toEqual([])
+})
+
 test('a view keeps only the utm parameters of its address', async ({ page, baseURL, site }) => {
   await asVisitor(page)
   const { events, errors } = watch(page, baseURL)
