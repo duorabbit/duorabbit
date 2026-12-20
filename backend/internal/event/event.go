@@ -65,6 +65,8 @@ type pageview struct {
 	hostname string
 	path     string
 	referrer string // empty when absent, like the other fields below
+
+	utmSource, utmMedium, utmCampaign, utmContent, utmTerm string
 }
 
 // New needs DuckDB and SQLite with the schemas of the package migrations. Write has to run for the events to reach
@@ -112,13 +114,19 @@ func (s *Service) Accept(
 	if err != nil {
 		return err
 	}
+	tags := page.Query()
 	viewed := pageview{
-		project:  projectID,
-		time:     now,
-		visitor:  visitor,
-		hostname: validUTF8(host),
-		path:     validUTF8(cmp.Or(page.Path, "/")), // as a browser has it in location.pathname, but decoded
-		referrer: validUTF8(cameFrom(referrer, host)),
+		project:     projectID,
+		time:        now,
+		visitor:     visitor,
+		hostname:    validUTF8(host),
+		path:        validUTF8(cmp.Or(page.Path, "/")), // as a browser has it in location.pathname, but decoded
+		referrer:    validUTF8(cameFrom(referrer, host)),
+		utmSource:   validUTF8(tags.Get("utm_source")),
+		utmMedium:   validUTF8(tags.Get("utm_medium")),
+		utmCampaign: validUTF8(tags.Get("utm_campaign")),
+		utmContent:  validUTF8(tags.Get("utm_content")),
+		utmTerm:     validUTF8(tags.Get("utm_term")),
 	}
 	s.mu.Lock()
 	if s.writing+len(s.buffer) >= maxBuffer {
@@ -331,7 +339,8 @@ func (s *Service) append(ctx context.Context, batch []pageview) (kept []pageview
 		for _, e := range batch {
 			// The rest of the columns is unknown yet.
 			rowErr := appender.AppendRow(e.project, e.time, e.visitor, e.hostname, e.path, absent(e.referrer),
-				nil, nil, nil, nil, nil, nil, nil, nil)
+				absent(e.utmSource), absent(e.utmMedium), absent(e.utmCampaign), absent(e.utmContent),
+				absent(e.utmTerm), nil, nil, nil)
 			if rowErr != nil {
 				// The Appender leaves out only this row and goes on.
 				refusal = cmp.Or(refusal, fmt.Errorf("append an event: %w", rowErr))
