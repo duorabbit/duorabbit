@@ -288,8 +288,8 @@ func TestEventCountsOnItsDayInTheCurrentZoneOfTheProject(t *testing.T) {
 			wantReply(t, got, http.StatusOK, want)
 		}
 
-		sendBoth()                  // 13:00 on 1 January in Auckland
-		time.Sleep(12 * time.Hour)  // 01:00 on 2 January there
+		sendBoth()                 // 13:00 on 1 January in Auckland
+		time.Sleep(12 * time.Hour) // 01:00 on 2 January there
 		sendBoth()
 		waitForTheWrite()
 		days(utc, `[{"date":"1999-12-31","pageviews":0},{"date":"2000-01-01","pageviews":2},{"date":"2000-01-02","pageviews":0}]`)
@@ -372,8 +372,10 @@ func TestStatsHaveEveryDayOfThePeriod(t *testing.T) {
 	wantReply(t, stats("unknown", "2100-02-27", "2100-03-01"), http.StatusNotFound, unknownProject)
 
 	const invalidRequest = `{"code":"invalid_request"}`
-	for _, query := range []string{"from=2100-02-27", "to=2100-03-01", "from=2100-02-30&to=2100-03-01",
-		"from=27.02.2100&to=2100-03-01", "from=2100-02-27T00:00:00Z&to=2100-03-01"} {
+	for _, query := range []string{
+		"from=2100-02-27", "to=2100-03-01", "from=2100-02-30&to=2100-03-01",
+		"from=27.02.2100&to=2100-03-01", "from=2100-02-27T00:00:00Z&to=2100-03-01",
+	} {
 		got := call(t, "GET", p.url+"/api/projects/"+id+"/stats?"+query, "", session)
 		wantReply(t, got, http.StatusBadRequest, invalidRequest)
 	}

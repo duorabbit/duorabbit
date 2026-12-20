@@ -30,14 +30,16 @@ The licence is AGPL-3.0, except for the tracker: `packages/tracker` is MIT with 
 ```
 api/openapi.yaml        the contract: every address under /api/
 backend/                the Go module
-  cmd/duorabbit/        the program: reads settings, opens the storage, runs the server and erases the
-                        projects that are due
+  cmd/duorabbit/        the program: reads settings, opens the storage, runs the server, writes the events
+                        and erases the projects that are due
   internal/server/      the HTTP layer: the routes, the request log and what happens after a panic
     contract/           the Go code generated from the contract
   internal/account/     users, passwords and sessions: their rules and their rows in SQLite
     queries/            the SQL for those rows and the Go code generated from it
-  internal/project/     projects, the places that events will go to: their rules and their rows in SQLite
+  internal/project/     projects, the places that events go to: their rules and their rows in SQLite
     queries/            the SQL for those rows and the Go code generated from it
+  internal/event/       views of pages that sites send: their rules, their buffer, their rows in DuckDB and the
+                        counts by day
   internal/migrations/  the schema of SQLite: numbered SQL files, and the functions that apply both schemas
     duckdb/             the schema of DuckDB, numbered on its own, out of reach of sqlc
   internal/ui/          embeds dist/, where the builds put the dashboard and the tracker
@@ -132,6 +134,10 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
 - An operation is closed until it is opened: without a session it answers 401. `needsNoSession` in
   `backend/internal/server` lists the open ones. `security: []` in the contract only tells the reader
   about it: the generated code does not have it.
+- `POST /api/event` is the operation that pages of other sites call. It needs no session,
+  `http.CrossOriginProtection` lets it pass, and its body is JSON whatever `Content-Type` says. `openToSites`
+  gives every answer to it `Access-Control-Allow-Origin: *`, those of `readBody` too, so that the owner of a site
+  sees why one is refused. Only a 500 loses it with the other headers.
 - The body of a request is read before its session is checked, up to 64 KiB. The upload of a picture is the
   exception: the session comes first and then up to 1 MiB, because otherwise anyone could make the server
   hold a megabyte for each request. `readBody` in `backend/internal/server` sets both limits.
@@ -145,9 +151,13 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
   failure is one line in the log, and the next hour tries again. A stop does not cancel this `DELETE` and waits for
   it, at most the 5 seconds that it waits for a lock: the driver can report one as canceled after it has committed
   it, and then the log would not tell that projects are gone.
+- The events wait in a buffer, which goes to DuckDB through its `Appender` a second after its first event or at
+  once when it has 500. Write it with a context that is never canceled: a canceled one can leave the connection of
+  an `Appender` broken.
 - A request handler ends soon after the context of its request is done. A stop gives the running requests
-  8 seconds, cuts the rest off and waits one more second for their handlers before it closes the
-  databases. If a handler is still running then, the program ends without closing them.
+  8 seconds, cuts the rest off, writes the buffer of events the last time and waits one more second for their
+  handlers before it closes the databases. If a handler is still running then, the program ends without closing
+  them, and an event that it adds is lost.
 - Wrap an error with what was being done: `open <file>: <cause>`. Return it up to `run`, which
   reports it once.
 - Add a package, an option or an interface together with the first code that needs it.
@@ -186,6 +196,8 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
 - A test of an exit code or a signal starts the program as a process of its own, with `startProcess` or,
   if the program must refuse to start, with `programProcess`.
 - The databases in tests are real, in a temporary directory.
+- A test of the statistics of today reads those of yesterday and today together: in UTC the day can change during
+  the test.
 - Run the Go tests as an ordinary user: root may write to read-only files, so a test of them fails on
   purpose.
 - Go tests use the standard `testing` package alone.
@@ -202,6 +214,9 @@ request too, so check it before you log it.
 - `server.Supervise` writes the line of each request: method, route, status, duration. A method that HTTP
   does not know is `OTHER`. `unmatched` is an address that the router does not match and every `CONNECT`.
   `aborted` marks an answer that was cut off.
+- The line of `POST /api/event` with a status below 500 is at the level `debug`, like that of `/livez` with 200:
+  every view of a site sends one, a refused one too when a stranger has copied the script, and the owner of the
+  site sees the reason in the browser.
 - An expected error of an operation has a status and a code of its own and leaves only the line of the
   request. An unexpected one, and a panic in any handler, give the client a 500 with `internal_error` and
   the log the types of the error and the stack, never the text. Only the text of a panic from Go itself is
