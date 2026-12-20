@@ -75,7 +75,7 @@ func (a api) RestoreProject(
 func (a api) EraseProject(
 	ctx context.Context, request contract.EraseProjectRequestObject,
 ) (contract.EraseProjectResponseObject, error) {
-	if err := a.projects.Erase(ctx, request.Id); err != nil {
+	if err := a.events.EraseProject(ctx, request.Id); err != nil {
 		return nil, fmt.Errorf("erase a project: %w", err)
 	}
 	return contract.EraseProject204Response{}, nil

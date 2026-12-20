@@ -82,12 +82,16 @@ func TestBadSettingsAreReportedTogether(t *testing.T) {
 		"DATA_DIR":   parent + "/100%/what?",
 		"LOG_FORMAT": "xml",
 		"LOG_LEVEL":  "loud",
+		// a proxy that the client wrote itself would make any address its own
+		"TRUSTED_PROXIES": "10.0.0.0/8, proxy",
 	})
 	for _, problem := range []string{
 		`HTTP_ADDR is "8090", want host:port`,
 		`DATA_DIR is "` + parent + `/100%/what?", want a path without ?, % and #`,
 		`LOG_FORMAT is "xml", want text or json`,
 		`LOG_LEVEL is "loud", want debug, info, warn or error`,
+		`TRUSTED_PROXIES is "10.0.0.0/8, proxy", want IPv4 and IPv6 addresses and networks in CIDR notation, ` +
+			`separated by commas`,
 	} {
 		if !strings.Contains(stderr, problem) {
 			t.Errorf("stderr does not say: %s\n%s", problem, stderr)
@@ -634,7 +638,7 @@ func startWithStorage(t *testing.T, log io.Writer) (
 			t.Error(err)
 		}
 	})
-	// Every hour the server erases the projects that are due. A request at the same moment would wait for that and
+	// Every hour the server erases what is due. A request at the same moment would wait for that and
 	// move the time by some milliseconds. This way the test is always a nanosecond behind.
 	time.Sleep(time.Nanosecond)
 	return func(method, path, body string, header http.Header) reply {
@@ -665,10 +669,14 @@ func startWithTestRoute(
 	t *testing.T, listener net.Listener, logger *slog.Logger, data storage, route http.HandlerFunc,
 ) (stop context.CancelFunc, stopped <-chan error) {
 	t.Helper()
+	trustedProxies, err := parseProxies(defaultProxies)
+	if err != nil {
+		t.Fatal(err)
+	}
 	projects := project.New(data.sqlite)
-	events := event.New(data.duckdb, projects, logger)
-	router, err := server.NewRouter("v1.2.3", account.New(data.sqlite), projects, events, fstest.MapFS{},
-		slog.New(slog.DiscardHandler))
+	events := event.New(data.duckdb, data.sqlite, projects, logger)
+	router, err := server.NewRouter("v1.2.3", trustedProxies, account.New(data.sqlite), projects, events,
+		fstest.MapFS{}, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -689,7 +697,7 @@ type memoryListener struct {
 func (l memoryListener) dial(context.Context, string, string) (net.Conn, error) {
 	client, accepted := net.Pipe()
 	select {
-	case l.conns <- accepted:
+	case l.conns <- fromLoopback{accepted}:
 		return client, nil
 	case <-l.closed:
 		return nil, net.ErrClosed
@@ -716,6 +724,11 @@ func (l memoryListener) Close() error {
 }
 
 func (l memoryListener) Addr() net.Addr { return &net.TCPAddr{} }
+
+// fromLoopback comes from where a test connects on the real network, and not from "pipe".
+type fromLoopback struct{ net.Conn }
+
+func (fromLoopback) RemoteAddr() net.Addr { return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)} }
 
 // ping fails if a database is closed.
 func ping(ctx context.Context, data storage) error {

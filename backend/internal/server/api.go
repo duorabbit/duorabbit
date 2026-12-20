@@ -8,6 +8,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"time"
 
@@ -33,7 +34,7 @@ func (a api) GetVersion(context.Context, contract.GetVersionRequestObject) (cont
 	return contract.GetVersion200JSONResponse{Version: a.version}, nil
 }
 
-func addAPI(router *http.ServeMux, operations api) {
+func addAPI(router *http.ServeMux, operations api, trustedProxies []netip.Prefix) {
 	closedByDefault := []contract.StrictMiddlewareFunc{operations.requireSession}
 	strict := contract.NewStrictHandlerWithOptions(operations, closedByDefault, contract.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  requestError,
@@ -46,7 +47,9 @@ func addAPI(router *http.ServeMux, operations api) {
 		BaseURL:    "",
 		BaseRouter: router,
 		// The last runs first.
-		Middlewares:      []contract.MiddlewareFunc{readBody, ownPages.Handler, neverCached, openToSites},
+		Middlewares: []contract.MiddlewareFunc{
+			readBody, ownPages.Handler, neverCached, openToSites, identifyClients(trustedProxies),
+		},
 		ErrorHandlerFunc: requestError,
 	})
 	// Without a method it also takes a known address with another one.

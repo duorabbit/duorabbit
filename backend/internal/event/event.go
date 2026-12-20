@@ -1,14 +1,20 @@
-// Package event takes the views of pages that sites send, writes them to DuckDB in batches and counts them by day.
+// Package event takes the views of pages that sites send, writes them to DuckDB in batches and counts them and their
+// visitors by day.
 package event
 
 import (
 	"cmp"
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
 	"database/sql/driver"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"net/url"
 	"slices"
 	"strings"
@@ -16,13 +22,17 @@ import (
 	"time"
 
 	"github.com/duckdb/duckdb-go/v2"
+	"golang.org/x/net/publicsuffix"
 
+	"github.com/duorabbit/duorabbit/backend/internal/errtype"
+	"github.com/duorabbit/duorabbit/backend/internal/event/queries"
 	"github.com/duorabbit/duorabbit/backend/internal/project"
 )
 
 const (
 	batchSize  = 500         // events that are written at once
-	batchDelay = time.Second // after the first event in the buffer, for the others to join it
+	batchDelay = time.Second // after the first event in the buffer, for the others to join it, and after a failed write
+	maxBuffer  = 10_000      // events that wait for DuckDB: up to 40 MB with the longest addresses
 	maxPeriod  = 366         // days in the statistics
 	maxAddress = 2000        // bytes in the address of a page or of where the visitor came from
 )
@@ -33,42 +43,52 @@ var (
 	ErrInvalidPeriod    = errors.New("the period ends before it begins or is too long")
 )
 
-// Service keeps the events in a buffer and then in DuckDB.
+// Service keeps the events in a buffer and then in DuckDB, and the salts of their visitors in SQLite.
 type Service struct {
 	duckdb   *sql.DB
+	salts    *queries.Queries
 	projects *project.Service
 	logger   *slog.Logger
 
-	mu      sync.Mutex
-	buffer  []pageview
-	waiting chan struct{} // the buffer has got its first event
-	full    chan struct{} // the buffer has a batch
+	mu        sync.Mutex
+	buffer    []pageview
+	writing   int           // events taken from the buffer that still count for its limit
+	discarded int           // events that came to a full buffer, since the last line in the log
+	waiting   chan struct{} // the buffer has got its first event
+	full      chan struct{} // the buffer has a batch
 }
 
 type pageview struct {
 	project  string
 	time     time.Time
+	visitor  uint64
 	hostname string
 	path     string
 }
 
-// New needs DuckDB with the schema of the package migrations. Write has to run for the events to reach it.
-func New(duckdb *sql.DB, projects *project.Service, logger *slog.Logger) *Service {
+// New needs DuckDB and SQLite with the schemas of the package migrations. Write has to run for the events to reach
+// DuckDB.
+func New(duckdb, sqlite *sql.DB, projects *project.Service, logger *slog.Logger) *Service {
 	return &Service{
-		duckdb:   duckdb,
-		projects: projects,
-		logger:   logger,
-		mu:       sync.Mutex{},
-		buffer:   nil,
-		waiting:  make(chan struct{}, 1),
-		full:     make(chan struct{}, 1),
+		duckdb:    duckdb,
+		salts:     queries.New(sqlite),
+		projects:  projects,
+		logger:    logger,
+		mu:        sync.Mutex{},
+		buffer:    nil,
+		writing:   0,
+		discarded: 0,
+		waiting:   make(chan struct{}, 1),
+		full:      make(chan struct{}, 1),
 	}
 }
 
-// Accept takes a view of the page at pageURL in the project, seen at now, after a visit to referrer. It fails with
-// ErrInvalidEvent, then with project.ErrNotFound also when the project waits for its erase, and then with
-// ErrDomainNotAllowed.
-func (s *Service) Accept(ctx context.Context, projectID, pageURL, referrer string, now time.Time) error {
+// Accept takes a view of the page at pageURL in the project, seen at now by the client with its User-Agent, after a
+// visit to referrer. It fails with ErrInvalidEvent, then with project.ErrNotFound also when the project waits for its
+// erase, and then with ErrDomainNotAllowed.
+func (s *Service) Accept(
+	ctx context.Context, projectID, pageURL, referrer string, client netip.Addr, userAgent string, now time.Time,
+) error {
 	page, err := url.Parse(pageURL) // the scheme comes in small letters
 	if projectID == "" || err != nil || (page.Scheme != "http" && page.Scheme != "https") || page.Hostname() == "" ||
 		len(pageURL) > maxAddress || len(referrer) > maxAddress {
@@ -87,13 +107,23 @@ func (s *Service) Accept(ctx context.Context, projectID, pageURL, referrer strin
 	}) {
 		return ErrDomainNotAllowed
 	}
+	visitor, err := s.visitor(ctx, found, host, client, userAgent, now)
+	if err != nil {
+		return err
+	}
 	viewed := pageview{
 		project:  projectID,
 		time:     now,
+		visitor:  visitor,
 		hostname: validUTF8(host),
 		path:     validUTF8(cmp.Or(page.Path, "/")), // as a browser has it in location.pathname, but decoded
 	}
 	s.mu.Lock()
+	if s.writing+len(s.buffer) >= maxBuffer {
+		s.discarded++
+		s.mu.Unlock()
+		return nil // the script could do nothing about it anyway
+	}
 	s.buffer = append(s.buffer, viewed)
 	size := len(s.buffer)
 	s.mu.Unlock()
@@ -102,6 +132,75 @@ func (s *Service) Accept(ctx context.Context, projectID, pageURL, referrer strin
 		notify(s.waiting)
 	case batchSize:
 		notify(s.full)
+	}
+	return nil
+}
+
+// visitor is the same number for the same address and browser on the same site of the project, as long as its salt
+// lasts.
+func (s *Service) visitor(
+	ctx context.Context, viewed project.Project, hostname string, client netip.Addr, userAgent string, now time.Time,
+) (uint64, error) {
+	salt, err := s.salt(ctx, viewed, now)
+	if err != nil {
+		return 0, err
+	}
+	client = client.Unmap()
+	if client.Is6() { // a provider gives a home a /64, and its devices change the rest of the address
+		client = netip.PrefixFrom(client, 64).Masked().Addr()
+	}
+	hash := hmac.New(sha256.New, salt)
+	hash.Write([]byte(strings.Join([]string{viewed.ID, site(hostname), client.String(), userAgent}, "\x00")))
+	return binary.BigEndian.Uint64(hash.Sum(nil)), nil
+}
+
+// site is the domain that was registered: www.example.com and app.example.com are one site. A host that has none, such
+// as localhost or an address, stays itself.
+func site(hostname string) string {
+	if _, err := netip.ParseAddr(hostname); err == nil {
+		return hostname
+	}
+	if domain, err := publicsuffix.EffectiveTLDPlusOne(hostname); err == nil {
+		return domain
+	}
+	return hostname
+}
+
+// salt is the one of the project that lasts beyond now. A new one lasts until the next day begins in the zone of the
+// project.
+func (s *Service) salt(ctx context.Context, salted project.Project, now time.Time) ([]byte, error) {
+	current := queries.FindSaltParams{ProjectID: salted.ID, Now: now.UnixMilli()}
+	salt, err := s.salts.FindSalt(ctx, current)
+	if err == nil {
+		return salt, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("find the salt: %w", err)
+	}
+	zone, err := time.LoadLocation(salted.TimeZone)
+	if err != nil {
+		return nil, fmt.Errorf("load the time zone: %w", err)
+	}
+	salt = make([]byte, 32)
+	rand.Read(salt)
+	err = s.salts.CreateSalt(ctx, queries.CreateSaltParams{
+		ProjectID: salted.ID, EndsAt: startOfDay(date(now.In(zone)).AddDate(0, 0, 1), zone).UnixMilli(), Salt: salt,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("create a salt: %w", err)
+	}
+	// Another event may have created one first: then this one was not inserted.
+	if salt, err = s.salts.FindSalt(ctx, current); err != nil {
+		return nil, fmt.Errorf("find the new salt: %w", err)
+	}
+	return salt, nil
+}
+
+// DeleteEndedSalts deletes the salts that ended by now. None is used after its end, and without it nobody can tell
+// whose a visitor was.
+func (s *Service) DeleteEndedSalts(ctx context.Context, now time.Time) error {
+	if err := s.salts.DeleteEndedSalts(ctx, now.UnixMilli()); err != nil {
+		return fmt.Errorf("delete the ended salts: %w", err)
 	}
 	return nil
 }
@@ -121,79 +220,166 @@ func notify(signal chan<- struct{}) {
 }
 
 // Write puts the buffer into DuckDB a second after its first event, or at once when it has a batch, until ctx is
-// done, and then the last time.
+// done, and then the last time. After a failed write it tries again a second later, however many events wait.
 func (s *Service) Write(ctx context.Context) {
+	failed := false
 	for {
-		select {
-		case <-ctx.Done():
-			s.write(ctx)
-			return
-		case <-s.waiting:
+		full := s.full
+		if failed {
+			full = nil
+		} else {
+			select {
+			case <-ctx.Done():
+			case <-s.waiting:
+			}
 		}
 		delay := time.NewTimer(batchDelay)
 		select {
 		case <-ctx.Done():
-		case <-s.full:
+		case <-full:
 		case <-delay.C:
 		}
 		delay.Stop()
-		s.write(ctx)
+		if ctx.Err() != nil {
+			s.write(ctx, true)
+			return
+		}
+		failed = s.write(ctx, false)
 	}
 }
 
-func (s *Service) write(ctx context.Context) {
+// write tries to put the buffer into DuckDB and reports whether it failed. Then the events wait in the buffer, except
+// those that DuckDB refused, unless the write is the last one.
+func (s *Service) write(ctx context.Context, last bool) (failed bool) {
 	s.mu.Lock()
 	batch := s.buffer
 	s.buffer = nil
+	s.writing = len(batch)
 	s.mu.Unlock()
-	if len(batch) == 0 {
-		return
+	var kept []pageview
+	var refusal, err error
+	if len(batch) > 0 {
+		// A canceled context can leave the connection of an Appender broken.
+		kept, refusal, err = s.append(context.WithoutCancel(ctx), batch)
 	}
-	// A canceled context can leave the connection of an Appender broken.
-	if err := s.append(context.WithoutCancel(ctx), batch); err != nil {
+	s.mu.Lock()
+	waiting := 0
+	if err != nil {
+		s.buffer = append(kept, s.buffer...)
+		waiting = len(kept)
+	}
+	if last {
+		waiting = len(s.buffer) // also what a request that has not ended added during the write
+	}
+	s.writing = 0
+	discarded := s.discarded
+	s.discarded = 0
+	s.mu.Unlock()
+
+	refused := len(batch) - len(kept)
+	if err == nil && refused+discarded+waiting == 0 {
+		return false
+	}
+	var fields []any
+	if cause := cmp.Or(err, refusal); cause != nil {
 		// The text of an error of DuckDB can quote a row.
-		s.logger.ErrorContext(ctx, "lost the events that DuckDB did not take", "count", len(batch))
+		fields = []any{"type", errtype.Of(cause)}
 	}
+	if last {
+		s.logger.ErrorContext(ctx, "lost the events that DuckDB did not take",
+			append(fields, "count", refused+discarded+waiting)...)
+	} else {
+		s.logger.ErrorContext(ctx, "could not write every event",
+			append(fields, "refused", refused, "discarded", discarded, "waiting", waiting)...)
+	}
+	return err != nil
 }
 
-func (s *Service) append(ctx context.Context, batch []pageview) (err error) {
+// append writes the events of batch that DuckDB takes and returns them, also when it fails to write them, with the
+// error of the first one that it refused.
+func (s *Service) append(ctx context.Context, batch []pageview) (kept []pageview, refusal, err error) {
+	kept = batch
 	conn, err := s.duckdb.Conn(ctx)
 	if err != nil {
-		return fmt.Errorf("connect to DuckDB: %w", err)
+		return kept, nil, fmt.Errorf("connect to DuckDB: %w", err)
 	}
 	defer func() { err = errors.Join(err, conn.Close()) }()
-	return conn.Raw(func(raw any) error { //nolint:wrapcheck // returns what the function returns
+	err = conn.Raw(func(raw any) error {
 		connection, ok := raw.(driver.Conn)
 		if !ok {
 			return fmt.Errorf("the connection is a %T", raw)
 		}
-		appender, err := duckdb.NewAppenderFromConn(connection, "", "events")
-		if err != nil {
-			return fmt.Errorf("begin to append events: %w", err)
+		appender, beginErr := duckdb.NewAppenderFromConn(connection, "", "events")
+		if beginErr != nil {
+			return fmt.Errorf("begin to append events: %w", beginErr)
 		}
+		kept = make([]pageview, 0, len(batch))
 		for _, e := range batch {
-			// The visitor is not counted yet, and the rest of the columns is unknown.
-			err = appender.AppendRow(e.project, e.time, uint64(0), e.hostname, e.path,
+			// The rest of the columns is unknown yet.
+			rowErr := appender.AppendRow(e.project, e.time, e.visitor, e.hostname, e.path,
 				nil, nil, nil, nil, nil, nil, nil, nil, nil)
-			if err != nil {
-				return errors.Join(fmt.Errorf("append an event: %w", err), appender.Close())
+			if rowErr != nil {
+				// The Appender leaves out only this row and goes on.
+				refusal = cmp.Or(refusal, fmt.Errorf("append an event: %w", rowErr))
+				continue
 			}
+			kept = append(kept, e)
 		}
-		if err = appender.CloseWithCancel(ctx); err != nil {
-			return fmt.Errorf("write the events: %w", err)
+		if closeErr := appender.CloseWithCancel(ctx); closeErr != nil {
+			return fmt.Errorf("write the events: %w", closeErr)
 		}
 		return nil
 	})
+	return kept, refusal, err //nolint:wrapcheck // the function given to Raw wraps its errors
 }
 
-// Day has the count of one day.
+// EraseProject erases the project and then its events, so that a project restored meanwhile keeps them. It fails like
+// project.Service.Erase. A failure of DuckDB only goes to the log: the project is gone, and the hourly cleanup erases
+// its events later.
+func (s *Service) EraseProject(ctx context.Context, projectID string) error {
+	if err := s.projects.Erase(ctx, projectID); err != nil {
+		return fmt.Errorf("erase the project: %w", err)
+	}
+	if _, err := s.duckdb.ExecContext(ctx, "DELETE FROM events WHERE project_id = ?", projectID); err != nil {
+		// The text of an error of DuckDB can quote a row.
+		s.logger.ErrorContext(ctx, "could not erase the events of an erased project")
+	}
+	return nil
+}
+
+// EraseLost erases the events of the projects that SQLite does not have, and returns how many. The projects that wait
+// for their erase keep them. Only events before now go, and now must not be later than the call: a project created
+// after the list is read keeps its first events.
+func (s *Service) EraseLost(ctx context.Context, now time.Time) (int64, error) {
+	projects, err := s.projects.List(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("list the projects: %w", err)
+	}
+	kept := make([]string, len(projects))
+	for i, p := range projects {
+		kept[i] = p.ID
+	}
+	erased, err := s.duckdb.ExecContext(ctx,
+		"DELETE FROM events WHERE time < ? AND NOT list_contains(?::VARCHAR[], project_id)", now, kept)
+	if err != nil {
+		return 0, fmt.Errorf("erase the events: %w", err)
+	}
+	count, err := erased.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("count the erased events: %w", err)
+	}
+	return count, nil
+}
+
+// Day has the counts of one day.
 type Day struct {
 	Date      time.Time // midnight in UTC
 	Pageviews int
+	Visitors  int
 }
 
-// Stats counts the views on each day from the date of from to that of to, in the time zone of the project. It fails
-// with ErrInvalidPeriod, and then like project.Service.Find.
+// Stats counts the views and the visitors on each day from the date of from to that of to, in the time zone of the
+// project. It fails with ErrInvalidPeriod, and then like project.Service.Find.
 func (s *Service) Stats(ctx context.Context, projectID string, from, to time.Time) ([]Day, error) {
 	first, last := date(from), date(to)
 	if last.Before(first) || last.Sub(first) >= maxPeriod*24*time.Hour {
@@ -214,7 +400,9 @@ func (s *Service) Stats(ctx context.Context, projectID string, from, to time.Tim
 	var days []Day
 	// Dates in UTC follow each other by 24 hours, unlike the days of a zone.
 	for day := first; !day.After(last); day = day.AddDate(0, 0, 1) {
-		days = append(days, Day{Date: day, Pageviews: counts[day.Format(time.DateOnly)]})
+		counted := counts[day.Format(time.DateOnly)]
+		counted.Date = day
+		days = append(days, counted)
 	}
 	return days, nil
 }
@@ -222,21 +410,21 @@ func (s *Service) Stats(ctx context.Context, projectID string, from, to time.Tim
 // countByDay takes the day of an event in the current zone of the project.
 func (s *Service) countByDay(
 	ctx context.Context, counted project.Project, start, end time.Time,
-) (counts map[string]int, err error) {
-	rows, err := s.duckdb.QueryContext(ctx, `SELECT CAST(timezone(?, time) AS DATE) AS day, count(*) FROM events
-		WHERE project_id = ? AND time >= ? AND time < ? GROUP BY day`, counted.TimeZone, counted.ID, start, end)
+) (counts map[string]Day, err error) {
+	rows, err := s.duckdb.QueryContext(ctx, `SELECT CAST(timezone(?, time) AS DATE) AS day, count(*),
+		count(DISTINCT visitor) FROM events WHERE project_id = ? AND time >= ? AND time < ? GROUP BY day`,
+		counted.TimeZone, counted.ID, start, end)
 	if err != nil {
 		return nil, fmt.Errorf("count the events: %w", err)
 	}
 	defer func() { err = errors.Join(err, rows.Close()) }()
-	counts = make(map[string]int)
+	counts = make(map[string]Day)
 	for rows.Next() {
-		var day time.Time
-		var pageviews int
-		if err = rows.Scan(&day, &pageviews); err != nil {
+		var day Day
+		if err = rows.Scan(&day.Date, &day.Pageviews, &day.Visitors); err != nil {
 			return nil, fmt.Errorf("count the events: %w", err)
 		}
-		counts[day.Format(time.DateOnly)] = pageviews
+		counts[day.Date.Format(time.DateOnly)] = day
 	}
 	if err = rows.Err(); err != nil {
 		return nil, fmt.Errorf("count the events: %w", err)

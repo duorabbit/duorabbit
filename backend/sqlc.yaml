@@ -16,3 +16,11 @@ sql:
         package: queries
         out: internal/project/queries
         omit_unused_structs: true
+  - engine: sqlite
+    schema: internal/migrations
+    queries: internal/event/queries
+    gen:
+      go:
+        package: queries
+        out: internal/event/queries
+        omit_unused_structs: true

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/duorabbit/duorabbit/backend/internal/errtype"
 	"github.com/duorabbit/duorabbit/backend/internal/server/contract"
 )
 
@@ -88,7 +89,7 @@ func serveSafely(next http.Handler, w *answer, r *http.Request, logger *slog.Log
 			panic(cause)
 		}
 
-		fields := []any{"type", typeOf(cause), "stack", stack()}
+		fields := []any{"type", errtype.Of(cause), "stack", stack()}
 		if err, ok := cause.(runtime.Error); ok {
 			// An index out of range can be a number from the request.
 			fields = append(fields, "error", regexp.MustCompile(`\b\d+\b`).ReplaceAllString(err.Error(), "N"))
@@ -148,22 +149,6 @@ func route(r *http.Request) string {
 		return "unmatched"
 	}
 	return "/" + path
-}
-
-// typeOf also names the types of the errors inside cause: the outer one alone tells little.
-func typeOf(cause any) string {
-	types := []string{fmt.Sprintf("%T", cause)}
-	switch err := cause.(type) {
-	case interface{ Unwrap() error }:
-		if inside := err.Unwrap(); inside != nil {
-			types = append(types, typeOf(inside))
-		}
-	case interface{ Unwrap() []error }:
-		for _, inside := range err.Unwrap() {
-			types = append(types, typeOf(inside))
-		}
-	}
-	return strings.Join(types, ": ")
 }
 
 // stack lists the calls without their arguments. runtime/debug prints those too, and a number from the

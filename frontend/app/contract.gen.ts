@@ -35,6 +35,9 @@ export interface paths {
          * @description The tracker sends it from the page of a site. Bad fields give `invalid_event`. A project that does not
          *     exist or is deleted gives `project_not_found`. A page outside the domains of the project gives
          *     `domain_not_allowed`. The time of the event is when the server takes it.
+         *
+         *     The visitor is the address of the client, which a trusted proxy names in `X-Forwarded-For`, and its
+         *     `User-Agent`. Neither is kept.
          */
         post: operations["sendEvent"];
         delete?: never;
@@ -264,7 +267,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The views of the pages of a project on each day of a period
+         * The views and the visitors of a project on each day of a period
          * @description `from` and `to` are days in the time zone of the project, and both belong to the period. A day begins at
          *     midnight there, or at the first moment after it when the clock skips midnight. An event belongs to the
          *     day of the current time zone: after a change of the zone the days before are divided anew.
@@ -347,6 +350,12 @@ export interface components {
              * @example 42
              */
             pageviews: number;
+            /**
+             * @description How many visitors the project had on this day: the same address and browser on the same site count
+             *     once. On the day that the time zone of the project changes, one can count twice.
+             * @example 17
+             */
+            visitors: number;
         };
         Version: {
             /**

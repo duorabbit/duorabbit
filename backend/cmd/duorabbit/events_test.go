@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -8,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 	"testing/synctest"
@@ -193,7 +195,7 @@ func TestEventKeepsTheHostAndThePathOfThePageAndTheTimeOfTheServer(t *testing.T)
 	}
 
 	p = startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
-	waitForPageviewsToday(t, p.url, session, id, 3)
+	waitForToday(t, p.url, session, id, 3)
 }
 
 func TestEventsAreWrittenASecondAfterTheFirstOrAtOnceWhenThereAre500(t *testing.T) {
@@ -206,25 +208,155 @@ func TestEventsAreWrittenASecondAfterTheFirstOrAtOnceWhenThereAre500(t *testing.
 			t.Helper()
 			wantAccepted(t, request("POST", "/api/event", pageview(id, "https://example.com/"), asScript()))
 		}
-		pageviews := func(want int) {
+		counted := func(pageviews, visitors int) {
 			t.Helper()
 			synctest.Wait() // until the write that has begun ends
 			wantReply(t, request("GET", "/api/projects/"+id+"/stats?from=2000-01-01&to=2000-01-01", "", session),
-				http.StatusOK, fmt.Sprintf(`[{"date":"2000-01-01","pageviews":%d}]`, want))
+				http.StatusOK, fmt.Sprintf(`[{"date":"2000-01-01","pageviews":%d,"visitors":%d}]`, pageviews, visitors))
 		}
 
 		send()
 		time.Sleep(time.Second - time.Nanosecond)
-		pageviews(0)
+		counted(0, 0)
 		time.Sleep(time.Nanosecond)
-		pageviews(1)
+		counted(1, 1)
 
 		for range 499 {
 			send()
 		}
-		pageviews(1)
+		counted(1, 1)
 		send()
-		pageviews(501)
+		counted(501, 1)
+	})
+}
+
+func TestEventThatDuckDBRefusesLeavesTheRestOfTheBatch(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var log bytes.Buffer
+		request, data := startWithStorage(t, &log)
+		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
+		id := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
+		// The Appender refuses a row whose value is not in an ENUM.
+		if _, err := data.duckdb.ExecContext(t.Context(),
+			"ALTER TABLE events ALTER hostname TYPE ENUM ('example.com')"); err != nil {
+			t.Fatal(err)
+		}
+
+		for _, page := range []string{"https://example.com/", "https://refused.example/", "https://example.com/"} {
+			wantAccepted(t, request("POST", "/api/event", pageview(id, page), asScript()))
+		}
+		waitForTheWrite()
+		wantReply(t, request("GET", "/api/projects/"+id+"/stats?from=2000-01-01&to=2000-01-01", "", session),
+			http.StatusOK, `[{"date":"2000-01-01","pageviews":2,"visitors":1}]`)
+		const refused = `level=ERROR msg="could not write every event" ` +
+			`type="*fmt.wrapError: *fmt.wrapError: *fmt.wrapErrors: *errors.errorString: *fmt.wrapError: *fmt.wrapError: *errors.errorString" ` +
+			"refused=1 discarded=0 waiting=0\n"
+		if got := withoutRequests(log.String()); got != refused {
+			t.Errorf("the log is\n%s\nwant\n%s", got, refused)
+		}
+	})
+}
+
+func TestEventsWaitWhileDuckDBRefusesThemUpTo10000(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var log sharedLog
+		request, data := startWithStorage(t, &log)
+		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
+		id := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
+		rename := func(from, to string) {
+			t.Helper()
+			if _, err := data.duckdb.ExecContext(t.Context(), "ALTER TABLE "+from+" RENAME TO "+to); err != nil {
+				t.Fatal(err)
+			}
+		}
+		send := func(count int) {
+			t.Helper()
+			for range count {
+				wantAccepted(t, request("POST", "/api/event", pageview(id, "https://example.com/"), asScript()))
+			}
+		}
+		const failed = `level=ERROR msg="could not write every event" type="*errors.joinError: *fmt.wrapError: ` +
+			`*fmt.wrapError: *fmt.wrapErrors: *errors.errorString: *duckdb.Error" refused=0 `
+		wantLog := func(want string) {
+			t.Helper()
+			synctest.Wait()
+			if got := withoutRequests(log.String()); got != want {
+				t.Errorf("the log is\n%s\nwant\n%s", got, want)
+			}
+		}
+
+		rename("events", "away")
+		send(1)
+		waitForTheWrite()
+		first := failed + "discarded=0 waiting=1\n"
+		wantLog(first)
+		send(10_004) // a batch and more, and the last 5 do not fit
+		wantLog(first)
+		time.Sleep(time.Second - time.Nanosecond)
+		wantLog(first)
+		time.Sleep(time.Nanosecond)
+		second := first + failed + "discarded=5 waiting=10000\n"
+		wantLog(second)
+
+		rename("away", "events")
+		waitForTheWrite()
+		wantLog(second)
+		wantReply(t, request("GET", "/api/projects/"+id+"/stats?from=2000-01-01&to=2000-01-01", "", session),
+			http.StatusOK, `[{"date":"2000-01-01","pageviews":10000,"visitors":1}]`)
+	})
+}
+
+// sharedLog is a log that the test reads while the server can still write to it.
+type sharedLog struct {
+	mu    sync.Mutex
+	lines bytes.Buffer
+}
+
+func (l *sharedLog) Write(line []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.lines.Write(line) //nolint:wrapcheck // passes on the result of what it wraps
+}
+
+func (l *sharedLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.lines.String()
+}
+
+func TestStopLogsTheEventsThatDuckDBDidNotTake(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		data, err := openStorage(t.Context(), t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = data.sqlite.ExecContext(t.Context(), `INSERT INTO projects
+			(id, name, description, time_zone, allowed_domains) VALUES ('shop', 'Shop', '', 'UTC', '')`); err != nil {
+			t.Fatal(err)
+		}
+		var log bytes.Buffer
+		s := serveInMemory(t, data, &log, http.NotFound)
+		synctest.Wait() // until the cleanup at the start is over
+		if _, err = data.duckdb.ExecContext(t.Context(), "ALTER TABLE events RENAME TO away"); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			wantAccepted(t, callWith(t, s.client, "POST", "http://duorabbit/api/event",
+				pageview("shop", "https://example.com/"), asScript()))
+		}
+
+		s.stop()
+		if err = <-s.stopped; err != nil {
+			t.Error(err)
+		}
+		const lost = `level=ERROR msg="lost the events that DuckDB did not take" type="*errors.joinError: ` +
+			`*fmt.wrapError: *fmt.wrapError: *fmt.wrapErrors: *errors.errorString: *duckdb.Error" count=2` + "\n"
+		if got := withoutRequests(log.String()); got != lost {
+			t.Errorf("the log is\n%s\nwant\n%s", got, lost)
+		}
 	})
 }
 
@@ -332,12 +464,12 @@ func TestEventCountsOnItsDayInTheCurrentZoneOfTheProject(t *testing.T) {
 		time.Sleep(12 * time.Hour) // 01:00 on 2 January there
 		sendBoth()
 		waitForTheWrite()
-		days(utc, `[{"date":"1999-12-31","pageviews":0},{"date":"2000-01-01","pageviews":2},{"date":"2000-01-02","pageviews":0}]`)
-		days(auckland, `[{"date":"1999-12-31","pageviews":0},{"date":"2000-01-01","pageviews":1},{"date":"2000-01-02","pageviews":1}]`)
+		days(utc, `[{"date":"1999-12-31","pageviews":0,"visitors":0},{"date":"2000-01-01","pageviews":2,"visitors":1},{"date":"2000-01-02","pageviews":0,"visitors":0}]`)
+		days(auckland, `[{"date":"1999-12-31","pageviews":0,"visitors":0},{"date":"2000-01-01","pageviews":1,"visitors":1},{"date":"2000-01-02","pageviews":1,"visitors":1}]`)
 
 		wantReply(t, request("PUT", "/api/projects/"+utc, `{"name":"Shop","time_zone":"Pacific/Auckland"}`, session),
 			http.StatusOK, testProject{`"Shop"`, `""`, `"Pacific/Auckland"`, `[]`}.json(utc))
-		days(utc, `[{"date":"1999-12-31","pageviews":0},{"date":"2000-01-01","pageviews":1},{"date":"2000-01-02","pageviews":1}]`)
+		days(utc, `[{"date":"1999-12-31","pageviews":0,"visitors":0},{"date":"2000-01-01","pageviews":1,"visitors":1},{"date":"2000-01-02","pageviews":1,"visitors":1}]`)
 	})
 }
 
@@ -359,12 +491,12 @@ func TestDayBeginsWhenTheClockSkipsMidnight(t *testing.T) {
 		// Santiago skips the midnight of 6 September 2026, Kyiv the 3 o'clock of 29 March and has 3 o'clock twice
 		// on 25 October.
 		days(create("America/Santiago"), "2026-09-05", "2026-09-07",
-			`[{"date":"2026-09-05","pageviews":0},{"date":"2026-09-06","pageviews":0},{"date":"2026-09-07","pageviews":0}]`)
+			`[{"date":"2026-09-05","pageviews":0,"visitors":0},{"date":"2026-09-06","pageviews":0,"visitors":0},{"date":"2026-09-07","pageviews":0,"visitors":0}]`)
 		kyiv := create("Europe/Kyiv")
 		days(kyiv, "2026-03-28", "2026-03-30",
-			`[{"date":"2026-03-28","pageviews":0},{"date":"2026-03-29","pageviews":0},{"date":"2026-03-30","pageviews":0}]`)
+			`[{"date":"2026-03-28","pageviews":0,"visitors":0},{"date":"2026-03-29","pageviews":0,"visitors":0},{"date":"2026-03-30","pageviews":0,"visitors":0}]`)
 		days(kyiv, "2026-10-24", "2026-10-26",
-			`[{"date":"2026-10-24","pageviews":0},{"date":"2026-10-25","pageviews":0},{"date":"2026-10-26","pageviews":0}]`)
+			`[{"date":"2026-10-24","pageviews":0,"visitors":0},{"date":"2026-10-25","pageviews":0,"visitors":0},{"date":"2026-10-26","pageviews":0,"visitors":0}]`)
 
 		// The Azores went from 00:00 to 01:00 on 26 March 2000, the first skipped midnight after the fake time begins.
 		azores := create("Atlantic/Azores")
@@ -372,8 +504,8 @@ func TestDayBeginsWhenTheClockSkipsMidnight(t *testing.T) {
 		wantAccepted(t, request("POST", "/api/event", pageview(azores, "https://example.com/"), asScript())) // 23:30 there
 		waitForTheWrite()
 		session = sessionOf(request("POST", "/api/login", setupFor, nil)) // the first one is over
-		days(azores, "2000-03-25", "2000-03-25", `[{"date":"2000-03-25","pageviews":1}]`)
-		days(azores, "2000-03-26", "2000-03-26", `[{"date":"2000-03-26","pageviews":0}]`)
+		days(azores, "2000-03-25", "2000-03-25", `[{"date":"2000-03-25","pageviews":1,"visitors":1}]`)
+		days(azores, "2000-03-26", "2000-03-26", `[{"date":"2000-03-26","pageviews":0,"visitors":0}]`)
 	})
 }
 
@@ -394,12 +526,12 @@ func TestStatsHaveEveryDayOfThePeriod(t *testing.T) {
 		t.Helper()
 		return call(t, "GET", p.url+"/api/projects/"+project+"/stats?from="+from+"&to="+to, "", session)
 	}
-	const days = `[{"date":"2100-02-27","pageviews":0},{"date":"2100-02-28","pageviews":0},{"date":"2100-03-01","pageviews":0}]`
+	const days = `[{"date":"2100-02-27","pageviews":0,"visitors":0},{"date":"2100-02-28","pageviews":0,"visitors":0},{"date":"2100-03-01","pageviews":0,"visitors":0}]`
 	wantReply(t, stats(id, "2100-02-27", "2100-03-01"), http.StatusOK, days)
 	wantReply(t, stats(waiting, "2100-02-27", "2100-03-01"), http.StatusOK, days)
-	wantReply(t, stats(id, "2100-03-01", "2100-03-01"), http.StatusOK, `[{"date":"2100-03-01","pageviews":0}]`)
+	wantReply(t, stats(id, "2100-03-01", "2100-03-01"), http.StatusOK, `[{"date":"2100-03-01","pageviews":0,"visitors":0}]`)
 	if year := stats(id, "2027-01-01", "2028-01-01"); year.status != http.StatusOK ||
-		strings.Count(year.body, `"pageviews":0}`) != 366 {
+		strings.Count(year.body, `"pageviews":0,"visitors":0}`) != 366 {
 		t.Errorf("%s = %d %.80s…, want 200 and 366 days", year.request, year.status, year.body)
 	}
 
@@ -429,7 +561,7 @@ func TestStatsCountTheViewsOfEachDay(t *testing.T) {
 	for range 2 {
 		wantAccepted(t, call(t, "POST", p.url+"/api/event", pageview(id, "https://example.com/"), asScript()))
 	}
-	waitForPageviewsToday(t, p.url, session, id, 2)
+	waitForToday(t, p.url, session, id, 2)
 }
 
 func pageview(project, url string) string {
@@ -457,11 +589,12 @@ func wantEventReply(t *testing.T, got reply, status int, body string) {
 type statsDay struct {
 	Date      string `json:"date"`
 	Pageviews int    `json:"pageviews"`
+	Visitors  int    `json:"visitors"`
 }
 
-// waitForPageviewsToday waits until the server has written the events. Today begins with yesterday, because in UTC
-// the day can change during the test.
-func waitForPageviewsToday(t *testing.T, url string, session http.Header, id string, want int) {
+// waitForToday waits until the server has written the views and returns the visitors. Today begins with yesterday,
+// because in UTC the day can change during the test.
+func waitForToday(t *testing.T, url string, session http.Header, id string, pageviews int) (visitors int) {
 	t.Helper()
 	today := time.Now().UTC() //nolint:forbidigo // the server takes the real time too
 	from, to := today.AddDate(0, 0, -1).Format(time.DateOnly), today.Format(time.DateOnly)
@@ -473,10 +606,11 @@ func waitForPageviewsToday(t *testing.T, url string, session http.Header, id str
 			len(days) != 2 || days[0].Date != from || days[1].Date != to {
 			t.Fatalf("%s = %d %s, want 200 and the days %s and %s", stats.request, stats.status, stats.body, from, to)
 		}
-		if got = days[0].Pageviews + days[1].Pageviews; got == want {
-			return
+		if got = days[0].Pageviews + days[1].Pageviews; got == pageviews {
+			return days[0].Visitors + days[1].Visitors
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	t.Errorf("the project has %d views today, want %d", got, want)
+	t.Errorf("the project has %d views today, want %d", got, pageviews)
+	return 0
 }
