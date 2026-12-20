@@ -1,6 +1,5 @@
 import { createApp, h, ref } from 'vue'
-import { VueQueryPlugin } from '@tanstack/vue-query'
-import { createQueryClient } from '../app/shared/query'
+import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { useProjects } from '../app/modules/projects/queries'
 
 const List = {
@@ -17,5 +16,5 @@ createApp({
     open.value && h(List),
   ],
 })
-  .use(VueQueryPlugin, { queryClient: createQueryClient() })
+  .use(VueQueryPlugin, { queryClient: new QueryClient() })
   .mount('main')

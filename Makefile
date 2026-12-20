@@ -90,6 +90,7 @@ check:
 	bun --bun tsc
 	bun --bun tsc -p packages/tracker
 	bun --bun eslint --max-warnings=0
+	bun tools/api-imports.mjs
 	go -C backend test -race -shuffle=on ./...
 	$(GOVULNCHECK) ./...
 

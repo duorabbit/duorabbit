@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { IconCheck, IconPlus, IconWorld } from '@tabler/icons-vue'
-import { requestErrorKey } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { AppButton } from '~/shared/ui'
 import SetupSteps from '~/shared/ui/SetupSteps.vue'
@@ -28,8 +27,7 @@ async function checkProjects() {
 }
 
 defineProps<{ firstVisit?: boolean }>()
-const { data: projects, isFetching, isPaused, error, refetch } = useProjects()
-const message = computed(() => t(requestErrorKey(error.value)))
+const { data: projects, isFetching, isPaused, errorKey, refetch } = useProjects()
 </script>
 <template>
   <ProjectForm
@@ -54,9 +52,9 @@ const message = computed(() => t(requestErrorKey(error.value)))
         >
       </div>
       <p v-if="isFetching || isPaused" role="status">{{ t('common.loading') }}</p>
-      <div v-else-if="error">
+      <div v-else-if="errorKey">
         <p role="alert">
-          {{ message }} <span v-if="projects?.length">{{ t('projects.stale') }}</span>
+          {{ t(errorKey) }} <span v-if="projects?.length">{{ t('projects.stale') }}</span>
         </p>
         <AppButton class="mt-4" @click="checking ? checkProjects() : refetch()">{{
           t('common.retry')

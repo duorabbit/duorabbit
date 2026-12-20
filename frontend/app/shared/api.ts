@@ -137,7 +137,7 @@ export function requestErrorKey(error: unknown) {
     if (error.kind === 'forbidden') return 'errors.forbidden' as const
     if (error.kind === 'network') return 'errors.connection' as const
   }
-  if (!navigator.onLine || (error instanceof Error && error.message === 'offline'))
+  if (!navigator.onLine || (error instanceof ApiError && error.kind === 'offline'))
     return 'errors.offline' as const
-  return error instanceof TypeError ? ('errors.connection' as const) : ('errors.server' as const)
+  return 'errors.server' as const
 }

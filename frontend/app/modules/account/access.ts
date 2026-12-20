@@ -89,6 +89,12 @@ export function useAccess() {
   }
   const query = useQuery({
     queryKey: accountKeys.access(),
+    staleTime: 0,
+    gcTime: 0,
+    networkMode: 'always',
+    retry: false,
+    refetchOnReconnect: false,
+    refetchOnWindowFocus: false,
     queryFn: async ({ signal }) => {
       const previous = client.getQueryData<Awaited<ReturnType<typeof checkAccess>>>(
         accountKeys.access(),

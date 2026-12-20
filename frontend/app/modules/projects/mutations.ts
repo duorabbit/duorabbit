@@ -1,9 +1,28 @@
 import { projectKeys } from './keys'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
-import { ApiError } from '~/shared/api'
+import { ApiError, requestErrorKey } from '~/shared/api'
 import { createProject } from './requests'
 
-export class UnconfirmedCreation extends Error {}
+class UnconfirmedCreation extends Error {}
+
+export function creationError(error: unknown) {
+  if (error instanceof UnconfirmedCreation)
+    return { uncertain: true, message: 'projects.uncertain' } as const
+  switch (error instanceof ApiError ? error.code : undefined) {
+    case 'invalid_description':
+      return { field: 'description', message: 'projects.invalidDescription' } as const
+    case 'invalid_name':
+      return { field: 'name', message: 'projects.invalidName' } as const
+    case 'invalid_time_zone':
+      return { field: 'timeZone', message: 'projects.invalidZone' } as const
+    case 'invalid_domain':
+      return { field: 'domains', message: 'projects.invalidDomain' } as const
+    case 'too_many_domains':
+      return { field: 'domains', message: 'projects.tooManyDomains' } as const
+    default:
+      return { message: requestErrorKey(error) }
+  }
+}
 
 export function useCreateProject(signal: AbortSignal) {
   const client = useQueryClient()

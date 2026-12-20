@@ -1,18 +1,4 @@
 import { ApiError } from './api'
-import { QueryClient } from '@tanstack/vue-query'
-
-export function createQueryClient() {
-  const client = new QueryClient()
-  client.setQueryDefaults(['access'], {
-    staleTime: 0,
-    gcTime: 0,
-    networkMode: 'always',
-    retry: false,
-    refetchOnReconnect: false,
-    refetchOnWindowFocus: false,
-  })
-  return client
-}
 
 function retryDelay(failures: number, error: Error) {
   const delay = 1000 * 2 ** failures

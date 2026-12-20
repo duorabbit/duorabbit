@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { IconClock } from '@tabler/icons-vue'
 import type { Project } from './project'
-import { useCreateProject, UnconfirmedCreation } from './mutations'
-import { ApiError, requestErrorKey } from '~/shared/api'
+import { useCreateProject, creationError } from './mutations'
 import { t } from '~/shared/i18n'
 import { AppButton, AppField } from '~/shared/ui'
 import SetupSteps from '~/shared/ui/SetupSteps.vue'
@@ -81,24 +80,10 @@ async function submit() {
   } catch (failure) {
     busy.value = false
     if (controller.signal.aborted) return
-    if (failure instanceof UnconfirmedCreation) {
-      uncertain.value = true
-      return showError(t('projects.uncertain'))
-    }
-    switch (failure instanceof ApiError ? failure.code : undefined) {
-      case 'invalid_description':
-        return invalid('description', t('projects.invalidDescription'))
-      case 'invalid_name':
-        return invalid('name', t('projects.invalidName'))
-      case 'invalid_time_zone':
-        return invalid('timeZone', t('projects.invalidZone'))
-      case 'invalid_domain':
-        return invalid('domains', t('projects.invalidDomain'))
-      case 'too_many_domains':
-        return invalid('domains', t('projects.tooManyDomains'))
-      default:
-        return showError(t(requestErrorKey(failure)))
-    }
+    const problem = creationError(failure)
+    if (problem.field) return invalid(problem.field, t(problem.message))
+    uncertain.value = !!problem.uncertain
+    return showError(t(problem.message))
   }
 }
 </script>

@@ -32,9 +32,11 @@ export default withNuxt(
         {
           basePath: 'frontend/app',
           zones: [
+            { target: '**/*.vue', from: ['shared/api.ts', 'shared/query.ts'] },
             { target: 'shared', from: ['modules', 'pages', 'layouts', 'plugins', 'app.vue'] },
             { target: 'modules', from: ['pages', 'layouts', 'plugins', 'app.vue'] },
             ...modules.flatMap((from) => [
+              { target: '**/*.vue', from: [from + '/requests.ts', from + '/keys.ts'] },
               { target: ['pages', 'layouts', 'plugins', 'app.vue'], from, except: ['index.ts'] },
               { target: modules.filter((other) => other !== from), from },
             ]),
@@ -42,6 +44,10 @@ export default withNuxt(
         },
       ],
     },
+  },
+  {
+    files: ['frontend/app/**/*.vue'],
+    rules: { 'no-restricted-imports': ['error', 'openapi-fetch', '@tanstack/vue-query'] },
   },
   // Only the rules: the parsers stay those of Nuxt, which also read Vue.
   ...tseslint.configs.strictTypeChecked.map(({ rules = {} }) => ({ files, rules })),
