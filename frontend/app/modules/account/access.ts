@@ -1,15 +1,26 @@
 import { useQuery } from '@tanstack/vue-query'
 import { api } from '~/shared/api'
 
-async function checkAccess(signal: AbortSignal) {
+export async function checkSession(signal: AbortSignal) {
+  const me = await api.GET('/api/me', { signal, cache: 'no-store' })
+  if (me.response.status === 401) return { screen: 'login' } as { screen: 'login'; notice?: string }
+  if (me.response.status !== 200 || typeof me.data?.email !== 'string' || !me.data.email)
+    throw new Error()
+  const projects: {
+    screen: 'projects'
+    user: typeof me.data
+    firstVisit?: boolean
+    notice?: string
+  } = { screen: 'projects', user: me.data }
+  return projects
+}
+
+export async function checkAccess(signal: AbortSignal) {
   if (!navigator.onLine) throw new Error('offline')
   const setup = await api.GET('/api/setup', { signal })
   if (setup.data?.needed === true) return { screen: 'setup' } as const
   if (setup.data?.needed !== false) throw new Error()
-  const me = await api.GET('/api/me', { signal })
-  if (me.response.status === 401) return { screen: 'login' } as const
-  if (typeof me.data?.email !== 'string' || !me.data.email) throw new Error()
-  return { screen: 'projects', user: me.data } as const
+  return checkSession(signal)
 }
 
 export function useAccess() {

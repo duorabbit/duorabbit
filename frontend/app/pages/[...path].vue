@@ -12,8 +12,16 @@ const { access, retry } = useAccess()
       <p role="alert">{{ t(access.message) }}</p>
       <AppButton @click="retry">{{ t('common.retry') }}</AppButton>
     </section>
-    <ProjectsScreen v-else-if="access.screen === 'projects'" />
-    <AccountScreen v-else :mode="access.screen" />
+    <template v-else>
+      <p v-if="'notice' in access && access.notice" role="alert" class="px-16 pt-5 text-center">
+        {{ access.notice }}
+      </p>
+      <ProjectsScreen
+        v-if="access.screen === 'projects'"
+        :first-visit="access.firstVisit ?? false"
+      />
+      <AccountScreen v-else :mode="access.screen" />
+    </template>
   </main>
 </template>
 <style scoped>
