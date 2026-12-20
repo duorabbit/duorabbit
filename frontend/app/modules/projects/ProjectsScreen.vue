@@ -1,13 +1,31 @@
 <script setup lang="ts">
-import { IconPlus, IconWorld } from '@tabler/icons-vue'
+import { IconCheck, IconPlus, IconWorld } from '@tabler/icons-vue'
 import { useQuery } from '@tanstack/vue-query'
 import { api } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { AppButton } from '~/shared/ui'
 import SetupSteps from '~/shared/ui/SetupSteps.vue'
 
+import ProjectForm from './ProjectForm.vue'
+import { isProject, type Project } from './project'
+
+const creating = ref(false)
+const completed = ref(false)
+const saved = ref<Project>()
+function confirm(project: Project) {
+  saved.value = project
+  completed.value = true
+  creating.value = false
+}
+
+function viewProjects() {
+  creating.value = false
+  saved.value = undefined
+  void refetch()
+}
+
 defineProps<{ firstVisit?: boolean }>()
-const emit = defineEmits<{ create: []; unauthenticated: [] }>()
+const emit = defineEmits<{ unauthenticated: [] }>()
 const {
   data: projects,
   isFetching,
@@ -19,19 +37,7 @@ const {
     if (!navigator.onLine) throw new Error('offline')
     const { data, response } = await api.GET('/api/projects', { signal })
     if (response.status === 401 && !signal.aborted) emit('unauthenticated')
-    if (
-      !Array.isArray(data) ||
-      !data.every(
-        (project: (typeof data)[number] | null) =>
-          typeof project?.id === 'string' &&
-          typeof project.name === 'string' &&
-          typeof project.description === 'string' &&
-          typeof project.time_zone === 'string' &&
-          Array.isArray(project.allowed_domains) &&
-          project.allowed_domains.every((domain: unknown) => typeof domain === 'string'),
-      )
-    )
-      throw new Error()
+    if (!Array.isArray(data) || !data.every(isProject)) throw new Error()
     return data.filter((project) => project.delete_at === undefined)
   },
   gcTime: 0,
@@ -46,29 +52,45 @@ const message = computed(() => {
 })
 </script>
 <template>
-  <section class="projects">
-    <div class="heading">
-      <h1>{{ t('projects.title') }}</h1>
-      <AppButton v-if="projects?.length" @click="emit('create')"
-        ><IconPlus aria-hidden="true" />{{ t('projects.new') }}</AppButton
-      >
+  <ProjectForm
+    v-if="creating"
+    :first="projects?.length === 0"
+    :show-steps="!!firstVisit && !completed && projects?.length === 0"
+    @view="viewProjects"
+    @cancel="creating = false"
+    @created="confirm"
+    @unauthenticated="emit('unauthenticated')"
+  />
+  <section v-else class="projects" :class="{ confirmation: saved }">
+    <div v-if="saved" class="text-center">
+      <span class="mark mx-auto mb-4"><IconCheck aria-hidden="true" /></span>
+      <h1>{{ t('projects.success') }}</h1>
+      <p>{{ t('projects.ready') }}</p>
     </div>
-    <p v-if="isFetching" role="status">{{ t('common.loading') }}</p>
-    <div v-else-if="error">
-      <p role="alert">{{ message }}</p>
-      <AppButton class="mt-4" @click="refetch()">{{ t('common.retry') }}</AppButton>
-    </div>
-    <div v-else-if="projects?.length === 0" class="empty">
-      <SetupSteps v-if="firstVisit" class="justify-center" step="project" />
-      <span v-else class="mark"><IconWorld aria-hidden="true" /></span>
-      <h2>{{ t('projects.empty') }}</h2>
-      <p>{{ t('projects.invitation') }}</p>
-      <AppButton @click="emit('create')"
-        ><IconPlus aria-hidden="true" />{{ t('projects.new') }}</AppButton
-      >
-    </div>
-    <ul v-else-if="projects">
-      <li v-for="project in projects" :key="project.id">
+    <template v-else>
+      <div class="heading">
+        <h1>{{ t('projects.title') }}</h1>
+        <AppButton v-if="projects?.length" @click="creating = true"
+          ><IconPlus aria-hidden="true" />{{ t('projects.new') }}</AppButton
+        >
+      </div>
+      <p v-if="isFetching" role="status">{{ t('common.loading') }}</p>
+      <div v-else-if="error">
+        <p role="alert">{{ message }}</p>
+        <AppButton class="mt-4" @click="refetch()">{{ t('common.retry') }}</AppButton>
+      </div>
+      <div v-else-if="projects?.length === 0" class="empty">
+        <SetupSteps v-if="firstVisit && !completed" class="justify-center" step="project" />
+        <span v-else class="mark"><IconWorld aria-hidden="true" /></span>
+        <h2>{{ t('projects.empty') }}</h2>
+        <p>{{ t('projects.invitation') }}</p>
+        <AppButton @click="creating = true"
+          ><IconPlus aria-hidden="true" />{{ t('projects.new') }}</AppButton
+        >
+      </div>
+    </template>
+    <ul v-if="saved || (!isFetching && !error && projects?.length)">
+      <li v-for="project in saved ? [saved] : projects" :key="project.id">
         <span class="mark"><IconWorld aria-hidden="true" /></span>
         <div>
           <h2>{{ project.name }}</h2>
@@ -78,6 +100,9 @@ const message = computed(() => {
         <small>{{ project.time_zone }}</small>
       </li>
     </ul>
+    <AppButton v-if="saved" class="w-full" @click="viewProjects">{{
+      t('projects.view')
+    }}</AppButton>
   </section>
 </template>
 <style scoped>
@@ -85,6 +110,18 @@ const message = computed(() => {
   width: min(92%, 870px);
   margin: auto;
   padding: 68px 0;
+}
+.confirmation {
+  max-width: 440px;
+}
+.confirmation ul {
+  margin: 25px 0;
+}
+.confirmation li {
+  grid-template-columns: 50px minmax(0, 1fr);
+}
+.confirmation small {
+  grid-column: 2;
 }
 .heading {
   display: flex;
