@@ -88,6 +88,8 @@ func TestRefusedLogInDoesNotTellWhy(t *testing.T) {
 		strings.Replace(setupFor, "me@example.com", "me", 1), // nobody can have this address or these passwords
 		`{"email":"me@example.com","password":"1234567"}`,
 		`{}`,
+		strings.Replace(setupFor, "correct", "Correct", 1), // a password is taken exactly as it is
+		strings.Replace(setupFor, "correct", " correct", 1),
 	} {
 		if got := refused(body); !reflect.DeepEqual(got.header, known.header) {
 			t.Errorf("%s has the headers %v, want %v", got.request, got.header, known.header)

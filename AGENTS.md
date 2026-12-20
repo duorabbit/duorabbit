@@ -144,10 +144,12 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
   slower than any real route or that fails. `serveTestRoute` is the same on the real network, with the
   log. `startInMemory` gives the real routes to a test that needs fake time, such as 30 days without a
   request. What a real route can show in real time is tested through `run`.
-- The other exception is the tests inside `backend/internal/account`, only for what no answer shows: the
+- Another is the tests inside `backend/internal/account`, only for what no answer shows: the
   format of a hash, the queue for hashing and scoring, how a token is stored, the long lists of addresses and
-  passwords, which logins and password changes cost a hash or a score, a password that changes during either, the
-  removal of ended sessions and of ended counters of attempts.
+  passwords, which setups, logins and password changes cost a hash or a score, a password that changes during a
+  login or another change, the removal of ended sessions and of ended counters of attempts.
+- The last one is the two tests of `openSQLite` with tables of their own: what its parameters promise to every
+  transaction and connection.
 - A test of an exit code or a signal starts the program as a process of its own, with `startProcess` or,
   if the program must refuse to start, with `programProcess`.
 - The databases in tests are real, in a temporary directory.

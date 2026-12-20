@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -90,7 +91,9 @@ func TestStartCreatesTheTablesOnce(t *testing.T) {
 	// The program did only this to its database before it had tables.
 	changeSQLite(t, old, "PRAGMA application_id = 0; PRAGMA journal_mode = WAL")
 	for _, dir := range []string{empty, old} {
-		startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{}).stop()
+		p := startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
+		wantReply(t, call(t, "GET", p.url+"/api/setup", "", nil), http.StatusOK, `{"needed":true}`)
+		p.stop()
 		const want = "auth_sessions auth_sessions_by_user goose_db_version login_attempts login_attempts_by_window users"
 		if got := schemaOf(t, dir); got != want {
 			t.Errorf("after the start the database has %q, want %q", got, want)

@@ -52,24 +52,6 @@ func TestHashIsArgon2idPHC(t *testing.T) {
 	}
 }
 
-func TestVerifyMatchesHash(t *testing.T) {
-	t.Parallel()
-	h := newHasher()
-	phc, err := h.hash(t.Context(), "correct horse")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct {
-		password string
-		want     bool
-	}{{"correct horse", true}, {"correct horsE", false}, {" correct horse", false}} {
-		got, err := h.verify(t.Context(), phc, tc.password)
-		if err != nil || got != tc.want {
-			t.Errorf("verify(%q) = %v, %v; want %v, nil", tc.password, got, err, tc.want)
-		}
-	}
-}
-
 func TestVerifyRejectsMalformedPHC(t *testing.T) {
 	t.Parallel()
 	salt := base64.RawStdEncoding.EncodeToString(make([]byte, saltLen))
