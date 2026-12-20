@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -27,8 +28,9 @@ const (
 )
 
 var (
-	ErrInvalidEvent  = errors.New("the event has no project or no address of a page")
-	ErrInvalidPeriod = errors.New("the period ends before it begins or is too long")
+	ErrInvalidEvent     = errors.New("the event has no project or no address of a page")
+	ErrDomainNotAllowed = errors.New("the page is not on a domain of the project")
+	ErrInvalidPeriod    = errors.New("the period ends before it begins or is too long")
 )
 
 // Service keeps the events in a buffer and then in DuckDB.
@@ -64,7 +66,8 @@ func New(duckdb *sql.DB, projects *project.Service, logger *slog.Logger) *Servic
 }
 
 // Accept takes a view of the page at pageURL in the project, seen at now, after a visit to referrer. It fails with
-// ErrInvalidEvent, and then with project.ErrNotFound also when the project waits for its erase.
+// ErrInvalidEvent, then with project.ErrNotFound also when the project waits for its erase, and then with
+// ErrDomainNotAllowed.
 func (s *Service) Accept(ctx context.Context, projectID, pageURL, referrer string, now time.Time) error {
 	page, err := url.Parse(pageURL) // the scheme comes in small letters
 	if projectID == "" || err != nil || (page.Scheme != "http" && page.Scheme != "https") || page.Hostname() == "" ||
@@ -78,10 +81,16 @@ func (s *Service) Accept(ctx context.Context, projectID, pageURL, referrer strin
 	if found.DeleteAt != nil {
 		return project.ErrNotFound
 	}
+	host := strings.ToLower(page.Hostname())
+	if len(found.AllowedDomains) > 0 && !slices.ContainsFunc(found.AllowedDomains, func(domain string) bool {
+		return host == domain || strings.HasSuffix(host, "."+domain)
+	}) {
+		return ErrDomainNotAllowed
+	}
 	viewed := pageview{
 		project:  projectID,
 		time:     now,
-		hostname: strings.ToLower(validUTF8(page.Hostname())),
+		hostname: validUTF8(host),
 		path:     validUTF8(cmp.Or(page.Path, "/")), // as a browser has it in location.pathname, but decoded
 	}
 	s.mu.Lock()

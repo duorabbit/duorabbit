@@ -22,6 +22,7 @@ import (
 const (
 	AlreadySetUp       ErrorCode = "already_set_up"
 	CrossOrigin        ErrorCode = "cross_origin"
+	DomainNotAllowed   ErrorCode = "domain_not_allowed"
 	InternalError      ErrorCode = "internal_error"
 	InvalidCredentials ErrorCode = "invalid_credentials"
 	InvalidDescription ErrorCode = "invalid_description"
@@ -52,6 +53,8 @@ func (e ErrorCode) Valid() bool {
 	case AlreadySetUp:
 		return true
 	case CrossOrigin:
+		return true
+	case DomainNotAllowed:
 		return true
 	case InternalError:
 		return true
@@ -161,6 +164,8 @@ type Error struct {
 	// - `invalid_period` (400): `from` is later than `to`, or the period has more than 366 days.
 	// - `invalid_event` (400): the event has no project, or its `url` is not an absolute `http` or `https`
 	//   address with a host, or `url` or `referrer` is longer than 2000 bytes.
+	// - `domain_not_allowed` (403): the host of `url` is neither a domain of the project nor a subdomain
+	//   of one, and the project has domains. `localhost` passes only if it is one of them.
 	// - `internal_error` (500): the server failed.
 	Code ErrorCode `json:"code"`
 }
@@ -200,6 +205,8 @@ type Error struct {
 //   - `invalid_period` (400): `from` is later than `to`, or the period has more than 366 days.
 //   - `invalid_event` (400): the event has no project, or its `url` is not an absolute `http` or `https`
 //     address with a host, or `url` or `referrer` is longer than 2000 bytes.
+//   - `domain_not_allowed` (403): the host of `url` is neither a domain of the project nor a subdomain
+//     of one, and the project has domains. `localhost` passes only if it is one of them.
 //   - `internal_error` (500): the server failed.
 type ErrorCode string
 
