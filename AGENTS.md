@@ -227,8 +227,8 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
   `run`, with their own environment, data directory and dashboard files, and talk to it over real HTTP.
   They do not need a built dashboard.
 - One exception is `startWithTestRoute`: the HTTP server with one more route, for a request that is
-  slower than any real route or that fails. Two tests need only the server: a stop during an erase and a start
-  that does not wait for one. `serveInMemory` is the same for fake time, and
+  slower than any real route or that fails. The tests of what the start and the stop do with the databases need
+  only the server too, such as a stop during an erase. `serveInMemory` is the same for fake time, and
   `serveTestRoute` on the real network, with the log. `startInMemory` gives the real routes to a test that needs
   fake time, such as 30 days without a request, and `startWithStorage` also the databases and the log. What a real
   route can show in real time is tested through `run`. A connection in memory comes from `127.0.0.1`, like that of a

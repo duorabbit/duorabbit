@@ -663,8 +663,8 @@ func serveInMemory(t *testing.T, data storage, log io.Writer, route http.Handler
 	return memoryServer{listener: listener, client: client, stop: stop, stopped: stopped}
 }
 
-// startWithTestRoute runs the HTTP server with one more route, /test, because no real one is slow or fails. Two
-// tests need only the server: a stop during an erase and a start that does not wait for one.
+// startWithTestRoute runs the HTTP server with one more route, /test, because no real one is slow or fails. The
+// tests of what the start and the stop do with the databases need only the server too, such as a stop during an erase.
 func startWithTestRoute(
 	t *testing.T, listener net.Listener, logger *slog.Logger, data storage, route http.HandlerFunc,
 ) (stop context.CancelFunc, stopped <-chan error) {
