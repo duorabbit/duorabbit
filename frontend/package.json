@@ -8,15 +8,19 @@
   },
   "dependencies": {
     "@fontsource-variable/geist": "5.3.1",
+    "@tabler/icons-vue": "3.60.0",
     "@tanstack/vue-query": "5.108.9",
     "nuxt": "4.7.1",
     "openapi-fetch": "0.17.0",
     "pinia": "4.1.1",
+    "reka-ui": "2.12.0",
     "vue": "3.5.47"
   },
   "devDependencies": {
     "@nuxt/eslint": "1.17.0",
+    "@tailwindcss/vite": "4.3.5",
     "openapi-typescript": "7.13.0",
+    "tailwindcss": "4.3.5",
     "vue-tsc": "3.4.1"
   }
 }
