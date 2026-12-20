@@ -13,9 +13,9 @@ The licence is AGPL-3.0, except for the tracker: `packages/tracker` is MIT with 
 ## Stack
 
 - Backend: Go with the router of the standard library, `log/slog`, `caarlos0/env`, SQLite through
-  `modernc.org/sqlite`, its migrations with `goose`, DuckDB through `duckdb-go`, Argon2id for the
-  passwords from `golang.org/x/crypto`, and `zxcvbn-go` for their strength. DuckDB uses cgo, so building
-  and testing need a C and C++ compiler.
+  `modernc.org/sqlite`, its migrations with `goose`, its queries with `sqlc`, which makes Go functions
+  from SQL, DuckDB through `duckdb-go`, Argon2id for the passwords from `golang.org/x/crypto`, and
+  `zxcvbn-go` for their strength. DuckDB uses cgo, so building and testing need a C and C++ compiler.
 - Contract between the two: OpenAPI 3.0. `oapi-codegen` makes the strict server code for Go from it,
   `openapi-typescript` the types for the `openapi-fetch` client of the dashboard.
 - Frontend: Nuxt 4 as a single-page app, Vue 3 and TypeScript 6. Bun installs the packages and runs
@@ -34,6 +34,7 @@ backend/                the Go module
   internal/server/      the HTTP layer: the routes, the request log and what happens after a panic
     contract/           the Go code generated from the contract
   internal/account/     users, passwords and sessions: their rules and their rows in SQLite
+    queries/            the SQL for those rows and the Go code generated from it
   internal/migrations/  the schema of SQLite: numbered SQL files and the function that applies them
   internal/ui/          embeds dist/, where the builds put the dashboard and the tracker
 frontend/               the dashboard, a workspace of the root package.json
@@ -55,8 +56,9 @@ eslint.config.mts       the lint rules for all TypeScript and Vue, also outside 
 - `bun run dev` starts the development server of the dashboard. It passes `/api` on to the server of
   `make run` on 127.0.0.1:8090. It empties the built dashboard: run `make build` again before you look
   at the page through the Go server.
-- `make generate` writes the Go code and the TypeScript types from `api/openapi.yaml`. Commit them
-  together with the contract: `make check` stops when they do not match.
+- `make generate` writes the Go code and the TypeScript types from `api/openapi.yaml`, and the Go code from
+  the SQL that `backend/sqlc.yaml` lists. Commit them together with their source: `make check` stops when
+  they do not match.
 - `make build` builds the dashboard, the tracker and then the binary, `bin/duorabbit`, with the version
   from `git describe`. A binary that was given no version calls itself `dev`.
 - `make fmt` fixes the formatting: gofumpt and goimports for Go, Oxfmt for the rest. It leaves the
@@ -111,6 +113,9 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
   add a file with the next number to `backend/internal/migrations`. Never edit one that is in `main`: the
   databases that have it do not run it again. There is no way back, and a program does not start on a
   database that is newer than its migrations.
+- The queries of SQLite are in files such as `backend/internal/account/queries/queries.sql`. After a change
+  there or in a migration run `make generate`. `sqlc` does not find every mistake, for example a wrong column
+  after `ON CONFLICT`, so a test has to run each query. In a transaction use only the queries of `WithTx`.
 - Change the API in `api/openapi.yaml` first, then run `make generate`: the compilers show the code
   that does not fit any more. An error is a body with the single field `code`, and every code is in the
   contract.

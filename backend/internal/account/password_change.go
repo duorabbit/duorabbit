@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/duorabbit/duorabbit/backend/internal/account/queries"
 )
 
 var (
@@ -28,7 +30,7 @@ func (s *Service) ChangePassword(
 	if err := s.hasher.checkStrength(ctx, newPassword, user.Email); err != nil {
 		return "", err
 	}
-	_, currentHash, err := s.checkPassword(ctx, user.Email, currentPassword, now)
+	current, err := s.checkPassword(ctx, user.Email, currentPassword, now)
 	if errors.Is(err, ErrInvalidCredentials) {
 		return "", ErrWrongPassword
 	}
@@ -45,22 +47,24 @@ func (s *Service) ChangePassword(
 	}
 	defer tx.Rollback() //nolint:errcheck // after a commit there is nothing to undo
 
+	inTx := s.queries.WithTx(tx)
 	// Another change could finish during the hashes. Whoever knows only the old password must not undo it.
-	err = tx.QueryRowContext(ctx, "UPDATE users SET password_hash = ? WHERE id = ? AND password_hash = ? RETURNING id",
-		newHash, user.ID, currentHash).Scan(&user.ID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", ErrWrongPassword
-	}
+	replaced, err := inTx.ReplacePassword(ctx, queries.ReplacePasswordParams{
+		NewHash: sql.NullString{String: newHash, Valid: true}, ID: user.ID, CurrentHash: current.PasswordHash,
+	})
 	if err != nil {
 		return "", fmt.Errorf("write the new password: %w", err)
 	}
-	if err = resetAttempts(ctx, tx, user.Email); err != nil {
-		return "", err
+	if replaced == 0 {
+		return "", ErrWrongPassword
 	}
-	if _, err = tx.ExecContext(ctx, "DELETE FROM auth_sessions WHERE user_id = ?", user.ID); err != nil {
+	if err = inTx.DeleteCounter(ctx, user.Email); err != nil {
+		return "", fmt.Errorf("reset the attempts: %w", err)
+	}
+	if err = inTx.DeleteSessionsOfUser(ctx, user.ID); err != nil {
 		return "", fmt.Errorf("delete the sessions: %w", err)
 	}
-	token, err := createSession(ctx, tx, user.ID, now)
+	token, err := createSession(ctx, inTx, user.ID, now)
 	if err != nil {
 		return "", err
 	}

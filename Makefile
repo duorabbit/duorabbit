@@ -5,6 +5,7 @@ GOPLS         := $(call go_tool,gopls)
 GOVULNCHECK   := $(call go_tool,govulncheck)
 GITLEAKS      := $(call go_tool,gitleaks)
 OAPI_CODEGEN  := $(call go_tool,oapi-codegen) -config internal/server/contract/oapi-codegen.yaml
+SQLC          := $(call go_tool,sqlc)
 
 # bun.lock has the version of this one.
 OPENAPI_TS := bun --bun run --cwd frontend openapi-typescript ../api/openapi.yaml -o app/contract.gen.ts
@@ -27,6 +28,7 @@ generate:
 	bun ci
 	$(OAPI_CODEGEN) -o internal/server/contract/contract.gen.go ../api/openapi.yaml
 	$(OPENAPI_TS)
+	$(SQLC) generate
 
 build:
 	bun ci
@@ -67,14 +69,18 @@ check:
 		exit 1; }
 	$(GOLANGCI_LINT) run
 # What an editor shows for Go, down to the hints: an agent that writes files from the shell does not see it.
-# gopls succeeds whatever it finds.
-	@found=$$($(GOPLS) check -severity=hint $$(cd backend && find . -name '*.go')) && test -z "$$found" || { \
+# Nobody edits generated code, so it is left out. gopls succeeds whatever it finds.
+	@found=$$($(GOPLS) check -severity=hint \
+		$$(cd backend && grep -rL --include='*.go' '^// Code generated .* DO NOT EDIT' .)) && test -z "$$found" || { \
 		printf '%s\n' "$$found"; exit 1; }
 	bun ci
 # Without -o oapi-codegen prints the code.
 	@{ $(OAPI_CODEGEN) ../api/openapi.yaml | diff -u backend/internal/server/contract/contract.gen.go - && \
 		$(OPENAPI_TS) --check; } || { \
 		echo 'The generated code does not match api/openapi.yaml: run "make generate" and commit the result.'; \
+		exit 1; }
+	@$(SQLC) diff || { \
+		echo 'The generated code does not match the SQL: run "make generate" and commit the result.'; \
 		exit 1; }
 	bun --bun oxfmt --check
 # The type check writes frontend/.nuxt, and ESLint reads its configuration from there.

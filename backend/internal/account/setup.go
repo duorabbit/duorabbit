@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/duorabbit/duorabbit/backend/internal/account/queries"
 )
 
 // ErrAlreadySetUp means that the first user exists.
@@ -13,8 +15,7 @@ var ErrAlreadySetUp = errors.New("the server is set up already")
 
 // NeedsSetup tells whether the first user still has to be created.
 func (s *Service) NeedsSetup(ctx context.Context) (bool, error) {
-	var needed bool
-	err := s.db.QueryRowContext(ctx, "SELECT NOT EXISTS (SELECT 1 FROM users)").Scan(&needed)
+	needed, err := s.queries.NeedsSetup(ctx)
 	if err != nil {
 		return false, fmt.Errorf("look for users: %w", err)
 	}
@@ -52,26 +53,24 @@ func (s *Service) SetUp(ctx context.Context, email, password string, now time.Ti
 	}
 	defer tx.Rollback() //nolint:errcheck // after a commit there is nothing to undo
 
-	user := User{ID: 0, Email: address}
-	// Another setup could finish during the hash.
-	err = tx.QueryRowContext(ctx, `
-		INSERT INTO users (email, password_hash, created_at)
-		SELECT ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM users)
-		RETURNING id`,
-		address, passwordHash, now.UnixMilli(),
-	).Scan(&user.ID)
-	if errors.Is(err, sql.ErrNoRows) {
+	inTx := s.queries.WithTx(tx)
+	userID, err := inTx.CreateFirstUser(ctx, queries.CreateFirstUserParams{
+		Email:        address,
+		PasswordHash: sql.NullString{String: passwordHash, Valid: true},
+		CreatedAt:    now.UnixMilli(),
+	})
+	if errors.Is(err, sql.ErrNoRows) { // another setup could finish during the hash
 		return User{}, "", ErrAlreadySetUp
 	}
 	if err != nil {
 		return User{}, "", fmt.Errorf("create the first user: %w", err)
 	}
-	token, err := createSession(ctx, tx, user.ID, now)
+	token, err := createSession(ctx, inTx, userID, now)
 	if err != nil {
 		return User{}, "", err
 	}
 	if err = tx.Commit(); err != nil {
 		return User{}, "", fmt.Errorf("finish the setup: %w", err)
 	}
-	return user, token, nil
+	return User{ID: userID, Email: address}, token, nil
 }

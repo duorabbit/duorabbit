@@ -37,7 +37,7 @@ func signIn(t *testing.T, s *Service, userID int64, now time.Time) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, err := createSession(t.Context(), tx, userID, now)
+	token, err := createSession(t.Context(), s.queries.WithTx(tx), userID, now)
 	if err != nil {
 		t.Fatal(err)
 	}
