@@ -1,8 +1,22 @@
+import { fileURLToPath } from 'node:url'
+import tailwindcss from '@tailwindcss/vite'
 import en from './app/shared/en.json'
 export default defineNuxtConfig({
   compatibilityDate: '2026-12-19',
+  $development: {
+    hooks: {
+      'pages:extend'(pages) {
+        pages.push({
+          name: 'components',
+          path: '/_components',
+          file: fileURLToPath(new URL('./app/ComponentCatalog.vue', import.meta.url)),
+        })
+      },
+    },
+  },
   telemetry: false,
   ssr: false,
+  vite: { plugins: [tailwindcss()] },
   imports: { scan: false },
   components: false,
   modules: ['@nuxt/eslint'],
