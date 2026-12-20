@@ -7,5 +7,17 @@
   "common.loading": "Loading…",
   "projects.title": "Projects",
   "account.login": "Welcome back",
-  "account.setup": "Create your account"
+  "account.setup": "Create your account",
+  "errors.retryAfter.one": "Too many attempts. Try again in {seconds} second.",
+  "errors.retryAfter.other": "Too many attempts. Try again in {seconds} seconds.",
+  "projects.created": "Created {name} with time zone {timeZone}.",
+  "account.email": "Email",
+  "account.password": "Password",
+  "account.passwordHint": "Use 8–128 printable ASCII characters, including spaces.",
+  "account.showPassword": "Show password",
+  "account.hidePassword": "Hide password",
+  "errors.invalidEmail": "Enter a valid email address.",
+  "errors.invalidPassword": "Use 8–128 printable ASCII characters, including spaces.",
+  "errors.weakPassword": "Choose a stronger password.",
+  "errors.invalidCredentials": "Incorrect email or password."
 }
