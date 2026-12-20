@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/duorabbit/duorabbit/backend/internal/account"
+	"github.com/duorabbit/duorabbit/backend/internal/event"
 	"github.com/duorabbit/duorabbit/backend/internal/project"
 	"github.com/duorabbit/duorabbit/backend/internal/server"
 )
@@ -664,7 +665,9 @@ func startWithTestRoute(
 	t *testing.T, listener net.Listener, logger *slog.Logger, data storage, route http.HandlerFunc,
 ) (stop context.CancelFunc, stopped <-chan error) {
 	t.Helper()
-	router, err := server.NewRouter("v1.2.3", account.New(data.sqlite), project.New(data.sqlite), fstest.MapFS{},
+	projects := project.New(data.sqlite)
+	events := event.New(data.duckdb, projects, logger)
+	router, err := server.NewRouter("v1.2.3", account.New(data.sqlite), projects, events, fstest.MapFS{},
 		slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
@@ -672,7 +675,7 @@ func startWithTestRoute(
 	router.HandleFunc("/test", route)
 	ctx, stop := context.WithCancel(t.Context())
 	exited := make(chan error, 1)
-	go func() { exited <- serve(ctx, listener, router, data, logger) }()
+	go func() { exited <- serve(ctx, listener, router, data, events, logger) }()
 	return stop, exited
 }
 

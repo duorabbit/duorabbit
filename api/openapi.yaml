@@ -18,6 +18,10 @@ info:
 
     The exception is the upload of a picture. Its body has up to 1 MiB and is read after the session is
     checked, so without one even a file that is too large gives `unauthenticated`.
+
+    `POST /api/event` is another one: pages of other sites send it. It needs no session, never fails with
+    `cross_origin` and reads its body as JSON whatever `Content-Type` says, so a browser sends `text/plain`
+    without asking first. Every answer to it but `internal_error` has `Access-Control-Allow-Origin: *`.
 security:
   - session: []
 paths:
@@ -32,6 +36,23 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Version' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/event:
+    post:
+      operationId: sendEvent
+      summary: Count a view of a page
+      description: |
+        The tracker sends it from the page of a site. Bad fields give `invalid_event`. A project that does not
+        exist or is deleted gives `project_not_found`. The time of the event is when the server takes it.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Event' }
+      responses:
+        '202':
+          description: The server took the event. It counts within a second or so.
         default: { $ref: '#/components/responses/Error' }
   /api/setup:
     get:
@@ -261,6 +282,43 @@ paths:
         '204':
           description: The project does not exist any more.
         default: { $ref: '#/components/responses/Error' }
+  /api/projects/{id}/stats:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      operationId: getStats
+      summary: The views of the pages of a project on each day of a period
+      description: |
+        `from` and `to` are days in the time zone of the project, and both belong to the period. A day begins at
+        midnight there, or at the first moment after it when the clock skips midnight. An event belongs to the
+        day of the current time zone: after a change of the zone the days before are divided anew.
+
+        A period that ends before it begins or has more than 366 days gives `invalid_period`, and that comes
+        before `project_not_found`. A project that waits for its erase has its statistics too.
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: The first day of the period.
+          schema: { type: string, format: date }
+          example: '2026-12-01'
+        - name: to
+          in: query
+          required: true
+          description: The last day of the period.
+          schema: { type: string, format: date }
+          example: '2026-12-20'
+      responses:
+        '200':
+          description: |
+            One item for each day of the period, in their order, also for a day without views and for one that
+            has not come yet.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Day' }
+        default: { $ref: '#/components/responses/Error' }
   /api/projects/{id}/picture:
     parameters:
       - $ref: '#/components/parameters/ProjectId'
@@ -338,6 +396,36 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
   schemas:
+    Event:
+      type: object
+      required: [project, url]
+      properties:
+        project:
+          type: string
+          description: The identifier of the project.
+          example: k3v5x2mq7tbz
+        url:
+          type: string
+          description: |
+            The address of the page: absolute, `http` or `https`, with a host, up to 2000 bytes. Only its host
+            and its path are kept.
+          example: https://example.com/shoes
+        referrer:
+          type: string
+          description: Where the visitor came from, up to 2000 bytes.
+          example: https://example.org/
+    Day:
+      type: object
+      required: [date, pageviews]
+      properties:
+        date:
+          type: string
+          format: date
+          example: '2026-12-20'
+        pageviews:
+          type: integer
+          description: How many views of pages the project had on this day.
+          example: 42
     Version:
       type: object
       required: [version]
@@ -466,6 +554,9 @@ components:
             - `too_many_domains` (400): more than 20 different domains.
             - `invalid_picture` (400): the file does not begin like a PNG, a JPEG or a WebP. An SVG is none of
               them.
+            - `invalid_period` (400): `from` is later than `to`, or the period has more than 366 days.
+            - `invalid_event` (400): the event has no project, or its `url` is not an absolute `http` or `https`
+              address with a host, or `url` or `referrer` is longer than 2000 bytes.
             - `internal_error` (500): the server failed.
           enum:
             - route_not_found
@@ -489,4 +580,6 @@ components:
             - invalid_domain
             - too_many_domains
             - invalid_picture
+            - invalid_period
+            - invalid_event
             - internal_error

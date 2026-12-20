@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/duorabbit/duorabbit/backend/internal/account"
+	"github.com/duorabbit/duorabbit/backend/internal/event"
 	"github.com/duorabbit/duorabbit/backend/internal/project"
 	"github.com/duorabbit/duorabbit/backend/internal/server/contract"
 )
@@ -20,6 +21,7 @@ type api struct {
 	version  string
 	accounts *account.Service
 	projects *project.Service
+	events   *event.Service
 }
 
 // now is the only clock of the API: everything below it takes the time as a parameter.
@@ -39,14 +41,30 @@ func addAPI(router *http.ServeMux, operations api) {
 	})
 	ownPages := http.NewCrossOriginProtection()
 	ownPages.SetDenyHandler(http.HandlerFunc(crossOrigin))
+	ownPages.AddInsecureBypassPattern(eventRoute) // it changes nothing that a page of another site could abuse
 	contract.HandlerWithOptions(strict, contract.StdHTTPServerOptions{
-		BaseURL:          "",
-		BaseRouter:       router,
-		Middlewares:      []contract.MiddlewareFunc{readBody, ownPages.Handler, neverCached}, // the last runs first
+		BaseURL:    "",
+		BaseRouter: router,
+		// The last runs first.
+		Middlewares:      []contract.MiddlewareFunc{readBody, ownPages.Handler, neverCached, openToSites},
 		ErrorHandlerFunc: requestError,
 	})
 	// Without a method it also takes a known address with another one.
 	router.HandleFunc("/api/", routeNotFound)
+}
+
+// eventRoute is the pattern of the operation that pages of other sites call.
+const eventRoute = "POST /api/event"
+
+// openToSites lets the script on a site read every answer to an event, also those of readBody, so that the owner of
+// the site sees why one is refused.
+func openToSites(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Pattern == eventRoute {
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func neverCached(next http.Handler) http.Handler {
@@ -153,6 +171,8 @@ func operationError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusBadRequest, contract.TooManyDomains)
 	case errors.Is(err, project.ErrInvalidPicture):
 		writeError(w, http.StatusBadRequest, contract.InvalidPicture)
+	case errors.Is(err, event.ErrInvalidPeriod):
+		writeError(w, http.StatusBadRequest, contract.InvalidPeriod)
 	default:
 		panic(err)
 	}

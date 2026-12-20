@@ -21,6 +21,7 @@ import (
 	"github.com/caarlos0/env/v11"
 
 	"github.com/duorabbit/duorabbit/backend/internal/account"
+	"github.com/duorabbit/duorabbit/backend/internal/event"
 	"github.com/duorabbit/duorabbit/backend/internal/project"
 	"github.com/duorabbit/duorabbit/backend/internal/server"
 	"github.com/duorabbit/duorabbit/backend/internal/ui"
@@ -72,7 +73,9 @@ func start(ctx context.Context, version string, cfg config, files fs.FS, logger 
 	if err != nil {
 		return err
 	}
-	router, err := server.NewRouter(version, account.New(data.sqlite), project.New(data.sqlite), files, logger)
+	projects := project.New(data.sqlite)
+	events := event.New(data.duckdb, projects, logger)
+	router, err := server.NewRouter(version, account.New(data.sqlite), projects, events, files, logger)
 	if err != nil {
 		return errors.Join(fmt.Errorf("set up the routes: %w", err), data.close())
 	}
@@ -81,13 +84,14 @@ func start(ctx context.Context, version string, cfg config, files fs.FS, logger 
 		return errors.Join(fmt.Errorf("listen on HTTP_ADDR: %w", err), data.close())
 	}
 	logger.InfoContext(ctx, "listening", "addr", listener.Addr().String())
-	return serve(ctx, listener, router, data, logger)
+	return serve(ctx, listener, router, data, events, logger)
 }
 
-// serve answers requests and erases the projects that are due until ctx is done, lets the running requests finish
-// and then closes data.
+// serve answers requests, writes their events and erases the projects that are due until ctx is done, lets the
+// running requests finish, writes the last events and then closes data.
 func serve(
-	ctx context.Context, listener net.Listener, handler http.Handler, data storage, logger *slog.Logger,
+	ctx context.Context, listener net.Listener, handler http.Handler, data storage, events *event.Service,
+	logger *slog.Logger,
 ) error {
 	var connections sync.WaitGroup
 	httpServer := &http.Server{
@@ -109,6 +113,9 @@ func serve(
 	erasing, stopErasing := context.WithCancel(ctx)
 	var eraser sync.WaitGroup
 	eraser.Go(func() { eraseDueProjects(erasing, project.New(data.sqlite), logger) })
+	writing, stopWriting := context.WithCancel(context.WithoutCancel(ctx))
+	var writer sync.WaitGroup
+	writer.Go(func() { events.Write(writing) })
 	failed := make(chan error, 1)
 	go func() { failed <- httpServer.Serve(listener) }()
 	var err error
@@ -130,6 +137,8 @@ func serve(
 		unfinished = fmt.Errorf("finish the running requests: %w", unfinished)
 		err = errors.Join(err, unfinished, closeNamed("the HTTP server", httpServer))
 	}
+	stopWriting() // a request that has not ended can still add an event, and it is lost
+	writer.Wait()
 	eraser.Wait()
 	ended := make(chan struct{})
 	go func() {

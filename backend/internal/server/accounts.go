@@ -99,7 +99,7 @@ func signedIn(ctx context.Context) account.User {
 // nothing of its security, so whatever is missing here stays closed.
 func needsNoSession(operation string) bool {
 	switch operation {
-	case "GetVersion", "GetSetup", "SetUp", "LogIn", "LogOut":
+	case "GetVersion", "GetSetup", "SetUp", "LogIn", "LogOut", "SendEvent":
 		return true
 	default:
 		return false

@@ -21,6 +21,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/event": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Count a view of a page
+         * @description The tracker sends it from the page of a site. Bad fields give `invalid_event`. A project that does not
+         *     exist or is deleted gives `project_not_found`. The time of the event is when the server takes it.
+         */
+        post: operations["sendEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/setup": {
         parameters: {
             query?: never;
@@ -231,6 +252,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{id}/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier that the server gave the project. */
+                id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The views of the pages of a project on each day of a period
+         * @description `from` and `to` are days in the time zone of the project, and both belong to the period. A day begins at
+         *     midnight there, or at the first moment after it when the clock skips midnight. An event belongs to the
+         *     day of the current time zone: after a change of the zone the days before are divided anew.
+         *
+         *     A period that ends before it begins or has more than 366 days gives `invalid_period`, and that comes
+         *     before `project_not_found`. A project that waits for its erase has its statistics too.
+         */
+        get: operations["getStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{id}/picture": {
         parameters: {
             query?: never;
@@ -268,6 +317,36 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        Event: {
+            /**
+             * @description The identifier of the project.
+             * @example k3v5x2mq7tbz
+             */
+            project: string;
+            /**
+             * @description The address of the page: absolute, `http` or `https`, with a host, up to 2000 bytes. Only its host
+             *     and its path are kept.
+             * @example https://example.com/shoes
+             */
+            url: string;
+            /**
+             * @description Where the visitor came from, up to 2000 bytes.
+             * @example https://example.org/
+             */
+            referrer?: string;
+        };
+        Day: {
+            /**
+             * Format: date
+             * @example 2026-12-20
+             */
+            date: string;
+            /**
+             * @description How many views of pages the project had on this day.
+             * @example 42
+             */
+            pageviews: number;
+        };
         Version: {
             /**
              * @description The output of `git describe`, or `dev` for a build that was given no version.
@@ -375,10 +454,13 @@ export interface components {
              *     - `too_many_domains` (400): more than 20 different domains.
              *     - `invalid_picture` (400): the file does not begin like a PNG, a JPEG or a WebP. An SVG is none of
              *       them.
+             *     - `invalid_period` (400): `from` is later than `to`, or the period has more than 366 days.
+             *     - `invalid_event` (400): the event has no project, or its `url` is not an absolute `http` or `https`
+             *       address with a host, or `url` or `referrer` is longer than 2000 bytes.
              *     - `internal_error` (500): the server failed.
              * @enum {string}
              */
-            code: "route_not_found" | "cross_origin" | "invalid_request" | "request_too_large" | "unauthenticated" | "invalid_credentials" | "wrong_password" | "too_many_attempts" | "already_set_up" | "project_not_found" | "picture_not_found" | "invalid_email" | "invalid_password" | "same_password" | "weak_password" | "invalid_name" | "invalid_description" | "invalid_time_zone" | "invalid_domain" | "too_many_domains" | "invalid_picture" | "internal_error";
+            code: "route_not_found" | "cross_origin" | "invalid_request" | "request_too_large" | "unauthenticated" | "invalid_credentials" | "wrong_password" | "too_many_attempts" | "already_set_up" | "project_not_found" | "picture_not_found" | "invalid_email" | "invalid_password" | "same_password" | "weak_password" | "invalid_name" | "invalid_description" | "invalid_time_zone" | "invalid_domain" | "too_many_domains" | "invalid_picture" | "invalid_period" | "invalid_event" | "internal_error";
         };
     };
     responses: {
@@ -430,6 +512,29 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Version"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    sendEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Event"];
+            };
+        };
+        responses: {
+            /** @description The server took the event. It counts within a second or so. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };
@@ -744,6 +849,44 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getStats: {
+        parameters: {
+            query: {
+                /**
+                 * @description The first day of the period.
+                 * @example 2026-12-01
+                 */
+                from: string;
+                /**
+                 * @description The last day of the period.
+                 * @example 2026-12-20
+                 */
+                to: string;
+            };
+            header?: never;
+            path: {
+                /** @description The identifier that the server gave the project. */
+                id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /**
+             * @description One item for each day of the period, in their order, also for a day without views and for one that
+             *     has not come yet.
+             */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Day"][];
+                };
             };
             default: components["responses"]["Error"];
         };

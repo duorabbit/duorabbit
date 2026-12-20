@@ -8,14 +8,16 @@ import (
 	"net/http"
 
 	"github.com/duorabbit/duorabbit/backend/internal/account"
+	"github.com/duorabbit/duorabbit/backend/internal/event"
 	"github.com/duorabbit/duorabbit/backend/internal/project"
 )
 
-// NewRouter serves the API, which reports the given version and works with accounts and projects, and
+// NewRouter serves the API, which reports the given version and works with accounts, projects and events, and
 // the dashboard and the tracker from files, which are laid out like ui.Files. It warns if they have no
 // dashboard.
 func NewRouter(
-	version string, accounts *account.Service, projects *project.Service, files fs.FS, logger *slog.Logger,
+	version string, accounts *account.Service, projects *project.Service, events *event.Service, files fs.FS,
+	logger *slog.Logger,
 ) (*http.ServeMux, error) {
 	dashboard, err := fs.Sub(files, "dist/dashboard")
 	if err != nil {
@@ -23,7 +25,7 @@ func NewRouter(
 	}
 	router := http.NewServeMux()
 	router.HandleFunc("GET /livez", live)
-	addAPI(router, api{version: version, accounts: accounts, projects: projects})
+	addAPI(router, api{version: version, accounts: accounts, projects: projects, events: events})
 	router.HandleFunc("GET /script.js", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "public, max-age=3600") // ServeFileFS takes it off an error
 		http.ServeFileFS(w, r, files, "dist/tracker/script.js")
