@@ -1,0 +1,120 @@
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+import { expect, test as base } from '@playwright/test'
+
+// Only the process that owns the empty directory can supply the address for writes.
+const test = base.extend({
+  // eslint-disable-next-line no-empty-pattern -- Playwright requires destructuring even without dependencies.
+  baseURL: async ({}, use) => {
+    const data = await mkdtemp(join(tmpdir(), 'duorabbit-'))
+    try {
+      const server = spawn('bin/duorabbit', {
+        env: { HTTP_ADDR: '127.0.0.1:0', DATA_DIR: data },
+        stdio: ['ignore', 'pipe', 'inherit'],
+      })
+      const closed = once(server, 'close')
+      try {
+        const lines = createInterface({ input: server.stdout })
+        const timeout = setTimeout(() => {
+          lines.close()
+        }, 10_000)
+        lines.once('close', () => {
+          clearTimeout(timeout)
+        })
+        for await (const line of lines) {
+          const address = /msg=listening addr=(127\.0\.0\.1:\d+)$/.exec(line)?.[1]
+          if (address) {
+            clearTimeout(timeout)
+            await use('http://' + address)
+            return
+          }
+        }
+        throw new Error('duoRabbit did not report a listening address')
+      } finally {
+        server.kill()
+        await closed
+      }
+    } finally {
+      await rm(data, { recursive: true, force: true })
+    }
+  },
+})
+
+test('the owner can postpone a project and return to it after signing in', async ({
+  page,
+  baseURL,
+}) => {
+  expect(baseURL).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/)
+  const errors: string[] = []
+  await page.context().route('**/*', (route) => {
+    const url = route.request().url()
+    if (new URL(url).origin === baseURL) return route.continue()
+    errors.push(url)
+    return route.abort()
+  })
+  page.on('pageerror', (error) => errors.push(error.message))
+  page.on('console', (message) => {
+    if (message.type() !== 'error') return
+    // Chromium reports the expected 401 when revisiting a protected page after logout.
+    if (baseURL && message.location().url === baseURL + '/api/me' && message.text().includes('401'))
+      return
+    errors.push(message.text())
+  })
+  const email = 'owner@example.org'
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const signIn = async (action: string) => {
+    await page.getByLabel('Email').fill(email)
+    const password = page.getByLabel('Password', { exact: true })
+    await page.keyboard.press('Tab')
+    await expect(password).toBeFocused()
+    await password.fill('vivid birch spindle lunar otter')
+    await expect(button(action)).toBeEnabled()
+    await password.press('Enter')
+    await expect(page.getByText(email)).toBeVisible()
+  }
+  const empty = page.getByText('No projects yet')
+  const login = page.getByRole('heading', { name: 'Welcome back' })
+  const first = page.getByRole('group', { name: 'First setup' })
+  await page.goto('/')
+  await signIn('Create account')
+  await expect(first).toContainText('Completed')
+  await expect(empty).toBeVisible()
+  await button('Sign out').click()
+  await expect(login).toBeVisible()
+  await signIn('Sign in')
+  await expect(empty).toBeVisible()
+  await expect(first).toHaveCount(0)
+
+  const name = page.getByLabel('Project name')
+  await button('New project').click()
+  await name.fill('Discarded')
+  await button('Cancel').click()
+  await expect(empty).toBeVisible()
+  await button('New project').click()
+  await expect(name).toHaveValue('')
+  await name.fill('Orchard')
+  await page.getByLabel('Allowed domains').fill('EXAMPLE.ORG')
+  await button('Create project').click()
+  await expect(page.getByRole('heading', { name: 'Project created' })).toBeVisible()
+  await expect(page.getByText('example.org', { exact: true })).toBeVisible()
+  await button('View projects').click()
+  const projects = page.getByRole('listitem')
+  await expect(projects).toHaveCount(1)
+  await expect(projects).toContainText('Orchard')
+  await page.goto('/projects')
+  await expect(projects).toContainText('Orchard')
+  await button('Sign out').click()
+  await expect(login).toBeVisible()
+  await page.goBack()
+  await expect(login).toBeVisible()
+  await expect(page.getByText(email)).toHaveCount(0)
+  await expect(page.getByText('Orchard')).toHaveCount(0)
+  await signIn('Sign in')
+  await expect(projects).toHaveCount(1)
+  await expect(projects).toContainText('Orchard')
+  expect(errors).toEqual([])
+})

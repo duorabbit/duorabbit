@@ -5,5 +5,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["*.ts", "*.mts", "tests"]
+  "include": ["*.ts", "*.mts", "tests", "isolated"]
 }

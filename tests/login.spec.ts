@@ -1,0 +1,189 @@
+import { serveAccountPage } from './account-page'
+import { expect, test, type Page } from '@playwright/test'
+
+const email = 'owner@example.org'
+const password = ' keep spaces '
+const unauthorized = { status: 401, json: { code: 'unauthenticated' } }
+test.use({ locale: 'uk-UA' })
+test.beforeEach(async ({ page }) => {
+  await page.route('/api/setup', (route) => route.fulfill({ json: { needed: false } }))
+  await page.route('/api/me', (route) => route.fulfill(unauthorized))
+  await page.route('/api/projects', (route) => route.fulfill({ json: [] }))
+  await page.route('/api/login', (route) => route.abort())
+})
+
+async function fill(page: Page) {
+  await page.goto('/')
+  await expect(page.getByLabel('Email')).toBeVisible()
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password', { exact: true }).fill(password)
+}
+
+test('Enter signs in once and waits for a fresh session after changing theme', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await fill(page)
+  const pass = page.getByLabel('Password', { exact: true })
+  await expect(pass).toHaveAttribute('autocomplete', 'current-password')
+  await expect(page.getByLabel('Email')).toHaveAttribute('autocomplete', 'username')
+  await page.getByRole('button', { name: 'Show password' }).click()
+  await expect(pass).toHaveAttribute('type', 'text')
+  await page.getByRole('button', { name: 'Hide password' }).click()
+  await page.getByRole('button', { name: 'Theme' }).click()
+  await page.getByRole('menuitemradio', { name: 'Dark' }).click()
+  await expect(pass).toHaveValue(password)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  const posts: unknown[] = []
+  await page.route('/api/login', (route) => {
+    posts.push(route.request().postDataJSON())
+    return route.fulfill({ json: { email } })
+  })
+  const ready = Promise.withResolvers<undefined>()
+  await page.route('/api/me', async (route) => {
+    await ready.promise
+    await route.fulfill({ json: { email } })
+  })
+  const checking = page.waitForRequest('**/api/me')
+  await pass.press('Enter')
+  await checking
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('button', { name: 'Sign in' })).toBeDisabled()
+  const projects = page.getByRole('heading', { name: 'Projects', exact: true })
+  await expect(projects).toHaveCount(0)
+  ready.resolve(undefined)
+  await expect(projects).toBeVisible()
+  expect(posts).toEqual([{ email, password }])
+  await expect(page).toHaveURL('/')
+})
+
+test('validation and credential errors keep focus and values on the form', async ({ page }) => {
+  let attempts = 0
+  await page.route('/api/login', (route) => {
+    attempts++
+    return route.fulfill({ status: 401, json: { code: 'invalid_credentials' } })
+  })
+  await page.goto('/account')
+  const submit = page.getByRole('button', { name: 'Sign in' })
+  const address = page.getByLabel('Email')
+  const pass = page.getByLabel('Password', { exact: true })
+  const error = page.getByRole('alert')
+  await address.fill('invalid')
+  await submit.click()
+  await expect(error).toHaveText('Enter a valid email address.')
+  await expect(address).toBeFocused()
+  await address.fill(email)
+  await submit.click()
+  await expect(error).toHaveText('Enter your password.')
+  await expect(pass).toBeFocused()
+  expect(attempts).toBe(0)
+  await pass.fill(password)
+  for (const value of [email, 'unknown@example.org']) {
+    await address.fill(value)
+    await submit.click()
+    await expect(error).toHaveText('Incorrect email or password.')
+    await expect(pass).toBeFocused()
+    await expect(pass).toHaveValue(password)
+    await expect(page).toHaveURL('/account')
+  }
+  expect(attempts).toBe(2)
+})
+
+test('Retry-After prevents attempts until each deadline', async ({ page }) => {
+  await page.clock.install()
+  const limits = ['2', '1']
+  await page.route('/api/login', (route) =>
+    route.fulfill({
+      status: 429,
+      headers: { 'Retry-After': limits.shift() ?? '0' },
+      json: { code: 'too_many_attempts' },
+    }),
+  )
+  await fill(page)
+  const submit = page.getByRole('button', { name: 'Sign in' })
+  for (const message of [
+    'Too many attempts. Try again in 2 seconds.',
+    'Too many attempts. Try again in 1 second.',
+  ]) {
+    await submit.click()
+    await expect(page.getByRole('alert')).toHaveText(message)
+    await expect(submit).toBeDisabled()
+    await page.clock.fastForward(1000)
+    if (limits.length) {
+      await expect(page.getByRole('alert')).toHaveText('Too many attempts. Try again in 1 second.')
+      await expect(submit).toBeDisabled()
+      await page.clock.fastForward(1000)
+    }
+    await expect(submit).toBeEnabled()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+  }
+})
+
+test('a rejected session cookie explains how to sign in again', async ({ page }) => {
+  await fill(page)
+  await page.route('/api/login', (route) => route.fulfill({ json: { email } }))
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByRole('alert')).toContainText(/HTTPS.*cookies/)
+  await expect(page.getByLabel('Password', { exact: true })).toHaveValue(password)
+  await expect(page.getByRole('button', { name: 'Sign in' })).toBeEnabled()
+})
+
+for (const failure of ['disconnect', 'server', 'lost login response']) {
+  test(`retry only checks the session after ${failure}`, async ({ page }) => {
+    await fill(page)
+    let posts = 0
+    await page.route('/api/login', (route) => {
+      posts++
+      return failure === 'lost login response' ? route.abort() : route.fulfill({ json: { email } })
+    })
+    await page.route('/api/me', (route) => route.fulfill({ json: { email } }))
+    await page.route(
+      '/api/me',
+      (route) =>
+        failure === 'server'
+          ? route.fulfill({ status: 503, json: { code: 'internal_error' } })
+          : route.abort(),
+      { times: 1 },
+    )
+    await page.getByRole('button', { name: 'Sign in' }).click()
+    await expect(page.getByRole('alert')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible()
+    expect(posts).toBe(1)
+  })
+}
+
+test('reconnecting never submits an offline sign-in', async ({ page, context }) => {
+  await fill(page)
+  let attempts = 0
+  await page.route('/api/login', (route) => {
+    attempts++
+    return route.fulfill({ status: 503, json: { code: 'unexpected' } })
+  })
+  await context.setOffline(true)
+  const submit = page.getByRole('button', { name: 'Sign in' })
+  await submit.click()
+  await expect(page.getByRole('alert')).toHaveText('You’re offline.')
+  await context.setOffline(false)
+  await expect(submit).toBeEnabled()
+  expect(attempts).toBe(0)
+  await submit.click()
+  await expect(page.getByRole('alert')).toHaveText('The server could not complete the request.')
+  expect(attempts).toBe(1)
+})
+
+test('warn before typing on remote HTTP only', async ({ page, baseURL }) => {
+  await serveAccountPage(page, baseURL, 'login')
+  for (const origin of [
+    'http://analytics.example',
+    'https://analytics.example',
+    'http://localhost',
+    'http://127.0.0.2',
+    'http://[::1]',
+  ]) {
+    await page.goto(origin)
+    await expect(page.getByLabel('Email')).toBeVisible()
+    await expect(page.getByText(/HTTPS.*password.*cookie/)).toHaveCount(
+      origin === 'http://analytics.example' ? 1 : 0,
+    )
+  }
+})

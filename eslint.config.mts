@@ -1,9 +1,48 @@
+import { createTypeScriptImportResolver } from 'eslint-import-resolver-typescript'
+import { importX } from 'eslint-plugin-import-x'
+import vueParser from 'vue-eslint-parser'
 import tseslint from 'typescript-eslint'
 import withNuxt from './frontend/.nuxt/eslint.config.mjs'
 
 const files = ['**/*.{ts,mts,vue}']
 
+const modules = ['account', 'projects', 'settings'].map((name) => 'modules/' + name)
+
 export default withNuxt(
+  {
+    files: ['frontend/app/**/*.{ts,vue}'],
+    plugins: { 'import-x': importX },
+    settings: {
+      'import-x/resolver-next': [
+        createTypeScriptImportResolver({
+          project: 'frontend/.nuxt/tsconfig.app.json',
+          extensions: ['.ts', '.vue', '.json', '.js'],
+        }),
+      ],
+      'import-x/extensions': ['.ts', '.vue'],
+      'import-x/parsers-next': [
+        { parser: tseslint.parser, extensions: ['.ts'] },
+        { parser: vueParser, extensions: ['.vue'] },
+      ],
+    },
+    rules: {
+      'import-x/no-cycle': 'error',
+      'import-x/no-restricted-paths': [
+        'error',
+        {
+          basePath: 'frontend/app',
+          zones: [
+            { target: 'shared', from: ['modules', 'pages', 'layouts', 'plugins', 'app.vue'] },
+            { target: 'modules', from: ['pages', 'layouts', 'plugins', 'app.vue'] },
+            ...modules.flatMap((from) => [
+              { target: ['pages', 'layouts', 'plugins', 'app.vue'], from, except: ['index.ts'] },
+              { target: modules.filter((other) => other !== from), from },
+            ]),
+          ],
+        },
+      ],
+    },
+  },
   // Only the rules: the parsers stay those of Nuxt, which also read Vue.
   ...tseslint.configs.strictTypeChecked.map(({ rules = {} }) => ({ files, rules })),
   { files, languageOptions: { parserOptions: { projectService: true } } },

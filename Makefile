@@ -82,6 +82,8 @@ check:
 	@$(SQLC) diff || { \
 		echo 'The generated code does not match the SQL: run "make generate" and commit the result.'; \
 		exit 1; }
+	bun tools/messages.mjs
+	bun test tools/messages.test.mjs
 	bun --bun oxfmt --check
 # The type check writes frontend/.nuxt, and ESLint reads its configuration from there.
 	bun --bun run --cwd frontend nuxt typecheck
@@ -94,3 +96,5 @@ check:
 e2e: build
 	bun --bun playwright install chromium
 	bun --bun playwright test
+	bun --bun playwright test --config frontend/test --output test-results/messages
+	bun --bun playwright test --config isolated --output test-results/isolated

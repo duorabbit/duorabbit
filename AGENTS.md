@@ -43,7 +43,9 @@ backend/                the Go module
 frontend/               the dashboard, a workspace of the root package.json
   app/contract.gen.ts   the TypeScript types generated from the contract
 packages/tracker/       the script at /script.js, also a workspace
-tests/                  the end-to-end tests of a running server
+tests/                  general end-to-end tests for any running server
+isolated/               first setup and real writes on a disposable server
+frontend/test/          message tests with a test catalog
 tools/                  a Go module for each tool that the Makefile runs, with its version
 playwright.config.ts    starts bin/duorabbit for them, or takes the address of another server
 eslint.config.mts       the lint rules for all TypeScript and Vue, also outside frontend/
@@ -55,7 +57,8 @@ eslint.config.mts       the lint rules for all TypeScript and Vue, also outside 
 ## Commands
 
 - `make run` starts the server on 127.0.0.1:8090 with its data in `data/`. It serves the dashboard and
-  the tracker of the last `make build`.
+  the tracker of the last `make build`. Create the owner account there before making the server
+  reachable over the network. Whoever completes setup first owns the server.
 - `bun run dev` starts the development server of the dashboard. It passes `/api` on to the server of
   `make run` on 127.0.0.1:8090. It empties the built dashboard: run `make build` again before you look
   at the page through the Go server.
@@ -71,11 +74,11 @@ eslint.config.mts       the lint rules for all TypeScript and Vue, also outside 
 - `make e2e` builds the binary, installs Chromium and runs the end-to-end tests. The binary gets a free
   port and a temporary data directory, so a running `make run` is not in the way. On Linux Chromium
   needs system libraries: the `README.md` has the command.
-- `SERVER_ADDR=127.0.0.1:8090 bun --bun playwright test` runs the same tests against a server that is
+- `SERVER_ADDR=127.0.0.1:8090 bun --bun playwright test` runs only the general suite against a server that is
   already there and starts nothing; `make e2e` has to run once before it, for the packages and Chromium.
   CI does this with the container of `compose.yaml`.
 - `VERSION=$(git describe --tags --always --dirty) docker compose up --build` runs the container with
-  the version of the checkout. Without `VERSION` the dashboard shows `dev`.
+  the version of the checkout. Check it with `GET /api/version`. Without `VERSION` the API returns `dev`.
 
 Commands that need JavaScript packages install them from `bun.lock` themselves, and the tools for Go
 run through `go tool` at the version in `tools/<tool>/go.mod`.
@@ -156,7 +159,12 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
   a change of the internal structure.
 - `tests/` covers what a browser or an HTTP client sees. These tests know the address of the server and
   nothing else about it: the same ones run against the binary and the container. They leave no trace
-  there, because the address can be the one of a server in use.
+  there, because the address can be the one of a server in use. Intercept writes before they leave
+  the browser, even when testing against the container.
+- `make e2e` and CI also run `frontend/test/` and `isolated/` separately. Only `isolated/` may create
+  an owner, change sessions or save projects on a real server. Each test starts its own binary on a
+  free loopback port, takes the address from its output and removes its temporary data after shutdown.
+  Never take the address for writes from `SERVER_ADDR`.
 - Go tests cover the rest: the API with a fresh database for each test, because the first setup works only
   once, and also settings, storage, logs, the stop. They start the whole program through
   `run`, with their own environment, data directory and dashboard files, and talk to it over real HTTP.
