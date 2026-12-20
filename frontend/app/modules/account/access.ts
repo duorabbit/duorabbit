@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { onlineManager, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { ApiError, requestErrorKey, bindSession } from '~/shared/api'
 import { getSetup, getMe } from './requests'
 import { t } from '~/shared/i18n'
@@ -60,6 +60,7 @@ export function useAccess() {
     })
   }
   function reset() {
+    waiting.value = false
     void client.cancelQueries({ queryKey: accountKeys.access() })
     clearPrivateData()
   }
@@ -107,11 +108,29 @@ export function useAccess() {
       return current
     },
   })
+  const online = ref(navigator.onLine)
   const hidden = ref(document.hidden)
   const suspended = ref(false)
+  const waiting = ref(false)
   const masked = computed(
-    () => query.data.value?.screen === 'projects' && (hidden.value || query.isFetching.value),
+    () =>
+      query.data.value?.screen === 'projects' &&
+      (hidden.value ||
+        suspended.value ||
+        waiting.value ||
+        query.isFetching.value ||
+        query.isError.value),
   )
+  // Reconnecting must not resume stale reads or paused retries before access is verified.
+  onlineManager.setEventListener((setOnline) =>
+    watchEffect(() => {
+      setOnline(online.value && !masked.value && query.data.value?.screen === 'projects')
+    }),
+  )
+  function connectivityChanged() {
+    online.value = navigator.onLine
+    if (online.value && waiting.value) resume()
+  }
   function visibilityChanged() {
     hidden.value = document.hidden
     if (!hidden.value && query.data.value?.screen === 'projects') resume()
@@ -120,10 +139,17 @@ export function useAccess() {
     suspended.value = true
   }
   function resume() {
-    void query.refetch()
     suspended.value = false
+    if (hidden.value || query.isError.value || query.isFetching.value) return
+    waiting.value = !navigator.onLine
+    if (!waiting.value) retry()
+  }
+  function retry() {
+    void query.refetch({ cancelRefetch: false })
   }
   onMounted(() => {
+    window.addEventListener('online', connectivityChanged)
+    window.addEventListener('offline', connectivityChanged)
     document.addEventListener('visibilitychange', visibilityChanged)
     window.addEventListener('pagehide', suspend)
     window.addEventListener('popstate', resume)
@@ -135,6 +161,8 @@ export function useAccess() {
   onUnmounted(() => {
     controller.abort()
     channel.close()
+    window.removeEventListener('online', connectivityChanged)
+    window.removeEventListener('offline', connectivityChanged)
     document.removeEventListener('visibilitychange', visibilityChanged)
     window.removeEventListener('pagehide', suspend)
     window.removeEventListener('popstate', resume)
@@ -142,10 +170,11 @@ export function useAccess() {
   })
 
   const access = computed(() => {
-    if (suspended.value || (query.isFetching.value && !masked.value)) return
-    const error = query.error.value
-    if (!error) return query.data.value
-    return { screen: 'error', message: requestErrorKey(error) } as const
+    if (query.data.value?.screen === 'projects') return query.data.value
+    if (!query.isFetching.value && !query.isError.value && !suspended.value) return query.data.value
   })
-  return { access, masked, session, retry: resume }
+  const error = computed(() =>
+    query.isError.value && !query.isFetching.value ? requestErrorKey(query.error.value) : undefined,
+  )
+  return { access, masked, session, retry, online, error }
 }

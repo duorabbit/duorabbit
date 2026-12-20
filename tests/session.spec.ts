@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
 const owner = 'owner@example.org'
 const expired = { status: 401, json: { code: 'unauthenticated' } }
@@ -68,16 +68,9 @@ test('returning to a background tab keeps private data hidden until a fresh chec
     await ready.promise
     await route.fulfill(expired)
   })
-  // Headless Chromium keeps every tab visible.
-  async function setHidden(hidden: boolean) {
-    await page.evaluate((value) => {
-      Object.defineProperty(document, 'hidden', { configurable: true, value })
-      document.dispatchEvent(new Event('visibilitychange'))
-    }, hidden)
-  }
-  await setHidden(true)
+  await setHidden(page, true)
   await expect(page.getByText(owner)).toBeHidden()
-  await setHidden(false)
+  await setHidden(page, false)
   await expect(page.getByRole('status')).toHaveText('Loading…')
   await expect(page.getByText(owner)).toBeHidden()
   ready.resolve(undefined)
@@ -245,4 +238,163 @@ test('a delayed sign-out signal cannot end the next session', async ({ page, con
   expect(await replay.evaluate((send) => send())).toBeGreaterThan(0)
   await page.getByRole('button', { name: 'New project' }).click()
   await expect(page.getByLabel('Project name')).toBeVisible()
+})
+
+for (const width of [320, 1280]) {
+  test(`offline editing and history preserve the draft at ${String(width)}px`, async ({
+    page,
+    context,
+  }) => {
+    await page.setViewportSize({ width, height: 568 })
+    await page.goto('/')
+    await page.getByRole('button', { name: 'New project' }).click()
+    const name = page.getByLabel('Project name')
+    await name.fill('Private')
+    const requests: string[] = []
+    page.on('request', (request) => {
+      if (request.url().includes('/api/'))
+        requests.push(request.method() + ' ' + new URL(request.url()).pathname)
+    })
+    await context.setOffline(true)
+    const offline = page.getByRole('status').filter({ hasText: /^Offline$/ })
+    await expect(offline).toBeInViewport()
+    await expect(name).toBeFocused()
+    await name.press('End')
+    await name.pressSequentially(' draft')
+    await page.evaluate(() => {
+      history.pushState({}, '', '#draft')
+      window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
+    })
+    await expect(name).toBeHidden()
+    await page.evaluate(() =>
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })),
+    )
+    await page.goBack()
+    await expect(name).toBeHidden()
+    await expect(offline).toBeVisible()
+    expect(requests).toEqual([])
+    await context.setOffline(false)
+    await expect(name).toBeVisible()
+    await expect(name).toHaveValue('Private draft')
+    await expect(offline).toHaveCount(0)
+    expect(requests).toEqual(['GET /api/setup', 'GET /api/me'])
+  })
+}
+
+// Headless Chromium keeps every tab visible.
+async function setHidden(page: Page, hidden: boolean) {
+  await page.evaluate((value) => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, hidden)
+}
+
+for (const width of [320, 1280]) {
+  test(`returning offline waits for manual access recovery before refreshing stale data at ${String(width)}px`, async ({
+    page,
+    context,
+  }) => {
+    await page.setViewportSize({ width, height: 568 })
+    await page.clock.setFixedTime(new Date('2026-01-01T00:00:00Z'))
+    await page.goto('/')
+    await page.getByRole('button', { name: 'New project' }).click()
+    const name = page.getByLabel('Project name')
+    await name.fill('My draft')
+    const requests: string[] = []
+    page.on('request', (request) => {
+      if (request.url().includes('/api/')) requests.push(new URL(request.url()).pathname)
+    })
+    await page.route('/api/me', (route) => route.fulfill({ status: 503 }), { times: 1 })
+    await setHidden(page, true)
+    await context.setOffline(true)
+    await page.clock.setFixedTime(new Date('2026-01-01T00:02:00Z'))
+    await setHidden(page, false)
+    await expect(name).toBeHidden()
+    await expect(page.getByRole('status')).toHaveText('Offline')
+    expect(requests).toEqual([])
+    await context.setOffline(false)
+    await expect(page.getByRole('alert')).toContainText('could not complete')
+    await context.setOffline(true)
+    await expect(page.getByRole('status')).toHaveText('Offline')
+    await context.setOffline(false)
+    await expect(page.getByRole('status')).toHaveCount(0)
+    await expect(name).toBeHidden()
+    expect(requests).toEqual(['/api/setup', '/api/me'])
+    const retry = page.getByRole('button', { name: 'Try again' })
+    await expect(retry).toBeFocused()
+    await retry.press('Enter')
+    await expect(name).toBeVisible()
+    await expect(name).toHaveValue('My draft')
+    await expect
+      .poll(() => requests)
+      .toEqual(['/api/setup', '/api/me', '/api/setup', '/api/me', '/api/projects'])
+  })
+}
+
+for (const outcome of ['expired', 'changed']) {
+  test(`reconnecting with the session ${outcome} discards the masked draft`, async ({
+    page,
+    context,
+  }) => {
+    await page.goto('/')
+    const create = page.getByRole('button', { name: 'New project' })
+    await create.click()
+    const name = page.getByLabel('Project name')
+    await name.fill('Private draft')
+    await context.setOffline(true)
+    await setHidden(page, true)
+    await setHidden(page, false)
+    await expect(name).toBeHidden()
+    await page.route(
+      '/api/me',
+      (route) =>
+        route.fulfill(outcome === 'expired' ? expired : { json: { email: 'another@example.org' } }),
+      { times: 1 },
+    )
+    await context.setOffline(false)
+    if (outcome === 'expired') {
+      await expect(page.getByLabel('Email')).toBeVisible()
+      await expect(name).toHaveCount(0)
+      await page.route('/api/login', (route) => route.fulfill({ json: { email: owner } }))
+      await page.getByLabel('Email').fill(owner)
+      await page.getByLabel('Password', { exact: true }).fill('example password')
+      await page.getByRole('button', { name: 'Sign in' }).click()
+    } else await expect(page.getByText('another@example.org')).toBeVisible()
+    await create.click()
+    await expect(name).toHaveValue('')
+  })
+}
+
+test('a paused project retry waits for the access response after reconnect', async ({
+  page,
+  context,
+}) => {
+  await page.clock.install()
+  let reads = 0
+  await page.route('/api/projects', (route) => {
+    reads++
+    return reads === 1 ? route.fulfill({ status: 503 }) : route.fulfill({ json: [] })
+  })
+  const failed = page.waitForResponse('**/api/projects')
+  await page.goto('/')
+  await failed
+  await context.setOffline(true)
+  await setHidden(page, true)
+  await page.clock.fastForward(2000)
+  await setHidden(page, false)
+  await expect(page.getByRole('status')).toHaveText('Offline')
+  const release = Promise.withResolvers<undefined>()
+  await page.route('/api/me', async (route) => {
+    await release.promise
+    await route.fulfill({ json: { email: owner } })
+  })
+  const checking = page.waitForRequest('**/api/me')
+  await context.setOffline(false)
+  await checking
+  await page.clock.fastForward(2000)
+  await expect(page.getByText(owner)).toBeHidden()
+  expect(reads).toBe(1)
+  release.resolve(undefined)
+  await expect(page.getByText('No projects yet')).toBeVisible()
+  expect(reads).toBe(2)
 })
