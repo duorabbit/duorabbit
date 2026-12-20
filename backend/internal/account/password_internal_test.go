@@ -110,11 +110,14 @@ func TestVerifyUsesParametersFromPHC(t *testing.T) {
 	}
 }
 
-func TestVerifyDummyNeverMatches(t *testing.T) {
+func TestDummyCostsAsMuchAsAHashAndNeverMatches(t *testing.T) {
 	t.Parallel()
 	got, err := newHasher().verify(t.Context(), dummyPHC(), "correct horse")
 	if err != nil || got {
 		t.Errorf("verify(dummyPHC) = %v, %v; want false, nil", got, err)
+	}
+	if phcMatches(t, dummyPHC(), "correct horse") { // also stops at other parameters than those of a hash
+		t.Error("the dummy matches a password")
 	}
 }
 

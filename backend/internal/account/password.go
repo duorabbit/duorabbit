@@ -59,7 +59,8 @@ func encodePHC(salt, key []byte) string {
 		base64.RawStdEncoding.EncodeToString(salt), base64.RawStdEncoding.EncodeToString(key))
 }
 
-// dummyPHC is verified for an unknown address, so a missing account costs as much as a wrong password.
+// dummyPHC is verified for an unknown address and for a user without a password, so both cost as much as a
+// wrong password.
 func dummyPHC() string { return encodePHC(make([]byte, saltLen), make([]byte, argonKeyLen)) }
 
 const (

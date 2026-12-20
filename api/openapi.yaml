@@ -65,6 +65,51 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/User' }
         default: { $ref: '#/components/responses/Error' }
+  /api/login:
+    post:
+      operationId: logIn
+      summary: Sign in on one more device
+      description: |
+        The other sessions go on. A wrong password and an unknown address fail alike, with
+        `invalid_credentials`.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Credentials' }
+      responses:
+        '200':
+          description: The user is signed in.
+          headers:
+            Set-Cookie:
+              description: The cookie of the new session.
+              required: true
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/logout:
+    post:
+      operationId: logOut
+      summary: Sign out on this device
+      description: Ends the session of the cookie. Without a live session it succeeds too.
+      security: []
+      parameters:
+        - name: __Host-session
+          in: cookie
+          x-go-name: Session
+          schema: { type: string }
+      responses:
+        '204':
+          description: Nobody is signed in with this cookie.
+          headers:
+            Set-Cookie:
+              description: Removes the cookie.
+              required: true
+              schema: { type: string }
+        default: { $ref: '#/components/responses/Error' }
   /api/me:
     get:
       operationId: getMe
@@ -139,6 +184,7 @@ components:
               another type.
             - `request_too_large` (413): the JSON does not end within 64 KiB.
             - `unauthenticated` (401): there is no session, or it has ended.
+            - `invalid_credentials` (401): no user has this address and this password.
             - `already_set_up` (409): the first user exists.
             - `invalid_email` (400): not a plain ASCII address with a dot in its domain, or longer than
               254 characters.
@@ -151,6 +197,7 @@ components:
             - invalid_request
             - request_too_large
             - unauthenticated
+            - invalid_credentials
             - already_set_up
             - invalid_email
             - invalid_password

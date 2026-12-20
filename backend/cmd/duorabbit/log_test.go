@@ -136,18 +136,37 @@ func TestLogSaysNothingOfAnAccount(t *testing.T) {
 	setUp(setup, nil)
 	call(t, "GET", p.url+"/api/me", "", sessionOf(created))
 	call(t, "GET", p.url+"/api/me", "", http.Header{"Cookie": {"__Host-session=secret"}})
+	logIn := func(body string) reply { return call(t, "POST", p.url+"/api/login", body, nil) }
+	for body, want := range map[string]int{
+		strings.TrimSuffix(setup, `"}`):                          http.StatusBadRequest,
+		strings.Replace(setup, "secret@", "other.secret@", 1):    http.StatusUnauthorized,
+		`{"email":"secret@example.com","password":"secret cow"}`: http.StatusUnauthorized,
+	} {
+		if got := logIn(body); got.status != want {
+			t.Errorf("%s = %d, want %d", got.request, got.status, want)
+		}
+	}
+	another := logIn(setup)
+	for _, header := range []http.Header{sessionOf(another), {"Cookie": {"__Host-session=secret"}}} {
+		call(t, "POST", p.url+"/api/logout", "", header)
+	}
 
 	// The errors of a broken database are the ones that nobody expects.
 	changeSQLite(t, dir, "DROP TABLE auth_sessions; DROP TABLE users")
 	const failed = `{"code":"internal_error"}`
 	wantReply(t, call(t, "GET", p.url+"/api/me", "", sessionOf(created)), http.StatusInternalServerError, failed)
 	wantReply(t, setUp(setup, nil), http.StatusInternalServerError, failed)
+	wantReply(t, logIn(setup), http.StatusInternalServerError, failed)
+	wantReply(t, call(t, "POST", p.url+"/api/logout", "", sessionOf(created)), http.StatusInternalServerError, failed)
 
 	log := p.stop()
 	wantAll(t, log, `level=ERROR msg="request failed" type="*fmt.wrapError: `, "*sqlite.Error",
-		"route=/api/me status=401", "route=/api/me status=500")
-	token := strings.TrimPrefix(sessionOf(created).Get("Cookie"), "__Host-session=")
-	wantNone(t, log, "secret", token, "no such table", "127.0.0.1")
+		"route=/api/me status=401", "route=/api/me status=500",
+		"route=/api/login status=200", "route=/api/login status=401", "route=/api/logout status=204")
+	wantNone(t, log, "secret", "no such table", "127.0.0.1")
+	for _, signedIn := range []reply{created, another} {
+		wantNone(t, log, strings.TrimPrefix(sessionOf(signedIn).Get("Cookie"), "__Host-session="))
+	}
 }
 
 func TestPanicFailsOnlyItsOwnRequest(t *testing.T) {

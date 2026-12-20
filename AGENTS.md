@@ -142,9 +142,11 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
   They do not need a built dashboard.
 - One exception is `startWithTestRoute`: the HTTP server with one more route, for a request that is
   slower than any real route or that fails. `serveTestRoute` is the same on the real network, with the
-  log. What a real route can show is tested through `run`.
+  log. `startInMemory` gives the real routes to a test that needs fake time, such as 30 days without a
+  request. What a real route can show in real time is tested through `run`.
 - The other exception is the tests inside `backend/internal/account`, only for what no answer shows: the
-  format of a hash, the queue for hashing, how a token is stored, the long lists of addresses and passwords.
+  format of a hash, the queue for hashing, how a token is stored, the long lists of addresses and passwords,
+  which logins cost a hash, a password that changes during a login, the removal of ended sessions.
 - A test of an exit code or a signal starts the program as a process of its own, with `startProcess` or,
   if the program must refuse to start, with `programProcess`.
 - The databases in tests are real, in a temporary directory.

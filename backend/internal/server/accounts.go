@@ -28,18 +28,43 @@ func (a api) SetUp(ctx context.Context, request contract.SetUpRequestObject) (co
 	}, nil
 }
 
+func (a api) LogIn(ctx context.Context, request contract.LogInRequestObject) (contract.LogInResponseObject, error) {
+	user, token, err := a.accounts.LogIn(ctx, request.Body.Email, request.Body.Password, now())
+	if err != nil {
+		return nil, fmt.Errorf("log in: %w", err)
+	}
+	return contract.LogIn200JSONResponse{
+		Body:    contract.User{Email: user.Email},
+		Headers: contract.LogIn200ResponseHeaders{SetCookie: sessionCookie(token)},
+	}, nil
+}
+
+func (a api) LogOut(ctx context.Context, request contract.LogOutRequestObject) (contract.LogOutResponseObject, error) {
+	if token := request.Params.Session; token != nil {
+		if err := a.accounts.DeleteSession(ctx, *token); err != nil {
+			return nil, fmt.Errorf("log out: %w", err)
+		}
+	}
+	return contract.LogOut204Response{Headers: contract.LogOut204ResponseHeaders{SetCookie: sessionCookie("")}}, nil
+}
+
 func (a api) GetMe(ctx context.Context, _ contract.GetMeRequestObject) (contract.GetMeResponseObject, error) {
 	return contract.GetMe200JSONResponse{Email: signedIn(ctx).Email}, nil
 }
 
 const sessionCookieName = "__Host-session"
 
+// sessionCookie without a token removes the cookie. Chromium ignores that if the attributes are not the same.
 func sessionCookie(token string) string {
+	maxAge := int(account.SessionMaxAge.Seconds())
+	if token == "" {
+		maxAge = -1 // written as Max-Age=0
+	}
 	return (&http.Cookie{
 		Name:     sessionCookieName,
 		Value:    token,
 		Path:     "/",
-		MaxAge:   int(account.SessionMaxAge.Seconds()),
+		MaxAge:   maxAge,
 		HttpOnly: true,
 		Secure:   true,
 		SameSite: http.SameSiteLaxMode,
@@ -61,7 +86,7 @@ func signedIn(ctx context.Context) account.User {
 // nothing of its security, so whatever is missing here stays closed.
 func needsNoSession(operation string) bool {
 	switch operation {
-	case "GetVersion", "GetSetup", "SetUp":
+	case "GetVersion", "GetSetup", "SetUp", "LogIn", "LogOut":
 		return true
 	default:
 		return false

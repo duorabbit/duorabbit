@@ -92,6 +92,8 @@ func operationError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, account.ErrNoSession):
 		writeError(w, http.StatusUnauthorized, contract.Unauthenticated)
+	case errors.Is(err, account.ErrInvalidCredentials):
+		writeError(w, http.StatusUnauthorized, contract.InvalidCredentials)
 	case errors.Is(err, account.ErrAlreadySetUp):
 		writeError(w, http.StatusConflict, contract.AlreadySetUp)
 	case errors.Is(err, account.ErrInvalidEmail):

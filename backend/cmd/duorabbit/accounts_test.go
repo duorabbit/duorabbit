@@ -9,16 +9,22 @@ import (
 	"maps"
 	"net/http"
 	"os"
+	"reflect"
 	"regexp"
 	"strings"
 	"sync"
 	"testing"
 	"testing/fstest"
+	"testing/synctest"
+	"time"
 )
 
 const (
 	me       = `{"email":"me@example.com"}`
 	setupFor = `{"email":"me@example.com","password":"correct horse"}`
+
+	unauthenticated = `{"code":"unauthenticated"}`
+	day             = 24 * time.Hour
 )
 
 func TestSetupCreatesTheFirstUserAndSignsThemIn(t *testing.T) {
@@ -29,12 +35,7 @@ func TestSetupCreatesTheFirstUserAndSignsThemIn(t *testing.T) {
 
 	created := call(t, "POST", p.url+"/api/setup", `{"email":" Me@Example.COM ","password":"correct horse"}`, nil)
 	wantReply(t, created, http.StatusCreated, me)
-	cookie := created.header.Get("Set-Cookie")
-	attributes := regexp.MustCompile(
-		`^__Host-session=[\w-]{43}; Path=/; Max-Age=7776000; HttpOnly; Secure; SameSite=Lax$`)
-	if !attributes.MatchString(cookie) {
-		t.Errorf("the cookie is %q, want %s", cookie, attributes)
-	}
+	wantNewSession(t, created)
 	wantReply(t, call(t, "GET", p.url+"/api/setup", "", nil), http.StatusOK, `{"needed":false}`)
 	wantReply(t, call(t, "GET", p.url+"/api/me", "", sessionOf(created)), http.StatusOK, me)
 
@@ -42,6 +43,122 @@ func TestSetupCreatesTheFirstUserAndSignsThemIn(t *testing.T) {
 	p = startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
 	wantReply(t, call(t, "GET", p.url+"/api/setup", "", nil), http.StatusOK, `{"needed":false}`)
 	wantReply(t, call(t, "GET", p.url+"/api/me", "", sessionOf(created)), http.StatusOK, me)
+}
+
+func TestLogInStartsOneMoreSession(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	p := startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
+	first := call(t, "POST", p.url+"/api/setup", setupFor, nil)
+	otherSpelling := strings.Replace(setupFor, "me@example.com", " Me@Example.COM ", 1)
+	second := call(t, "POST", p.url+"/api/login", otherSpelling, sessionOf(first))
+	wantReply(t, second, http.StatusOK, me)
+	wantNewSession(t, second)
+
+	p.stop()
+	p = startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
+	third := call(t, "POST", p.url+"/api/login", setupFor, nil)
+	wantReply(t, third, http.StatusOK, me)
+	wantNewSession(t, third)
+	for _, signedIn := range []reply{first, second, third} {
+		wantReply(t, call(t, "GET", p.url+"/api/me", "", sessionOf(signedIn)), http.StatusOK, me)
+	}
+}
+
+func TestRefusedLogInDoesNotTellWhy(t *testing.T) {
+	t.Parallel()
+	p := startProgram(t, map[string]string{}, fstest.MapFS{})
+	wantReply(t, call(t, "POST", p.url+"/api/setup", setupFor, nil), http.StatusCreated, me)
+	refused := func(body string) reply {
+		got := call(t, "POST", p.url+"/api/login", body, nil)
+		wantReply(t, got, http.StatusUnauthorized, `{"code":"invalid_credentials"}`)
+		got.header.Del("Date")
+		return got
+	}
+	wrongPassword := refused(`{"email":"me@example.com","password":"wrong horse battery"}`)
+	for _, body := range []string{
+		strings.Replace(setupFor, "me@", "nobody@", 1),
+		strings.Replace(setupFor, "me@example.com", "me", 1), // nobody can have this address or these passwords
+		`{"email":"me@example.com","password":"1234567"}`,
+		`{}`,
+	} {
+		if got := refused(body); !reflect.DeepEqual(got.header, wrongPassword.header) {
+			t.Errorf("%s has the headers %v, want %v", got.request, got.header, wrongPassword.header)
+		}
+	}
+}
+
+func TestLogOutEndsOnlyTheSessionOfTheCookie(t *testing.T) {
+	t.Parallel()
+	p := startProgram(t, map[string]string{}, fstest.MapFS{})
+	laptop := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
+	phone := sessionOf(call(t, "POST", p.url+"/api/login", setupFor, nil))
+	for _, header := range []http.Header{
+		nil,
+		{"Cookie": {"__Host-session="}},
+		{"Cookie": {"__Host-session=%zz"}},
+		laptop,
+		laptop, // once more
+	} {
+		got := call(t, "POST", p.url+"/api/logout", "", header)
+		if got.status != http.StatusNoContent || got.body != "" || got.header.Get("Cache-Control") != "no-store" {
+			t.Errorf("%s = %d %q with the headers %v, want 204, no body and no-store",
+				got.request, got.status, got.body, got.header)
+		}
+		const removed = "__Host-session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"
+		if cookie := got.header.Get("Set-Cookie"); cookie != removed {
+			t.Errorf("%s gave the cookie %q, want %q", got.request, cookie, removed)
+		}
+	}
+	wantReply(t, call(t, "GET", p.url+"/api/me", "", laptop), http.StatusUnauthorized, unauthenticated)
+	wantReply(t, call(t, "GET", p.url+"/api/me", "", phone), http.StatusOK, me)
+}
+
+func TestSessionEndsAfter30DaysWithoutUse(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		request := startInMemory(t)
+		idle := sessionOf(request("POST", "/api/setup", setupFor, nil))
+		used := sessionOf(request("POST", "/api/login", setupFor, nil))
+
+		time.Sleep(30*day - time.Millisecond)
+		wantReply(t, request("GET", "/api/me", "", used), http.StatusOK, me)
+		time.Sleep(time.Millisecond)
+		wantReply(t, request("GET", "/api/me", "", idle), http.StatusUnauthorized, unauthenticated)
+		wantReply(t, request("GET", "/api/me", "", used), http.StatusOK, me)
+	})
+}
+
+func TestUseOfASessionCountsOnceADay(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		request := startInMemory(t)
+		early := sessionOf(request("POST", "/api/setup", setupFor, nil))
+		late := sessionOf(request("POST", "/api/login", setupFor, nil))
+
+		time.Sleep(day - time.Millisecond)
+		wantReply(t, request("GET", "/api/me", "", early), http.StatusOK, me)
+		time.Sleep(time.Millisecond)
+		wantReply(t, request("GET", "/api/me", "", late), http.StatusOK, me)
+
+		time.Sleep(29 * day) // only the use a whole day after the login has made its session longer
+		wantReply(t, request("GET", "/api/me", "", early), http.StatusUnauthorized, unauthenticated)
+		wantReply(t, request("GET", "/api/me", "", late), http.StatusOK, me)
+	})
+}
+
+func TestSessionEndsAfter90DaysHoweverActive(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		request := startInMemory(t)
+		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
+		for _, pause := range []time.Duration{29 * day, 29 * day, 29 * day, 3*day - time.Millisecond} {
+			time.Sleep(pause)
+			wantReply(t, request("GET", "/api/me", "", session), http.StatusOK, me)
+		}
+		time.Sleep(time.Millisecond)
+		wantReply(t, request("GET", "/api/me", "", session), http.StatusUnauthorized, unauthenticated)
+	})
 }
 
 func TestSetupWorksOnce(t *testing.T) {
@@ -121,28 +238,45 @@ func TestClosedOperationNeedsALiveSession(t *testing.T) {
 		{"Cookie": {"__Host-session=" + strings.Repeat("a", 43)}},
 		{"Cookie": {"session=" + token}},
 	} {
-		wantReply(t, call(t, "GET", p.url+"/api/me", "", header), http.StatusUnauthorized, `{"code":"unauthenticated"}`)
+		wantReply(t, call(t, "GET", p.url+"/api/me", "", header), http.StatusUnauthorized, unauthenticated)
 	}
 	wantReply(t, call(t, "GET", p.url+"/api/me", "", signedIn), http.StatusOK, me)
 }
 
-func TestPageOfAnotherOriginCannotSetUp(t *testing.T) {
+func TestPageOfAnotherOriginCannotChangeAnything(t *testing.T) {
 	t.Parallel()
 	p := startProgram(t, map[string]string{}, fstest.MapFS{})
-	for _, header := range []http.Header{
-		{"Sec-Fetch-Site": {"cross-site"}},
-		{"Sec-Fetch-Site": {"same-site"}},
-		{"Origin": {"https://evil.example"}},
-		{"Origin": {"null"}},
-	} {
-		for _, body := range []string{setupFor, "not JSON"} {
-			wantReply(t, call(t, "POST", p.url+"/api/setup", body, header), http.StatusForbidden, `{"code":"cross_origin"}`)
+	refuse := func(path, body string, session http.Header) {
+		for _, header := range []http.Header{
+			{"Sec-Fetch-Site": {"cross-site"}},
+			{"Sec-Fetch-Site": {"same-site"}},
+			{"Origin": {"https://evil.example"}},
+			{"Origin": {"null"}},
+		} {
+			maps.Copy(header, session)
+			got := call(t, "POST", p.url+path, body, header)
+			wantReply(t, got, http.StatusForbidden, `{"code":"cross_origin"}`)
+			if cookie := got.header.Get("Set-Cookie"); cookie != "" {
+				t.Errorf("%s gave the cookie %q", got.request, cookie)
+			}
 		}
 	}
-	wantReply(t, call(t, "GET", p.url+"/api/setup", "", nil), http.StatusOK, `{"needed":true}`)
-
 	own := http.Header{"Sec-Fetch-Site": {"same-origin"}, "Origin": {p.url}}
+
+	refuse("/api/setup", setupFor, nil)
+	refuse("/api/setup", "not JSON", nil)
+	wantReply(t, call(t, "GET", p.url+"/api/setup", "", nil), http.StatusOK, `{"needed":true}`)
 	wantReply(t, call(t, "POST", p.url+"/api/setup", setupFor, own), http.StatusCreated, me)
+
+	refuse("/api/login", setupFor, nil)
+	signedIn := call(t, "POST", p.url+"/api/login", setupFor, own)
+	wantReply(t, signedIn, http.StatusOK, me)
+
+	refuse("/api/logout", "", sessionOf(signedIn))
+	wantReply(t, call(t, "GET", p.url+"/api/me", "", sessionOf(signedIn)), http.StatusOK, me)
+	maps.Copy(own, sessionOf(signedIn))
+	call(t, "POST", p.url+"/api/logout", "", own)
+	wantReply(t, call(t, "GET", p.url+"/api/me", "", sessionOf(signedIn)), http.StatusUnauthorized, unauthenticated)
 }
 
 func TestOnlyReadableJSONReachesAnOperation(t *testing.T) {
@@ -215,7 +349,13 @@ type reply struct {
 
 // call sends only the headers that it is given, and none of those that a browser adds. It may run in a
 // goroutine of the test.
-func call(t *testing.T, method, url, body string, header http.Header) (got reply) {
+func call(t *testing.T, method, url, body string, header http.Header) reply {
+	t.Helper()
+	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+	return callWith(t, client, method, url, body, header)
+}
+
+func callWith(t *testing.T, client *http.Client, method, url, body string, header http.Header) (got reply) {
 	t.Helper()
 	req, err := http.NewRequestWithContext(t.Context(), method, url, strings.NewReader(body))
 	if err != nil {
@@ -223,7 +363,6 @@ func call(t *testing.T, method, url, body string, header http.Header) (got reply
 		return got
 	}
 	maps.Copy(req.Header, header)
-	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
 	resp, err := client.Do(req)
 	if err != nil {
 		t.Error(err)
@@ -247,6 +386,16 @@ func wantReply(t *testing.T, got reply, status int, body string) {
 	if got.status != status || got.body != body+"\n" || got.header.Get("Cache-Control") != "no-store" {
 		t.Errorf("%s = %d %s with Cache-Control %q, want %d %s and no-store",
 			got.request, got.status, got.body, got.header.Get("Cache-Control"), status, body)
+	}
+}
+
+func wantNewSession(t *testing.T, signedIn reply) {
+	t.Helper()
+	cookie := signedIn.header.Get("Set-Cookie")
+	attributes := regexp.MustCompile(
+		`^__Host-session=[\w-]{43}; Path=/; Max-Age=7776000; HttpOnly; Secure; SameSite=Lax$`)
+	if !attributes.MatchString(cookie) {
+		t.Errorf("%s gave the cookie %q, want %s", signedIn.request, cookie, attributes)
 	}
 }
 
