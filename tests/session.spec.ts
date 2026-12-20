@@ -222,6 +222,7 @@ test('a delayed sign-out signal cannot end the next session', async ({ page, con
   }
   // Replay the real browser message without depending on its format.
   const replay = await other.evaluateHandle(() => {
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- replay binds the original sender with call
     const original = BroadcastChannel.prototype.postMessage
     const pending: (() => void)[] = []
     BroadcastChannel.prototype.postMessage = function (value: unknown) {

@@ -136,10 +136,24 @@ test('a second tab learns that setup already finished and checks the shared sess
   await context.route('/api/projects', (route) => route.fulfill({ json: [] }))
   await fill(page)
   await fill(other)
-  for (const tab of [page, other]) {
-    await tab.getByRole('button', { name: 'Create account' }).click()
+  // Submit before the first tab can announce the confirmed session.
+  const release = Promise.withResolvers<undefined>()
+  await page.route(
+    '/api/me',
+    async (route) => {
+      await release.promise
+      await route.fulfill({ json: { email } })
+    },
+    { times: 1 },
+  )
+  const checking = page.waitForRequest('**/api/me')
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await checking
+  await other.getByRole('button', { name: 'Create account' }).click()
+  for (const tab of [other, page]) {
     await expect(tab.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible()
   }
+  release.resolve(undefined)
   await expect(other.getByRole('alert')).toContainText('already set up')
   expect(posts).toBe(2)
 })
