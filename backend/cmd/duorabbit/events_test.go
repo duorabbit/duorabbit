@@ -211,7 +211,7 @@ func TestEventKeepsTheHostAndThePathThatTheVisitorCameFrom(t *testing.T) {
 		"",
 		"https://example.com/shoes?size=42",
 		"https://EXAMPLE.com:8443/",
-		"android-app://com.google.android.gm/",
+		"android-app://com.example.mail/",
 		"ftp://example.org/",
 		"news.example.org/story",
 		"https:///story",
@@ -312,12 +312,12 @@ func TestEventOfABotIsAcceptedButNotCounted(t *testing.T) {
 	p := startProgram(t, map[string]string{}, fstest.MapFS{})
 	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
 	id := createShop(t, p.url, session)
-	for _, bot := range []string{
-		"Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
-		"Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm) " +
+	for _, bot := range []string{ // as the bots send them, with example.com in place of their sites
+		"Mozilla/5.0 (compatible; Googlebot/2.1; +http://example.com/bot.html)",
+		"Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; bingbot/2.0; +http://example.com/bingbot.htm) " +
 			"Chrome/116.0.1938.76 Safari/537.36",
 		"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/143.0.0.0 Safari/537.36",
-		"Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.3; +https://openai.com/gptbot)",
+		"Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.3; +https://example.com/gptbot)",
 	} {
 		header := asScript()
 		header.Set("User-Agent", bot)
