@@ -1,9 +1,11 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"math"
 	"net/http"
 	"strconv"
@@ -38,7 +40,7 @@ func addAPI(router *http.ServeMux, operations api) {
 	contract.HandlerWithOptions(strict, contract.StdHTTPServerOptions{
 		BaseURL:          "",
 		BaseRouter:       router,
-		Middlewares:      []contract.MiddlewareFunc{limitBody, ownPages.Handler, neverCached}, // the last runs first
+		Middlewares:      []contract.MiddlewareFunc{readBody, ownPages.Handler, neverCached}, // the last runs first
 		ErrorHandlerFunc: requestError,
 	})
 	// Without a method it also takes a known address with another one.
@@ -52,8 +54,10 @@ func neverCached(next http.Handler) http.Handler {
 	})
 }
 
-// limitBody stops the reading after 64 KiB.
-func limitBody(next http.Handler) http.Handler {
+// readBody reads the whole body, up to 64 KiB, before the operation. The generated code stops at the end of
+// the JSON, and as long as something is left, net/http does not notice that the client is gone: the operation
+// would go on for nobody.
+func readBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// MaxBytesReader makes net/http wait a little before it closes the connection: a client that still
 		// sends would lose the answer. It recognizes only the writer that net/http itself has made.
@@ -61,7 +65,12 @@ func limitBody(next http.Handler) http.Handler {
 		if sent, ok := w.(*answer); ok {
 			original = sent.ResponseWriter
 		}
-		r.Body = http.MaxBytesReader(original, r.Body, 64<<10)
+		body, err := io.ReadAll(http.MaxBytesReader(original, r.Body, 64<<10))
+		if err != nil {
+			requestError(w, r, err)
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
 		next.ServeHTTP(w, r)
 	})
 }
@@ -74,7 +83,7 @@ func routeNotFound(w http.ResponseWriter, _ *http.Request) {
 	writeError(w, http.StatusNotFound, contract.RouteNotFound)
 }
 
-// requestError answers when the generated code cannot read the request. The text of err can quote the body,
+// requestError answers when the request cannot be read. The text of err can quote the body,
 // so nobody gets it.
 func requestError(w http.ResponseWriter, _ *http.Request, err error) {
 	if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {

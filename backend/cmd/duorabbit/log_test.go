@@ -301,29 +301,38 @@ func TestRequestOfAClientThatLeftIsNotAFailure(t *testing.T) {
 
 func TestClientThatLeavesAnOperationIsNotAFailure(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	p := startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
-	// The setup cannot end while this transaction lasts.
-	db, err := openSQLite(t.Context(), filepath.Join(dir, "duorabbit.sqlite"))
-	if err != nil {
-		t.Fatal(err)
+	length := func(body string) string { return fmt.Sprintf("Content-Length: %d\r\n\r\n%s", len(body), body) }
+	for name, body := range map[string]string{
+		"only JSON":       length(setupFor),
+		"more after JSON": length(setupFor + strings.Repeat(" ", 8000)),
+		"chunks":          fmt.Sprintf("Transfer-Encoding: chunked\r\n\r\n%x\r\n%s\r\n0\r\n\r\n", len(setupFor), setupFor),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			p := startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
+			// The setup cannot end while this transaction lasts.
+			db, err := openSQLite(t.Context(), filepath.Join(dir, "duorabbit.sqlite"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			blocking, err := db.BeginTx(t.Context(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			answer, err := send(t, p.url, "POST /api/setup HTTP/1.1\r\nHost: example.com\r\n"+body) // closes its side at once
+			if answer != "" {
+				t.Errorf("the answer is %q, error %v, want none", answer, err)
+			}
+			if err = errors.Join(blocking.Rollback(), db.Close()); err != nil {
+				t.Error(err)
+			}
+			wantReply(t, call(t, "GET", p.url+"/api/setup", "", nil), http.StatusOK, `{"needed":true}`)
+			log := p.stop()
+			wantAll(t, log, "method=POST route=/api/setup status=0 aborted=true")
+			wantNone(t, log, "ERROR")
+		})
 	}
-	blocking, err := db.BeginTx(t.Context(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	request := fmt.Sprintf("POST /api/setup HTTP/1.1\r\nHost: example.com\r\nContent-Length: %d\r\n\r\n%s", len(setupFor), setupFor)
-	answer, err := send(t, p.url, request) // closes its side of the connection at once
-	if answer != "" {
-		t.Errorf("the answer is %q, error %v, want none", answer, err)
-	}
-	if err = errors.Join(blocking.Rollback(), db.Close()); err != nil {
-		t.Error(err)
-	}
-	wantReply(t, call(t, "GET", p.url+"/api/setup", "", nil), http.StatusOK, `{"needed":true}`)
-	log := p.stop()
-	wantAll(t, log, "method=POST route=/api/setup status=0 aborted=true")
-	wantNone(t, log, "ERROR")
 }
 
 func TestMessagesOfNetHTTPGoToTheSameLog(t *testing.T) {

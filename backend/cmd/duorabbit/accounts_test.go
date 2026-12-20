@@ -542,12 +542,13 @@ func TestOnlyReadableJSONReachesAnOperation(t *testing.T) {
 		{sized(limit), http.StatusBadRequest, `{"code":"invalid_password"}`},
 		{sized(limit + 1), http.StatusRequestEntityTooLarge, tooLarge},
 		{sized(1 << 20), http.StatusRequestEntityTooLarge, tooLarge},
+		{setupFor + strings.Repeat(" ", limit), http.StatusRequestEntityTooLarge, tooLarge},
 	} {
 		wantReply(t, call(t, "POST", p.url+"/api/setup", test.body, nil), test.status, test.want)
 	}
 	wantReply(t, call(t, "GET", p.url+"/api/setup", "", nil), http.StatusOK, `{"needed":true}`)
 
-	more := `{"unknown":[1],"email":"me@example.com","password":"correct horse battery"}` + strings.Repeat(" }", limit)
+	more := `{"unknown":[1],"email":"me@example.com","password":"correct horse battery"}` + strings.Repeat(" }", 1000)
 	wantReply(t, call(t, "POST", p.url+"/api/setup", more, nil), http.StatusCreated, me)
 }
 

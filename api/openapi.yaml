@@ -230,7 +230,7 @@ components:
             - `cross_origin` (403): a page of another origin sent a request that can change something.
             - `invalid_request` (400): the body did not arrive whole, is not JSON or has a field of
               another type.
-            - `request_too_large` (413): the JSON does not end within 64 KiB.
+            - `request_too_large` (413): the body is larger than 64 KiB.
             - `unauthenticated` (401): there is no session, or it has ended.
             - `invalid_credentials` (401): no user has this address and this password.
             - `wrong_password` (403): the current password is another one. The session goes on.
