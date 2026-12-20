@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -185,6 +186,34 @@ func TestEventsAreWrittenASecondAfterTheFirstOrAtOnceWhenThereAre500(t *testing.
 		pageviews(1)
 		send()
 		pageviews(501)
+	})
+}
+
+func TestEventThatDuckDBRefusesLeavesTheRestOfTheBatch(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var log bytes.Buffer
+		request, data := startWithStorage(t, &log)
+		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
+		id := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
+		// The Appender refuses a row whose value is not in an ENUM.
+		if _, err := data.duckdb.ExecContext(t.Context(),
+			"ALTER TABLE events ALTER hostname TYPE ENUM ('example.com')"); err != nil {
+			t.Fatal(err)
+		}
+
+		for _, page := range []string{"https://example.com/", "https://refused.example/", "https://example.com/"} {
+			wantAccepted(t, request("POST", "/api/event", pageview(id, page), asScript()))
+		}
+		waitForTheWrite()
+		wantReply(t, request("GET", "/api/projects/"+id+"/stats?from=2000-01-01&to=2000-01-01", "", session),
+			http.StatusOK, `[{"date":"2000-01-01","pageviews":2}]`)
+		const refused = `level=ERROR msg="could not write every event" ` +
+			`type="*fmt.wrapError: *fmt.wrapError: *fmt.wrapErrors: *errors.errorString: *fmt.wrapError: *fmt.wrapError: *errors.errorString" ` +
+			"refused=1 discarded=0 waiting=0\n"
+		if got := withoutRequests(log.String()); got != refused {
+			t.Errorf("the log is\n%s\nwant\n%s", got, refused)
+		}
 	})
 }
 

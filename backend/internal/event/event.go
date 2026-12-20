@@ -16,6 +16,7 @@ import (
 
 	"github.com/duckdb/duckdb-go/v2"
 
+	"github.com/duorabbit/duorabbit/backend/internal/errtype"
 	"github.com/duorabbit/duorabbit/backend/internal/project"
 )
 
@@ -141,19 +142,28 @@ func (s *Service) write(ctx context.Context) {
 		return
 	}
 	// A canceled context can leave the connection of an Appender broken.
-	if err := s.append(context.WithoutCancel(ctx), batch); err != nil {
+	kept, refused, err := s.append(context.WithoutCancel(ctx), batch)
+	if err != nil {
 		// The text of an error of DuckDB can quote a row.
 		s.logger.ErrorContext(ctx, "lost the events that DuckDB did not take", "count", len(batch))
+		return
+	}
+	if refused != nil {
+		s.logger.ErrorContext(ctx, "could not write every event", "type", errtype.Of(refused),
+			"refused", len(batch)-len(kept), "discarded", 0, "waiting", 0)
 	}
 }
 
-func (s *Service) append(ctx context.Context, batch []pageview) (err error) {
+// append writes the events of batch that DuckDB takes and returns them, also when it fails to write them, with the
+// error of the first one that it refused.
+func (s *Service) append(ctx context.Context, batch []pageview) (kept []pageview, refused, err error) {
+	kept = batch
 	conn, err := s.duckdb.Conn(ctx)
 	if err != nil {
-		return fmt.Errorf("connect to DuckDB: %w", err)
+		return kept, nil, fmt.Errorf("connect to DuckDB: %w", err)
 	}
 	defer func() { err = errors.Join(err, conn.Close()) }()
-	return conn.Raw(func(raw any) error { //nolint:wrapcheck // returns what the function returns
+	err = conn.Raw(func(raw any) error {
 		connection, ok := raw.(driver.Conn)
 		if !ok {
 			return fmt.Errorf("the connection is a %T", raw)
@@ -162,19 +172,24 @@ func (s *Service) append(ctx context.Context, batch []pageview) (err error) {
 		if err != nil {
 			return fmt.Errorf("begin to append events: %w", err)
 		}
+		kept = make([]pageview, 0, len(batch))
 		for _, e := range batch {
 			// The visitor is not counted yet, and the rest of the columns is unknown.
 			err = appender.AppendRow(e.project, e.time, uint64(0), e.hostname, e.path,
 				nil, nil, nil, nil, nil, nil, nil, nil, nil)
 			if err != nil {
-				return errors.Join(fmt.Errorf("append an event: %w", err), appender.Close())
+				// The Appender leaves out only this row and goes on.
+				refused = cmp.Or(refused, fmt.Errorf("append an event: %w", err))
+				continue
 			}
+			kept = append(kept, e)
 		}
 		if err = appender.CloseWithCancel(ctx); err != nil {
 			return fmt.Errorf("write the events: %w", err)
 		}
 		return nil
 	})
+	return kept, refused, err //nolint:wrapcheck // the function given to Raw wraps its errors
 }
 
 // Day has the count of one day.
