@@ -41,6 +41,7 @@ backend/                the Go module
   internal/event/       views of pages that sites send: their rules, their buffer, their rows in DuckDB, the
                         daily salts of their visitors in SQLite and the counts by day
     queries/            the SQL for the salts and the Go code generated from it
+  internal/errtype/     the names of the types inside an error, for a log that must not get its text
   internal/migrations/  the schema of SQLite: numbered SQL files, and the functions that apply both schemas
     duckdb/             the schema of DuckDB, numbered on its own, out of reach of sqlc
   internal/ui/          embeds dist/, where the builds put the dashboard and the tracker
@@ -174,6 +175,10 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
 - The events wait in a buffer, which goes to DuckDB through its `Appender` a second after its first event or at
   once when it has 500. Write it with a context that is never canceled: a canceled one can leave the connection of
   an `Appender` broken.
+- An event whose row the `Appender` refuses is dropped, and the rest of its batch is written. A batch that DuckDB
+  does not take stays in the buffer and is tried again a second later, also when 500 events wait. The buffer holds
+  10 000 events and discards the rest, while the answer stays 202. Each failed write is one line in the log with
+  the counts of the refused, discarded and waiting events, and a failed last write tells how many are lost.
 - A request handler ends soon after the context of its request is done. A stop gives the running requests
   8 seconds, cuts the rest off, writes the buffer of events the last time and waits one more second for their
   handlers before it closes the databases. If a handler is still running then, the program ends without closing
@@ -243,6 +248,8 @@ request too, so check it before you log it.
   the log the types of the error and the stack, never the text. Only the text of a panic from Go itself is
   there, without its numbers. If the answer has already begun, the connection breaks, so that the client
   does not take a part for the whole.
+- The text of an error of DuckDB never goes to the log, because it can quote a row of events. A failed write of
+  events logs the types that `errtype.Of` names instead.
 - Do not log `debug.Stack()`: it prints the arguments of the calls, and an IP address is readable there.
 - `panic(http.ErrAbortHandler)` ends a request whose client is gone. It is not logged as a failure.
 

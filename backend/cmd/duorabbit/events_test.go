@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -8,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 	"testing/synctest"
@@ -225,6 +227,136 @@ func TestEventsAreWrittenASecondAfterTheFirstOrAtOnceWhenThereAre500(t *testing.
 		counted(1, 1)
 		send()
 		counted(501, 1)
+	})
+}
+
+func TestEventThatDuckDBRefusesLeavesTheRestOfTheBatch(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var log bytes.Buffer
+		request, data := startWithStorage(t, &log)
+		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
+		id := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
+		// The Appender refuses a row whose value is not in an ENUM.
+		if _, err := data.duckdb.ExecContext(t.Context(),
+			"ALTER TABLE events ALTER hostname TYPE ENUM ('example.com')"); err != nil {
+			t.Fatal(err)
+		}
+
+		for _, page := range []string{"https://example.com/", "https://refused.example/", "https://example.com/"} {
+			wantAccepted(t, request("POST", "/api/event", pageview(id, page), asScript()))
+		}
+		waitForTheWrite()
+		wantReply(t, request("GET", "/api/projects/"+id+"/stats?from=2000-01-01&to=2000-01-01", "", session),
+			http.StatusOK, `[{"date":"2000-01-01","pageviews":2}]`)
+		const refused = `level=ERROR msg="could not write every event" ` +
+			`type="*fmt.wrapError: *fmt.wrapError: *fmt.wrapErrors: *errors.errorString: *fmt.wrapError: *fmt.wrapError: *errors.errorString" ` +
+			"refused=1 discarded=0 waiting=0\n"
+		if got := withoutRequests(log.String()); got != refused {
+			t.Errorf("the log is\n%s\nwant\n%s", got, refused)
+		}
+	})
+}
+
+func TestEventsWaitWhileDuckDBRefusesThemUpTo10000(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var log sharedLog
+		request, data := startWithStorage(t, &log)
+		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
+		id := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
+		rename := func(from, to string) {
+			t.Helper()
+			if _, err := data.duckdb.ExecContext(t.Context(), "ALTER TABLE "+from+" RENAME TO "+to); err != nil {
+				t.Fatal(err)
+			}
+		}
+		send := func(count int) {
+			t.Helper()
+			for range count {
+				wantAccepted(t, request("POST", "/api/event", pageview(id, "https://example.com/"), asScript()))
+			}
+		}
+		const failed = `level=ERROR msg="could not write every event" type="*errors.joinError: *fmt.wrapError: ` +
+			`*fmt.wrapError: *fmt.wrapErrors: *errors.errorString: *duckdb.Error" refused=0 `
+		wantLog := func(want string) {
+			t.Helper()
+			synctest.Wait()
+			if got := withoutRequests(log.String()); got != want {
+				t.Errorf("the log is\n%s\nwant\n%s", got, want)
+			}
+		}
+
+		rename("events", "away")
+		send(1)
+		waitForTheWrite()
+		first := failed + "discarded=0 waiting=1\n"
+		wantLog(first)
+		send(10_004) // a batch and more, and the last 5 do not fit
+		wantLog(first)
+		time.Sleep(time.Second - time.Nanosecond)
+		wantLog(first)
+		time.Sleep(time.Nanosecond)
+		second := first + failed + "discarded=5 waiting=10000\n"
+		wantLog(second)
+
+		rename("away", "events")
+		waitForTheWrite()
+		wantLog(second)
+		wantReply(t, request("GET", "/api/projects/"+id+"/stats?from=2000-01-01&to=2000-01-01", "", session),
+			http.StatusOK, `[{"date":"2000-01-01","pageviews":10000}]`)
+	})
+}
+
+// sharedLog is a log that the test reads while the server can still write to it.
+type sharedLog struct {
+	mu    sync.Mutex
+	lines bytes.Buffer
+}
+
+func (l *sharedLog) Write(line []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.lines.Write(line) //nolint:wrapcheck // passes on the result of what it wraps
+}
+
+func (l *sharedLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.lines.String()
+}
+
+func TestStopLogsTheEventsThatDuckDBDidNotTake(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		data, err := openStorage(t.Context(), t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = data.sqlite.ExecContext(t.Context(), `INSERT INTO projects
+			(id, name, description, time_zone, allowed_domains) VALUES ('shop', 'Shop', '', 'UTC', '')`); err != nil {
+			t.Fatal(err)
+		}
+		var log bytes.Buffer
+		s := serveInMemory(t, data, &log, http.NotFound)
+		synctest.Wait() // until the cleanup at the start is over
+		if _, err = data.duckdb.ExecContext(t.Context(), "ALTER TABLE events RENAME TO away"); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			wantAccepted(t, callWith(t, s.client, "POST", "http://duorabbit/api/event",
+				pageview("shop", "https://example.com/"), asScript()))
+		}
+
+		s.stop()
+		if err = <-s.stopped; err != nil {
+			t.Error(err)
+		}
+		const lost = `level=ERROR msg="lost the events that DuckDB did not take" type="*errors.joinError: ` +
+			`*fmt.wrapError: *fmt.wrapError: *fmt.wrapErrors: *errors.errorString: *duckdb.Error" count=2` + "\n"
+		if got := withoutRequests(log.String()); got != lost {
+			t.Errorf("the log is\n%s\nwant\n%s", got, lost)
+		}
 	})
 }
 
