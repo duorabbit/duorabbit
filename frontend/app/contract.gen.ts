@@ -328,8 +328,8 @@ export interface components {
              */
             project: string;
             /**
-             * @description The address of the page: absolute, `http` or `https`, with a host, up to 2000 bytes. Only its host
-             *     and its path are kept.
+             * @description The address of the page: absolute, `http` or `https`, with a host, up to 2000 bytes. Only its host,
+             *     its path and its five `utm_` parameters are kept.
              * @example https://example.com/shoes
              */
             url: string;

@@ -229,8 +229,8 @@ type Event struct {
 	// Example: https://example.org/
 	Referrer *string `json:"referrer,omitempty"`
 
-	// Url The address of the page: absolute, `http` or `https`, with a host, up to 2000 bytes. Only its host
-	// and its path are kept.
+	// Url The address of the page: absolute, `http` or `https`, with a host, up to 2000 bytes. Only its host,
+	// its path and its five `utm_` parameters are kept.
 	//
 	//
 	// Example: https://example.com/shoes
