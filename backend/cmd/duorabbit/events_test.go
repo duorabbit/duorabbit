@@ -118,6 +118,41 @@ func TestStatsNeedASession(t *testing.T) {
 	}
 }
 
+func TestStatsHaveEveryDayOfThePeriod(t *testing.T) {
+	t.Parallel()
+	p := startProgram(t, map[string]string{}, fstest.MapFS{})
+	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
+	id := createShop(t, p.url, session)
+	waiting := deletedProject(t, p.url, session).id
+	stats := func(project, from, to string) reply {
+		t.Helper()
+		return call(t, "GET", p.url+"/api/projects/"+project+"/stats?from="+from+"&to="+to, "", session)
+	}
+	const days = `[{"date":"2100-02-27","pageviews":0},{"date":"2100-02-28","pageviews":0},{"date":"2100-03-01","pageviews":0}]`
+	wantReply(t, stats(id, "2100-02-27", "2100-03-01"), http.StatusOK, days)
+	wantReply(t, stats(waiting, "2100-02-27", "2100-03-01"), http.StatusOK, days)
+	wantReply(t, stats(id, "2100-03-01", "2100-03-01"), http.StatusOK, `[{"date":"2100-03-01","pageviews":0}]`)
+	if year := stats(id, "2027-01-01", "2028-01-01"); year.status != http.StatusOK ||
+		strings.Count(year.body, `"pageviews":0}`) != 366 {
+		t.Errorf("%s = %d %.80s…, want 200 and 366 days", year.request, year.status, year.body)
+	}
+
+	const invalidPeriod = `{"code":"invalid_period"}`
+	wantReply(t, stats(id, "2027-01-01", "2028-01-02"), http.StatusBadRequest, invalidPeriod)
+	wantReply(t, stats(id, "2100-03-01", "2100-02-28"), http.StatusBadRequest, invalidPeriod)
+	// The period comes before the project.
+	wantReply(t, stats("unknown", "2027-01-01", "2028-01-02"), http.StatusBadRequest, invalidPeriod)
+	wantReply(t, stats("unknown", "2100-03-01", "2100-02-28"), http.StatusBadRequest, invalidPeriod)
+	wantReply(t, stats("unknown", "2100-02-27", "2100-03-01"), http.StatusNotFound, unknownProject)
+
+	const invalidRequest = `{"code":"invalid_request"}`
+	for _, query := range []string{"from=2100-02-27", "to=2100-03-01", "from=2100-02-30&to=2100-03-01",
+		"from=27.02.2100&to=2100-03-01", "from=2100-02-27T00:00:00Z&to=2100-03-01"} {
+		got := call(t, "GET", p.url+"/api/projects/"+id+"/stats?"+query, "", session)
+		wantReply(t, got, http.StatusBadRequest, invalidRequest)
+	}
+}
+
 func TestStatsCountTheViewsOfEachDay(t *testing.T) {
 	t.Parallel()
 	p := startProgram(t, map[string]string{}, fstest.MapFS{})
