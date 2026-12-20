@@ -97,3 +97,4 @@ e2e: build
 	bun --bun playwright install chromium
 	bun --bun playwright test
 	bun --bun playwright test --config frontend/test --output test-results/messages
+	bun --bun playwright test --config isolated --output test-results/isolated

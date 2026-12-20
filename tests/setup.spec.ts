@@ -187,15 +187,33 @@ test('setup warns before typing on remote HTTP only', async ({ page, baseURL }) 
   }
 })
 
-test('setup has one visible brand and fits narrow screens in both themes', async ({ page }) => {
-  await page.route('/api/setup', (route) => route.fulfill({ json: { needed: true } }))
+test('setup has one logo and one focused error ring at every width', async ({ page }) => {
+  await page.route('/api/setup', (route) =>
+    route.fulfill(
+      route.request().method() === 'GET'
+        ? { json: { needed: true } }
+        : { status: 400, json: { code: 'invalid_email' } },
+    ),
+  )
   await page.goto('/')
+  const field = page.getByLabel('Email')
+  await field.fill('x'.repeat(200))
+  await field.press('Enter')
+  await expect(page.getByRole('alert')).toHaveText('Enter a valid email address.')
   for (const width of [320, 390, 768, 1440]) {
     await page.setViewportSize({ width, height: 640 })
-    await page.emulateMedia({ colorScheme: width === 320 || width === 768 ? 'dark' : 'light' })
-    await expect(
-      page.getByText('duoRabbit', { exact: true }).filter({ visible: true }),
-    ).toHaveCount(1)
+    const dark = width === 320 || width === 768
+    await page.emulateMedia({ colorScheme: dark ? 'dark' : 'light' })
+    const logo = page.getByText('duoRabbit', { exact: true }).filter({ visible: true })
+    await expect(logo).toHaveCount(1)
+    await expect(logo.locator('svg')).toBeVisible()
+    await expect(field).toBeFocused()
+    const red = dark ? 'rgb(255, 153, 158)' : 'rgb(186, 56, 70)'
+    // The outline covers the border completely, leaving no gap or second ring.
+    await expect(field).toHaveCSS('border-color', red)
+    await expect(field).toHaveCSS('outline', '2px solid ' + red)
+    await expect(field).toHaveCSS('outline-offset', '-2px')
+    await expect(field).toHaveCSS('box-shadow', 'none')
     await expect(page.getByRole('group', { name: 'First setup' })).toContainText(/Account.*Project/)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
     const box = await page.getByRole('button', { name: 'Show password' }).boundingBox()

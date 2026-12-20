@@ -30,8 +30,12 @@ jobs:
         with:
           bun-version-file: package.json
       - run: make check
+      # Includes frontend/test and a separate first run that creates the owner on a disposable server.
+      - run: bun --bun playwright install --with-deps chromium
+      - run: make e2e
 
-  # The end-to-end tests on the container that people run, not on a binary built for the tests.
+  # Keep the container on loopback. Anyone who can reach it before setup can claim the owner account.
+  # Only the general suite runs against the container. It leaves setup and stored data untouched.
   container:
     runs-on: ubuntu-latest
     steps:
@@ -45,7 +49,7 @@ jobs:
       - run: VERSION=$(git describe --tags --always --dirty) docker compose up --build --detach
       # Docker accepts connections before the server listens and then drops them.
       - run: curl --fail --silent --show-error --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:8090/livez
-      # The tests compare the page with the API, and both would say "dev" if the version got lost.
+      # Check the version through the API. A build without VERSION would answer "dev".
       - run: curl --fail --silent --show-error http://127.0.0.1:8090/api/version | grep --fixed-strings "\"$(git describe --tags --always --dirty)\""
       - run: bun ci
       - run: bun --bun playwright install --with-deps chromium
