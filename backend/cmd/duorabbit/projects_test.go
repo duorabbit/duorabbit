@@ -4,9 +4,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log/slog"
+	"io"
 	"maps"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -205,8 +204,8 @@ func TestChangeReplacesAllSettingsOfOneProject(t *testing.T) {
 	t.Parallel()
 	p := startProgram(t, map[string]string{}, fstest.MapFS{})
 	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
-	other := idOf(t, call(t, "POST", p.url+"/api/projects", aShop().json(""), session))
-	id := idOf(t, call(t, "POST", p.url+"/api/projects", aShop().json(""), session))
+	other := createShop(t, p.url, session)
+	id := createShop(t, p.url, session)
 	change := func(settings string) reply {
 		return call(t, "PUT", p.url+"/api/projects/"+id, settings, session)
 	}
@@ -233,7 +232,7 @@ func TestErasedProjectIsGoneAndTheOthersStay(t *testing.T) {
 	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
 	var ids []string
 	for range 3 {
-		id := idOf(t, call(t, "POST", p.url+"/api/projects", aShop().json(""), session))
+		id := createShop(t, p.url, session)
 		wantNoContent(t, call(t, "PUT", p.url+"/api/projects/"+id+"/picture", png+id, session))
 		ids = append(ids, id)
 	}
@@ -302,20 +301,13 @@ func TestEraseSucceedsWhileSomeoneReadsTheJournal(t *testing.T) {
 	dir := t.TempDir()
 	p := startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
 	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
-	first := idOf(t, call(t, "POST", p.url+"/api/projects", aShop().json(""), session))
-	second := idOf(t, call(t, "POST", p.url+"/api/projects", aShop().json(""), session))
+	first := createShop(t, p.url, session)
+	second := createShop(t, p.url, session)
 	db, err := sql.Open("sqlite", filepath.Join(dir, "duorabbit.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	reading, err := db.BeginTx(t.Context(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var projects int
-	if err = reading.QueryRowContext(t.Context(), "SELECT count(*) FROM projects").Scan(&projects); err != nil {
-		t.Fatal(err)
-	}
+	reading := readJournal(t, db)
 
 	wantNoContent(t, call(t, "POST", p.url+"/api/projects/"+first+"/erase", "", session))
 	wantReply(t, call(t, "GET", p.url+"/api/projects", "", session), http.StatusOK, "["+aShop().json(second)+"]")
@@ -339,17 +331,12 @@ func TestEraseGoesOnWithoutItsClient(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		listener := memoryListener{conns: make(chan net.Conn), closed: make(chan struct{})}
-		stop, stopped := startWithTestRoute(t, listener, slog.New(slog.DiscardHandler), data, http.NotFound)
-		client := &http.Client{Transport: &http.Transport{DialContext: listener.dial, DisableKeepAlives: true}}
-		session := sessionOf(callWith(t, client, "POST", "http://duorabbit/api/setup", setupFor, nil))
-		id := idOf(t, callWith(t, client, "POST", "http://duorabbit/api/projects", aShop().json(""), session))
+		s := serveInMemory(t, data, io.Discard, http.NotFound)
+		session := sessionOf(callWith(t, s.client, "POST", "http://duorabbit/api/setup", setupFor, nil))
+		id := idOf(t, callWith(t, s.client, "POST", "http://duorabbit/api/projects", aShop().json(""), session))
 
-		blocking, err := data.sqlite.BeginTx(t.Context(), nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		conn, err := listener.dial(t.Context(), "", "")
+		blocking := holdWrites(t, data.sqlite)
+		conn, err := s.listener.dial(t.Context(), "", "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -368,8 +355,8 @@ func TestEraseGoesOnWithoutItsClient(t *testing.T) {
 		if files := filesWith(t, dir, id); len(files) != 0 {
 			t.Errorf("the project of the client that left is still in %v", files)
 		}
-		stop()
-		if err = <-stopped; err != nil {
+		s.stop()
+		if err = <-s.stopped; err != nil {
 			t.Error(err)
 		}
 	})
@@ -381,9 +368,9 @@ func TestEraseThatCannotBeFinishedFails(t *testing.T) {
 	dir := t.TempDir()
 	p := startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
 	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
-	large := idOf(t, call(t, "POST", p.url+"/api/projects", aShop().json(""), session))
+	large := createShop(t, p.url, session)
 	wantNoContent(t, call(t, "PUT", p.url+"/api/projects/"+large+"/picture", sized(png, maxPicture), session))
-	project := p.url + "/api/projects/" + idOf(t, call(t, "POST", p.url+"/api/projects", aShop().json(""), session))
+	project := p.url + "/api/projects/" + createShop(t, p.url, session)
 	// VACUUM does not copy a file that has lost its end. Here that is most of the large picture.
 	changeSQLite(t, dir, "PRAGMA wal_checkpoint(TRUNCATE)")
 	if err := os.Truncate(filepath.Join(dir, "duorabbit.sqlite"), maxPicture/2); err != nil {
@@ -400,7 +387,7 @@ func TestUnknownProjectIsNotFound(t *testing.T) {
 	t.Parallel()
 	p := startProgram(t, map[string]string{}, fstest.MapFS{})
 	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
-	id := idOf(t, call(t, "POST", p.url+"/api/projects", aShop().json(""), session))
+	id := createShop(t, p.url, session)
 	for _, unknown := range []string{strings.Repeat("a", 12), strings.ToUpper(id), "%25", "1"} {
 		url := p.url + "/api/projects/" + unknown
 		wantReply(t, call(t, "GET", url, "", session), http.StatusNotFound, unknownProject)
@@ -421,7 +408,7 @@ func TestProjectsNeedALiveSession(t *testing.T) {
 	t.Parallel()
 	p := startProgram(t, map[string]string{}, fstest.MapFS{})
 	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
-	id := idOf(t, call(t, "POST", p.url+"/api/projects", aShop().json(""), session))
+	id := createShop(t, p.url, session)
 	waiting := deletedProject(t, p.url, session)
 	all := "[" + aShop().json(id) + "," + waiting.body + "]"
 	other := strings.Replace(aShop().json(id), "Shop", "Other", 1)
@@ -448,7 +435,7 @@ func TestPageOfAnotherOriginCannotChangeProjects(t *testing.T) {
 	t.Parallel()
 	p := startProgram(t, map[string]string{}, fstest.MapFS{})
 	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
-	id := idOf(t, call(t, "POST", p.url+"/api/projects", aShop().json(""), session))
+	id := createShop(t, p.url, session)
 	waiting := deletedProject(t, p.url, session)
 	all := "[" + aShop().json(id) + "," + waiting.body + "]"
 	other := strings.Replace(aShop().json(id), "Shop", "Other", 1)
@@ -491,6 +478,12 @@ func startForProjects(t *testing.T) (create func(settings string) reply) {
 		t.Helper()
 		return call(t, "POST", p.url+"/api/projects", settings, session)
 	}
+}
+
+// createShop creates what aShop describes.
+func createShop(t *testing.T, url string, session http.Header) (id string) {
+	t.Helper()
+	return idOf(t, call(t, "POST", url+"/api/projects", aShop().json(""), session))
 }
 
 func idOf(t *testing.T, created reply) string {

@@ -1,4 +1,4 @@
-// Package project knows the projects: the places that events will go to, one for each site.
+// Package project knows the projects: the places that events will go to.
 package project
 
 import (

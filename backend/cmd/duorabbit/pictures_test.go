@@ -120,9 +120,9 @@ func TestProjectTellsWhetherItHasAPicture(t *testing.T) {
 	dir := t.TempDir()
 	p := startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
 	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
-	other := idOf(t, call(t, "POST", p.url+"/api/projects", aShop().json(""), session))
+	other := createShop(t, p.url, session)
 	wantNoContent(t, call(t, "PUT", p.url+"/api/projects/"+other+"/picture", jpeg, session))
-	id := idOf(t, call(t, "POST", p.url+"/api/projects", aShop().json(""), session))
+	id := createShop(t, p.url, session)
 	picture := "/api/projects/" + id + "/picture"
 
 	want := func(project string) {
@@ -147,7 +147,7 @@ func TestProjectTellsWhetherItHasAPicture(t *testing.T) {
 	wantPicture(t, call(t, "GET", p.url+"/api/projects/"+other+"/picture", "", session), jpeg, "image/jpeg")
 }
 
-func TestRemovedPictureIsNotFound(t *testing.T) {
+func TestDeletedPictureIsNotFound(t *testing.T) {
 	t.Parallel()
 	url, picture, session := startWithProject(t)
 	const none = `{"code":"picture_not_found"}`
@@ -203,7 +203,7 @@ func startWithProject(t *testing.T) (url, picture string, session http.Header) {
 	t.Helper()
 	p := startProgram(t, map[string]string{}, fstest.MapFS{})
 	session = sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
-	id := idOf(t, call(t, "POST", p.url+"/api/projects", aShop().json(""), session))
+	id := createShop(t, p.url, session)
 	return p.url, "/api/projects/" + id + "/picture", session
 }
 

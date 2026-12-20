@@ -181,7 +181,7 @@ func changeSQLite(t *testing.T, dir, statements string) {
 }
 
 // filesWith names the files of SQLite in dir, the database and its journal, that have the text. Call it while the
-// program runs: a stop removes the journal.
+// program runs: after a stop there is no journal.
 func filesWith(t *testing.T, dir, text string) (names []string) {
 	t.Helper()
 	for _, name := range []string{"duorabbit.sqlite", "duorabbit.sqlite-wal"} {

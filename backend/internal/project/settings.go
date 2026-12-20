@@ -32,8 +32,8 @@ var (
 
 const hostLabel = `[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?`
 
-// Settings are what a user may change. The fields have the order of the contract, so that one converts into
-// the other.
+// Settings are what a user may change. The fields have the order of contract.ProjectSettings, which is generated, so
+// that one converts into the other.
 type Settings struct {
 	AllowedDomains []string
 	Description    string
@@ -86,6 +86,7 @@ func validTimeZone(name string) bool {
 	if name == "Local" || !zoneName.MatchString(name) {
 		return false
 	}
+	// shortcut: a disk that ignores case, as on macOS, lets Europe/KYIV pass, compare with a list when that matters
 	_, err := time.LoadLocation(name)
 	return err == nil
 }

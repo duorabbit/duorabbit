@@ -30,7 +30,8 @@ The licence is AGPL-3.0, except for the tracker: `packages/tracker` is MIT with 
 ```
 api/openapi.yaml        the contract: every address under /api/
 backend/                the Go module
-  cmd/duorabbit/        the program: reads settings, opens the storage, runs the server
+  cmd/duorabbit/        the program: reads settings, opens the storage, runs the server and erases the
+                        projects that are due
   internal/server/      the HTTP layer: the routes, the request log and what happens after a panic
     contract/           the Go code generated from the contract
   internal/account/     users, passwords and sessions: their rules and their rows in SQLite
@@ -166,10 +167,11 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
   `run`, with their own environment, data directory and dashboard files, and talk to it over real HTTP.
   They do not need a built dashboard.
 - One exception is `startWithTestRoute`: the HTTP server with one more route, for a request that is
-  slower than any real route or that fails. `serveTestRoute` is the same on the real network, with the
-  log. `startInMemory` gives the real routes to a test that needs fake time, such as 30 days without a
-  request, and `startInDir` also the databases and the log. What a real route can show in real time is tested
-  through `run`.
+  slower than any real route or that fails. Three tests need only the server: a stop during an erase, a start
+  that does not wait for one, and a client that leaves one. `serveInMemory` is the same for fake time, and
+  `serveTestRoute` on the real network, with the log. `startInMemory` gives the real routes to a test that needs
+  fake time, such as 30 days without a request, and `startInDir` also the databases and the log. What a real
+  route can show in real time is tested through `run`.
 - Another is the tests inside `backend/internal/account`, only for what no answer shows: the
   format of a hash, the queue for hashing and scoring, how a token is stored, the long lists of addresses and
   passwords, which setups, logins and password changes cost a hash or a score, a password that changes during a

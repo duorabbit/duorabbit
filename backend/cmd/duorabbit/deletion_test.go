@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"database/sql"
 	"errors"
+	"io"
 	"io/fs"
-	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -102,7 +102,7 @@ func TestDeletedProjectIsGoneAfter7DaysUnlessItIsRestored(t *testing.T) {
 	})
 }
 
-func TestProjectRestoredDuringTheRemovalStays(t *testing.T) {
+func TestProjectRestoredDuringAnEraseStays(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		request, data := startInDir(t, t.TempDir(), t.Output())
@@ -112,7 +112,7 @@ func TestProjectRestoredDuringTheRemovalStays(t *testing.T) {
 
 		time.Sleep(7*24*time.Hour - time.Second)
 		blocking := holdWrites(t, data.sqlite)
-		// By then the removal has waited for 950 ms and tries again only every 100 ms. The restoring has just begun
+		// By then the erase has waited for 950 ms and tries again only every 100 ms. The restoring has just begun
 		// and tries again after 10 ms at most, so it is the first.
 		time.Sleep(1950 * time.Millisecond)
 		restored := make(chan reply)
@@ -127,7 +127,7 @@ func TestProjectRestoredDuringTheRemovalStays(t *testing.T) {
 	})
 }
 
-func TestFailedRemovalIsRepeatedAfterAnHour(t *testing.T) {
+func TestFailedEraseIsRepeatedAfterAnHour(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		dir := t.TempDir()
@@ -193,22 +193,22 @@ func TestUnfinishedEraseIsFinishedWithinAnHour(t *testing.T) {
 	})
 }
 
-func TestStopCancelsTheRemovalAndWaitsForItsEnd(t *testing.T) {
+func TestStopCancelsTheRestOfAnEraseAndWaitsForItsEnd(t *testing.T) {
 	t.Parallel()
-	// The driver tries again 1028 ms after the removal began to wait, and the stop comes after a second.
+	// The driver tries again 1028 ms after the erase began to wait, and the stop comes after a second.
 	const nextTry = 28 * time.Millisecond
 	for name, test := range map[string]struct {
 		block func(*testing.T, *sql.DB) *sql.Tx
-		want  stoppedRemoval
+		want  stoppedErase
 	}{
-		"before it erases":              {holdWrites, stoppedRemoval{log: erasedOne, left: "0", took: nextTry + slowLine}},
-		"before it empties the journal": {readJournal, stoppedRemoval{log: erasedOne, left: "0", took: slowLine}},
+		"before it erases":              {holdWrites, stoppedErase{log: erasedOne, left: "0", took: nextTry + slowLine}},
+		"before it empties the journal": {readJournal, stoppedErase{log: erasedOne, left: "0", took: slowLine}},
 	} {
 		for reason, fail := range map[string]bool{"signal": false, "failed server": true} {
 			t.Run(name+", "+reason, func(t *testing.T) {
 				t.Parallel()
 				synctest.Test(t, func(t *testing.T) {
-					if got := stopDuringRemoval(t, test.block, fail); got != test.want {
+					if got := stopDuringErase(t, test.block, fail); got != test.want {
 						t.Errorf("the stop ended with %+v, want %+v", got, test.want)
 					}
 				})
@@ -241,15 +241,15 @@ func TestStopAtAnyPointOfAnErase(t *testing.T) {
 const dueProject = `projects (id, name, description, time_zone, allowed_domains, delete_at)
 	VALUES ('due', '', '', 'UTC', '', 0)`
 
-type stoppedRemoval struct {
+type stoppedErase struct {
 	log  string
 	left string // how many projects
 	took time.Duration
 }
 
-// stopDuringRemoval stops the server, or lets it fail, while the removal of its only project waits for the
+// stopDuringErase stops the server, or lets it fail, while the erase of its only project waits for the
 // transaction of block. Call it inside synctest.Test.
-func stopDuringRemoval(t *testing.T, block func(*testing.T, *sql.DB) *sql.Tx, fail bool) stoppedRemoval {
+func stopDuringErase(t *testing.T, block func(*testing.T, *sql.DB) *sql.Tx, fail bool) stoppedErase {
 	t.Helper()
 	dir := t.TempDir()
 	data, err := openStorage(t.Context(), dir)
@@ -261,22 +261,21 @@ func stopDuringRemoval(t *testing.T, block func(*testing.T, *sql.DB) *sql.Tx, fa
 	}
 	blocking := block(t, data.sqlite)
 	log := slowLog{t: t, data: data, lines: ""}
-	listener := memoryListener{conns: make(chan net.Conn), closed: make(chan struct{})}
-	stop, stopped := startWithTestRoute(t, listener, slog.New(slog.NewTextHandler(&log, nil)), data, http.NotFound)
+	s := serveInMemory(t, data, &log, http.NotFound)
 
-	time.Sleep(time.Second)           // the removal waits for 5 seconds at most
-	signaled := time.Now()            //nolint:forbidigo // the test is about the time of the stop
-	time.AfterFunc(time.Minute, stop) // a server that goes on fails the test instead of hanging
+	time.Sleep(time.Second)             // the erase waits for 5 seconds at most
+	signaled := time.Now()              //nolint:forbidigo // the test is about the time of the stop
+	time.AfterFunc(time.Minute, s.stop) // a server that goes on fails the test instead of hanging
 	if fail {
-		err = listener.Close()
+		err = s.listener.Close()
 	} else {
-		stop()
+		s.stop()
 	}
-	synctest.Wait() // until the removal has noticed it
+	synctest.Wait() // until the erase has noticed it
 	if err = errors.Join(err, blocking.Rollback()); err != nil {
 		t.Error(err)
 	}
-	if err = <-stopped; errors.Is(err, net.ErrClosed) != fail || (err != nil) != fail {
+	if err = <-s.stopped; errors.Is(err, net.ErrClosed) != fail || (err != nil) != fail {
 		t.Errorf("the server ended with %v, want an error: %t", err, fail)
 	}
 	took := time.Since(signaled) //nolint:forbidigo // the test is about the time of the stop
@@ -284,7 +283,7 @@ func stopDuringRemoval(t *testing.T, block func(*testing.T, *sql.DB) *sql.Tx, fa
 		t.Errorf("the state of the journal after the stop is %v, want no such file", err)
 	}
 	left := querySQLite(t, dir, "SELECT count(*) FROM projects")
-	return stoppedRemoval{log: withoutRequests(log.lines), left: left, took: took}
+	return stoppedErase{log: withoutRequests(log.lines), left: left, took: took}
 }
 
 const slowLine = time.Second
@@ -299,13 +298,13 @@ type slowLog struct {
 func (l *slowLog) Write(line []byte) (int, error) {
 	time.Sleep(slowLine)
 	if err := ping(l.t.Context(), l.data); err != nil {
-		l.t.Errorf("the databases were closed before the removal ended: %v", err)
+		l.t.Errorf("the databases were closed before the erase ended: %v", err)
 	}
 	l.lines += string(line)
 	return len(line), nil
 }
 
-func TestRemovalDoesNotDelayTheStart(t *testing.T) {
+func TestEraseDoesNotDelayTheStart(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		data, err := openStorage(t.Context(), t.TempDir())
@@ -313,19 +312,17 @@ func TestRemovalDoesNotDelayTheStart(t *testing.T) {
 			t.Fatal(err)
 		}
 		reading := readJournal(t, data.sqlite)
-		listener := memoryListener{conns: make(chan net.Conn), closed: make(chan struct{})}
-		stop, stopped := startWithTestRoute(t, listener, slog.New(slog.DiscardHandler), data, http.NotFound)
-		client := &http.Client{Transport: &http.Transport{DialContext: listener.dial, DisableKeepAlives: true}}
+		s := serveInMemory(t, data, io.Discard, http.NotFound)
 		asked := time.Now() //nolint:forbidigo // the test is about the time of the start
-		status, _, err := fetch(t.Context(), client, "http://duorabbit/livez")
+		status, _, err := fetch(t.Context(), s.client, "http://duorabbit/livez")
 		if status != http.StatusOK || err != nil {
 			t.Errorf("GET /livez = %d, error %v, want 200", status, err)
 		}
-		if took := time.Since(asked); took != 0 { //nolint:forbidigo // as above
-			t.Errorf("the first answer came after %v, want it while the removal waits", took)
+		if took := time.Since(asked); took != 0 { //nolint:forbidigo // the test is about the time of the start
+			t.Errorf("the first answer came after %v, want it while the erase waits", took)
 		}
-		stop()
-		if err = errors.Join(reading.Rollback(), <-stopped); err != nil {
+		s.stop()
+		if err = errors.Join(reading.Rollback(), <-s.stopped); err != nil {
 			t.Error(err)
 		}
 	})
@@ -338,7 +335,7 @@ func TestStartErasesTheProjectThatIsDue(t *testing.T) {
 	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
 	var ids []string
 	for range 3 {
-		id := idOf(t, call(t, "POST", p.url+"/api/projects", aShop().json(""), session))
+		id := createShop(t, p.url, session)
 		wantNoContent(t, call(t, "PUT", p.url+"/api/projects/"+id+"/picture", png, session))
 		ids = append(ids, id)
 	}
@@ -395,10 +392,10 @@ func withoutRequests(log string) string {
 
 type waitingProject struct{ id, body string }
 
-// deletedProject makes a project that waits for its removal.
+// deletedProject makes a project that has 7 days left.
 func deletedProject(t *testing.T, url string, session http.Header) waitingProject {
 	t.Helper()
-	id := idOf(t, call(t, "POST", url+"/api/projects", aShop().json(""), session))
+	id := createShop(t, url, session)
 	deleted := call(t, "DELETE", url+"/api/projects/"+id, "", session)
 	wantAll(t, deleted.body, `"delete_at":"`)
 	return waitingProject{id: id, body: strings.TrimSpace(deleted.body)}
