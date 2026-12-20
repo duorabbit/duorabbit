@@ -51,5 +51,9 @@
   "errors.invalidEmail": "Enter a valid email address.",
   "errors.invalidPassword": "Use 8–128 printable ASCII characters, including spaces.",
   "errors.weakPassword": "Choose a stronger password.",
-  "errors.invalidCredentials": "Incorrect email or password."
+  "errors.invalidCredentials": "Incorrect email or password.",
+  "account.signIn": "Sign in",
+  "account.loginIntro": "Sign in to your analytics workspace.",
+  "errors.sessionCookie": "Your browser did not confirm the session. Check that you are using HTTPS and allow cookies before signing in again.",
+  "errors.passwordRequired": "Enter your password."
 }

@@ -10,11 +10,7 @@ const { hint = '', error = '' } = defineProps<{
 const password = defineModel<string>({ required: true })
 const visible = ref(false)
 const field = useTemplateRef<{ focus(): void }>('field')
-defineExpose({
-  focus: () => {
-    field.value?.focus()
-  },
-})
+defineExpose({ focus: () => field.value?.focus() })
 </script>
 <template>
   <AppField
