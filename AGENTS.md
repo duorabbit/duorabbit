@@ -4,9 +4,10 @@ Instructions for AI coding agents and humans working in this repository.
 
 ## Project
 
-duoRabbit is open-source anonymous web analytics in early development: it does not collect anything
-yet. One Go binary serves the dashboard and the tracker, the script that sites embed, and keeps its
-data in SQLite and DuckDB inside the process, so a server runs one container with one volume.
+duoRabbit is open-source, privacy-first, cookieless web analytics in early development: it counts the
+views of pages and the visitors of each day, but the dashboard does not show them yet. One Go binary
+serves the dashboard and the tracker, the script that sites embed, and keeps its data in SQLite and
+DuckDB inside the process, so a server runs one container with one volume.
 
 The licence is AGPL-3.0, except for the tracker: `packages/tracker` is MIT with a `LICENSE` of its own.
 
@@ -47,7 +48,7 @@ frontend/               the dashboard, a workspace of the root package.json
   app/contract.gen.ts   the TypeScript types generated from the contract
 packages/tracker/       the script at /script.js, also a workspace
 tests/                  general end-to-end tests for any running server
-isolated/               first setup and real writes on a disposable server
+isolated/               first setup, the tracker and real writes on a disposable server
 frontend/test/          message tests with a test catalog
 tools/                  a Go module for each tool that the Makefile runs, with its version
 playwright.config.ts    starts bin/duorabbit for them, or takes the address of another server
@@ -174,9 +175,12 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
   there, because the address can be the one of a server in use. Intercept writes before they leave
   the browser, even when testing against the container.
 - `make e2e` and CI also run `frontend/test/` and `isolated/` separately. Only `isolated/` may create
-  an owner, change sessions or save projects on a real server. Each test starts its own binary on a
-  free loopback port, takes the address from its output and removes its temporary data after shutdown.
-  Never take the address for writes from `SERVER_ADDR`.
+  an owner, change sessions, save projects or send events to a real server. Each test starts its own
+  binary on a free loopback port, takes the address from its output and removes its temporary data after
+  shutdown. Never take the address for writes from `SERVER_ADDR`.
+- The tracker sends events only in the tests of `isolated/`. They turn `navigator.webdriver` off and set a
+  `userAgent` without `HeadlessChrome`: the tracker is silent in an automated browser, and the server does
+  not count a headless one.
 - Go tests cover the rest: the API with a fresh database for each test, because the first setup works only
   once, and also settings, storage, logs, the stop. They start the whole program through
   `run`, with their own environment, data directory and dashboard files, and talk to it over real HTTP.
@@ -205,11 +209,11 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
 
 ## Logs
 
-The product promises anonymity, and the logs keep that promise at every level, `debug` included. A log
-line never holds the IP address of a client, the email address of a user, the name, description, domains or
-identifier of a project, `User-Agent`, `Referer`, the path or parameters of a request, its headers, cookies
-or body. Log the pattern of the route instead of the path. The text of an error or a panic can quote a
-request too, so check it before you log it.
+The product promises privacy-first, cookieless analytics, and the logs keep that promise at every level,
+`debug` included. A log line never holds the IP address of a client, the email address of a user, the name,
+description, domains or identifier of a project, `User-Agent`, `Referer`, the path or parameters of a
+request, its headers, cookies or body. Log the pattern of the route instead of the path. The text of an
+error or a panic can quote a request too, so check it before you log it.
 
 - `server.Supervise` writes the line of each request: method, route, status, duration. A method that HTTP
   does not know is `OTHER`. `unmatched` is an address that the router does not match and every `CONNECT`.

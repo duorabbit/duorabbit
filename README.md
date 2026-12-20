@@ -1,9 +1,10 @@
 # duoRabbit
 
-duoRabbit is open-source, anonymous web analytics that you run on your own server.
+duoRabbit is open-source, privacy-first, cookieless web analytics that you run on your own server.
 
-**It is in early development and does not collect analytics yet.** The dashboard lets you create
-the owner account, sign in and manage a list of projects. The tracker script does nothing yet.
+**It is in early development.** It counts the views of pages and the visitors of each day, and its API
+returns them, but the dashboard does not show them yet. The dashboard lets you create the owner account,
+sign in and manage a list of projects.
 
 On Windows, run every command below in WSL.
 
@@ -37,6 +38,35 @@ in automatically. Choose **New project** now or sign in again later.
 - Keep the password safe: there is no way to recover it yet.
 - A server in a network needs HTTPS, for example from a proxy in front of it. Without HTTPS the password
   travels in the open, and a browser does not keep you signed in.
+
+## Count the views of a site
+
+Put this line into every page of the site, with the address of your server and the identifier of the
+project. The identifier is the `id` that `/api/projects` on your server shows while you are signed in.
+
+```html
+<script defer src="https://stats.example.com/script.js" data-project="k3v5x2mq7tbz"></script>
+```
+
+- The script sends a view when a page loads and when a single-page application changes the path. Another
+  `#…` or other parameters on the same path are not a new view.
+- To leave your own visits out, run `localStorage.duorabbit_ignore = 'true'` in the browser console on
+  the site. Automated browsers are not counted either.
+- `GET /api/projects/{id}/stats?from=2026-12-01&to=2026-12-20` returns the views and visitors of each
+  day, in the time zone of the project.
+
+## What it collects
+
+The script sets no cookies and keeps nothing in the browser. For each view the server keeps its time, the
+host and path of the page, the host and path of the referring site, the five `utm_` parameters, the name
+of the browser and of the operating system, and the type of device. It does not keep the other parameters
+of the address, the IP address or the User-Agent.
+
+A visitor is a hash of the site, the IP address and the User-Agent with a random salt of the project. The
+salt changes every day and is deleted within an hour after midnight in the time zone of the project, so
+the next day the same person is someone new. That is why the visitors of a period are the sum of the
+visitors of its days: someone who came on 10 days counts 10 times. For the days before a change of the
+time zone of a project, the visitors are approximate.
 
 ## Settings
 
@@ -86,8 +116,8 @@ make e2e   # builds the same and tests it in Chromium
 
 The general Playwright suite can run against an existing server with
 `SERVER_ADDR=127.0.0.1:8090 bun --bun playwright test`. It leaves stored data alone.
-`make e2e` also tests the message catalog and runs first setup on a separate local server with
-temporary data. That server always starts from the built binary and ignores `SERVER_ADDR`.
+`make e2e` also tests the message catalog and runs first setup and the tracker on a separate local
+server with temporary data. That server always starts from the built binary and ignores `SERVER_ADDR`.
 
 On Linux Chromium needs system libraries. On Debian and Ubuntu install them once, before the first
 `make e2e`:
