@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"net/http"
@@ -174,6 +175,33 @@ func TestSaltOutlivesARestart(t *testing.T) {
 	if got := waitForToday(t, p.url, session, id, 2); got != 1 {
 		t.Errorf("%d visitors, want 1", got)
 	}
+}
+
+func TestEventsAtOnceShareOneSalt(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		request, data := startWithStorage(t, io.Discard)
+		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
+		id := createInMemory(t, request, session, "UTC")
+		blocking := holdWrites(t, data.sqlite)
+		answers := make(chan reply)
+		for range 2 {
+			go func() {
+				sent := visit{"https://example.com/", "203.0.113.7", firefox}
+				answers <- request("POST", "/api/event", pageview(id, sent.page), sent.header())
+			}()
+		}
+		synctest.Wait() // until both have found no salt and wait to create one
+		if err := blocking.Rollback(); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			wantAccepted(t, <-answers)
+		}
+		waitForTheWrite()
+		wantReply(t, request("GET", "/api/projects/"+id+"/stats?from=2000-01-01&to=2000-01-01", "", session),
+			http.StatusOK, `[{"date":"2000-01-01","pageviews":2,"visitors":1}]`)
+	})
 }
 
 // sendFrom sends a view through what startInMemory returns, from the client at address.
