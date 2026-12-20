@@ -101,12 +101,16 @@ func operationError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusUnauthorized, contract.Unauthenticated)
 	case errors.Is(err, account.ErrInvalidCredentials):
 		writeError(w, http.StatusUnauthorized, contract.InvalidCredentials)
+	case errors.Is(err, account.ErrWrongPassword):
+		writeError(w, http.StatusForbidden, contract.WrongPassword)
 	case errors.Is(err, account.ErrAlreadySetUp):
 		writeError(w, http.StatusConflict, contract.AlreadySetUp)
 	case errors.Is(err, account.ErrInvalidEmail):
 		writeError(w, http.StatusBadRequest, contract.InvalidEmail)
 	case errors.Is(err, account.ErrInvalidPassword):
 		writeError(w, http.StatusBadRequest, contract.InvalidPassword)
+	case errors.Is(err, account.ErrSamePassword):
+		writeError(w, http.StatusBadRequest, contract.SamePassword)
 	case errors.Is(err, account.ErrWeakPassword):
 		writeError(w, http.StatusBadRequest, contract.WeakPassword)
 	default:

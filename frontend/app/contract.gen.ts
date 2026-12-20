@@ -58,6 +58,7 @@ export interface paths {
          *     `invalid_credentials`. After 10 such failures for one address even the right password gives
          *     `too_many_attempts`, until 15 minutes have passed since the first of them. A success starts the
          *     count again, and an address or a password that nobody can have does not count.
+         *     `/api/password` shares this count.
          */
         post: operations["logIn"];
         delete?: never;
@@ -103,6 +104,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change the password and end every other session
+         * @description The session of the cookie ends too, and a new one takes its place. The new password is checked
+         *     first: `invalid_password`, `same_password` and `weak_password` use up no attempt. A wrong current
+         *     password gives `wrong_password` and counts together with the failed logins of this address, so it
+         *     can lead to `too_many_attempts`. One that nobody can have does not count.
+         */
+        post: operations["changePassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -127,6 +151,12 @@ export interface components {
             /** @description Taken exactly as it is, with the spaces around it. */
             password: string;
         };
+        PasswordChange: {
+            /** @description Taken exactly as it is, with the spaces around it. */
+            current_password: string;
+            /** @description Taken exactly as it is, with the spaces around it. */
+            new_password: string;
+        };
         User: {
             /**
              * @description Without spaces around it and in small letters.
@@ -143,6 +173,7 @@ export interface components {
              *     - `request_too_large` (413): the JSON does not end within 64 KiB.
              *     - `unauthenticated` (401): there is no session, or it has ended.
              *     - `invalid_credentials` (401): no user has this address and this password.
+             *     - `wrong_password` (403): the current password is another one. The session goes on.
              *     - `too_many_attempts` (429): too many wrong passwords for this address. `Retry-After` tells when
              *       to try again.
              *     - `already_set_up` (409): the first user exists.
@@ -150,12 +181,13 @@ export interface components {
              *       254 characters.
              *     - `invalid_password` (400): not 8 to 128 characters, or one of them is not printable ASCII.
              *       A space is fine.
+             *     - `same_password` (400): the new password is the current one.
              *     - `weak_password` (400): too easy to guess for someone who knows the address. Only the first 40
              *       characters count.
              *     - `internal_error` (500): the server failed.
              * @enum {string}
              */
-            code: "route_not_found" | "cross_origin" | "invalid_request" | "request_too_large" | "unauthenticated" | "invalid_credentials" | "too_many_attempts" | "already_set_up" | "invalid_email" | "invalid_password" | "weak_password" | "internal_error";
+            code: "route_not_found" | "cross_origin" | "invalid_request" | "request_too_large" | "unauthenticated" | "invalid_credentials" | "wrong_password" | "too_many_attempts" | "already_set_up" | "invalid_email" | "invalid_password" | "same_password" | "weak_password" | "internal_error";
         };
     };
     responses: {
@@ -325,6 +357,32 @@ export interface operations {
                     "application/json": components["schemas"]["User"];
                 };
             };
+            default: components["responses"]["Error"];
+        };
+    };
+    changePassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordChange"];
+            };
+        };
+        responses: {
+            /** @description Only the new password works, and only the new session is live. */
+            204: {
+                headers: {
+                    /** @description The cookie of the new session. */
+                    "Set-Cookie": string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            429: components["responses"]["AttemptLimit"];
             default: components["responses"]["Error"];
         };
     };

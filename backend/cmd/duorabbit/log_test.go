@@ -151,6 +151,21 @@ func TestLogSaysNothingOfAnAccount(t *testing.T) {
 	for _, header := range []http.Header{sessionOf(another), {"Cookie": {"__Host-session=secret"}}} {
 		call(t, "POST", p.url+"/api/logout", "", header)
 	}
+	change := func(body string) reply { return call(t, "POST", p.url+"/api/password", body, sessionOf(created)) }
+	const right = `{"current_password":"secret horse battery","new_password":"secret magnet orbit"}`
+	for body, want := range map[string]int{
+		strings.TrimSuffix(right, `"}`): http.StatusBadRequest,
+		`{"current_password":"secret horse battery","new_password":{"secret":"secret"}}`:    http.StatusBadRequest,
+		`{"current_password":"secret horse battery","new_password":"secret"}`:               http.StatusBadRequest,
+		`{"current_password":"secret horse battery","new_password":"secret horse battery"}`: http.StatusBadRequest,
+		`{"current_password":"secret horse battery","new_password":"secret@example.com"}`:   http.StatusBadRequest,
+		strings.Replace(right, "secret horse", "secret cow", 1):                             http.StatusForbidden,
+	} {
+		if got := change(body); got.status != want {
+			t.Errorf("%s = %d, want %d", got.request, got.status, want)
+		}
+	}
+	changed := change(right)
 
 	// The errors of a broken database are the ones that nobody expects.
 	changeSQLite(t, dir, "DROP TABLE auth_sessions; DROP TABLE users")
@@ -163,9 +178,10 @@ func TestLogSaysNothingOfAnAccount(t *testing.T) {
 	log := p.stop()
 	wantAll(t, log, `level=ERROR msg="request failed" type="*fmt.wrapError: `, "*sqlite.Error",
 		"route=/api/me status=401", "route=/api/me status=500",
-		"route=/api/login status=200", "route=/api/login status=401", "route=/api/logout status=204")
+		"route=/api/login status=200", "route=/api/login status=401", "route=/api/logout status=204",
+		"route=/api/password status=400", "route=/api/password status=403", "route=/api/password status=204")
 	wantNone(t, log, "secret", "no such table", "127.0.0.1")
-	for _, signedIn := range []reply{created, another} {
+	for _, signedIn := range []reply{created, another, changed} {
 		wantNone(t, log, strings.TrimPrefix(sessionOf(signedIn).Get("Cookie"), "__Host-session="))
 	}
 }

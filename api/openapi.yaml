@@ -11,9 +11,9 @@ info:
     An operation needs a session, and without one it fails with `unauthenticated`. Those that work
     without it say `security: []`.
 
-    Three errors come before the rules of an operation: `cross_origin`, then `invalid_request` and
-    `request_too_large` for the body. The server reads the first JSON value there and ignores unknown
-    fields and all that follows the value. A missing field counts as an empty one.
+    Three errors come before the session and the rules of an operation: `cross_origin`, then
+    `invalid_request` and `request_too_large` for the body. The server reads the first JSON value there
+    and ignores unknown fields and all that follows the value. A missing field counts as an empty one.
 security:
   - session: []
 paths:
@@ -74,6 +74,7 @@ paths:
         `invalid_credentials`. After 10 such failures for one address even the right password gives
         `too_many_attempts`, until 15 minutes have passed since the first of them. A success starts the
         count again, and an address or a password that nobody can have does not count.
+        `/api/password` shares this count.
       security: []
       requestBody:
         required: true
@@ -123,6 +124,30 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/User' }
+        default: { $ref: '#/components/responses/Error' }
+  /api/password:
+    post:
+      operationId: changePassword
+      summary: Change the password and end every other session
+      description: |
+        The session of the cookie ends too, and a new one takes its place. The new password is checked
+        first: `invalid_password`, `same_password` and `weak_password` use up no attempt. A wrong current
+        password gives `wrong_password` and counts together with the failed logins of this address, so it
+        can lead to `too_many_attempts`. One that nobody can have does not count.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasswordChange' }
+      responses:
+        '204':
+          description: Only the new password works, and only the new session is live.
+          headers:
+            Set-Cookie:
+              description: The cookie of the new session.
+              required: true
+              schema: { type: string }
+        '429': { $ref: '#/components/responses/AttemptLimit' }
         default: { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
@@ -176,6 +201,16 @@ components:
         password:
           type: string
           description: Taken exactly as it is, with the spaces around it.
+    PasswordChange:
+      type: object
+      required: [current_password, new_password]
+      properties:
+        current_password:
+          type: string
+          description: Taken exactly as it is, with the spaces around it.
+        new_password:
+          type: string
+          description: Taken exactly as it is, with the spaces around it.
     User:
       type: object
       required: [email]
@@ -198,6 +233,7 @@ components:
             - `request_too_large` (413): the JSON does not end within 64 KiB.
             - `unauthenticated` (401): there is no session, or it has ended.
             - `invalid_credentials` (401): no user has this address and this password.
+            - `wrong_password` (403): the current password is another one. The session goes on.
             - `too_many_attempts` (429): too many wrong passwords for this address. `Retry-After` tells when
               to try again.
             - `already_set_up` (409): the first user exists.
@@ -205,6 +241,7 @@ components:
               254 characters.
             - `invalid_password` (400): not 8 to 128 characters, or one of them is not printable ASCII.
               A space is fine.
+            - `same_password` (400): the new password is the current one.
             - `weak_password` (400): too easy to guess for someone who knows the address. Only the first 40
               characters count.
             - `internal_error` (500): the server failed.
@@ -215,9 +252,11 @@ components:
             - request_too_large
             - unauthenticated
             - invalid_credentials
+            - wrong_password
             - too_many_attempts
             - already_set_up
             - invalid_email
             - invalid_password
+            - same_password
             - weak_password
             - internal_error

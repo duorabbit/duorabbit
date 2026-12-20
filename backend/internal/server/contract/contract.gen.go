@@ -25,9 +25,11 @@ const (
 	InvalidRequest     ErrorCode = "invalid_request"
 	RequestTooLarge    ErrorCode = "request_too_large"
 	RouteNotFound      ErrorCode = "route_not_found"
+	SamePassword       ErrorCode = "same_password"
 	TooManyAttempts    ErrorCode = "too_many_attempts"
 	Unauthenticated    ErrorCode = "unauthenticated"
 	WeakPassword       ErrorCode = "weak_password"
+	WrongPassword      ErrorCode = "wrong_password"
 )
 
 // Valid indicates whether the value is a known member of the ErrorCode enum.
@@ -51,11 +53,15 @@ func (e ErrorCode) Valid() bool {
 		return true
 	case RouteNotFound:
 		return true
+	case SamePassword:
+		return true
 	case TooManyAttempts:
 		return true
 	case Unauthenticated:
 		return true
 	case WeakPassword:
+		return true
+	case WrongPassword:
 		return true
 	default:
 		return false
@@ -82,6 +88,7 @@ type Error struct {
 	// - `request_too_large` (413): the JSON does not end within 64 KiB.
 	// - `unauthenticated` (401): there is no session, or it has ended.
 	// - `invalid_credentials` (401): no user has this address and this password.
+	// - `wrong_password` (403): the current password is another one. The session goes on.
 	// - `too_many_attempts` (429): too many wrong passwords for this address. `Retry-After` tells when
 	//   to try again.
 	// - `already_set_up` (409): the first user exists.
@@ -89,6 +96,7 @@ type Error struct {
 	//   254 characters.
 	// - `invalid_password` (400): not 8 to 128 characters, or one of them is not printable ASCII.
 	//   A space is fine.
+	// - `same_password` (400): the new password is the current one.
 	// - `weak_password` (400): too easy to guess for someone who knows the address. Only the first 40
 	//   characters count.
 	// - `internal_error` (500): the server failed.
@@ -102,6 +110,7 @@ type Error struct {
 //   - `request_too_large` (413): the JSON does not end within 64 KiB.
 //   - `unauthenticated` (401): there is no session, or it has ended.
 //   - `invalid_credentials` (401): no user has this address and this password.
+//   - `wrong_password` (403): the current password is another one. The session goes on.
 //   - `too_many_attempts` (429): too many wrong passwords for this address. `Retry-After` tells when
 //     to try again.
 //   - `already_set_up` (409): the first user exists.
@@ -109,10 +118,20 @@ type Error struct {
 //     254 characters.
 //   - `invalid_password` (400): not 8 to 128 characters, or one of them is not printable ASCII.
 //     A space is fine.
+//   - `same_password` (400): the new password is the current one.
 //   - `weak_password` (400): too easy to guess for someone who knows the address. Only the first 40
 //     characters count.
 //   - `internal_error` (500): the server failed.
 type ErrorCode string
+
+// PasswordChange defines model for PasswordChange.
+type PasswordChange struct {
+	// CurrentPassword Taken exactly as it is, with the spaces around it.
+	CurrentPassword string `json:"current_password"`
+
+	// NewPassword Taken exactly as it is, with the spaces around it.
+	NewPassword string `json:"new_password"`
+}
 
 // Setup defines model for Setup.
 type Setup struct {
@@ -147,6 +166,9 @@ type LogOutParams struct {
 // LogInJSONRequestBody defines body for LogIn for application/json ContentType.
 type LogInJSONRequestBody = Credentials
 
+// ChangePasswordJSONRequestBody defines body for ChangePassword for application/json ContentType.
+type ChangePasswordJSONRequestBody = PasswordChange
+
 // SetUpJSONRequestBody defines body for SetUp for application/json ContentType.
 type SetUpJSONRequestBody = Credentials
 
@@ -161,6 +183,9 @@ type ServerInterface interface {
 	// GetMe Who is signed in
 	// (GET /api/me)
 	GetMe(w http.ResponseWriter, r *http.Request)
+	// ChangePassword Change the password and end every other session
+	// (POST /api/password)
+	ChangePassword(w http.ResponseWriter, r *http.Request)
 	// GetSetup Whether the server still needs its first user
 	// (GET /api/setup)
 	GetSetup(w http.ResponseWriter, r *http.Request)
@@ -235,6 +260,20 @@ func (siw *ServerInterfaceWrapper) GetMe(w http.ResponseWriter, r *http.Request)
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetMe(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ChangePassword operation middleware
+func (siw *ServerInterfaceWrapper) ChangePassword(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ChangePassword(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -412,6 +451,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/login", wrapper.LogIn)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/logout", wrapper.LogOut)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/me", wrapper.GetMe)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/password", wrapper.ChangePassword)
 
 	return m
 }
@@ -584,6 +624,72 @@ func (response GetMedefaultJSONResponse) VisitGetMeResponse(w http.ResponseWrite
 	return err
 }
 
+type ChangePasswordRequestObject struct {
+	Body *ChangePasswordJSONRequestBody
+}
+
+type ChangePasswordResponseObject interface {
+	VisitChangePasswordResponse(w http.ResponseWriter) error
+}
+
+type ChangePassword204ResponseHeaders struct {
+	SetCookie string
+}
+
+type ChangePassword204Response struct {
+	Headers ChangePassword204ResponseHeaders
+}
+
+func (response ChangePassword204Response) VisitChangePasswordResponse(w http.ResponseWriter) error {
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Set-Cookie", response.Headers.SetCookie, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Set-Cookie: %w", err)
+		}
+		w.Header().Set("Set-Cookie", v)
+	}
+	w.WriteHeader(204)
+	return nil
+}
+
+type ChangePassword429JSONResponse struct{ AttemptLimitJSONResponse }
+
+func (response ChangePassword429JSONResponse) VisitChangePasswordResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Retry-After: %w", err)
+		}
+		w.Header().Set("Retry-After", v)
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ChangePassworddefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ChangePassworddefaultJSONResponse) VisitChangePasswordResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetSetupRequestObject struct {
 }
 
@@ -724,6 +830,9 @@ type StrictServerInterface interface {
 	// GetMe Who is signed in
 	// (GET /api/me)
 	GetMe(ctx context.Context, request GetMeRequestObject) (GetMeResponseObject, error)
+	// ChangePassword Change the password and end every other session
+	// (POST /api/password)
+	ChangePassword(ctx context.Context, request ChangePasswordRequestObject) (ChangePasswordResponseObject, error)
 	// GetSetup Whether the server still needs its first user
 	// (GET /api/setup)
 	GetSetup(ctx context.Context, request GetSetupRequestObject) (GetSetupResponseObject, error)
@@ -851,6 +960,37 @@ func (sh *strictHandler) GetMe(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetMeResponseObject); ok {
 		if err := validResponse.VisitGetMeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ChangePassword operation middleware
+func (sh *strictHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
+	var request ChangePasswordRequestObject
+
+	var body ChangePasswordJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ChangePassword(ctx, request.(ChangePasswordRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ChangePassword")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ChangePasswordResponseObject); ok {
+		if err := validResponse.VisitChangePasswordResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

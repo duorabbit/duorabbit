@@ -28,6 +28,10 @@ const (
 	refusedLogIn    = `{"code":"invalid_credentials"}`
 	tooManyAttempts = `{"code":"too_many_attempts"}`
 	day             = 24 * time.Hour
+
+	changePassword = `{"current_password":"correct horse battery","new_password":"staple magnet orbit"}`
+	newLogIn       = `{"email":"me@example.com","password":"staple magnet orbit"}`
+	refusedChange  = `{"code":"wrong_password"}`
 )
 
 func TestSetupCreatesTheFirstUserAndSignsThemIn(t *testing.T) {
@@ -222,6 +226,121 @@ func TestLogOutEndsOnlyTheSessionOfTheCookie(t *testing.T) {
 	wantReply(t, call(t, "GET", p.url+"/api/me", "", phone), http.StatusOK, me)
 }
 
+func TestPasswordChangeLeavesOnlyOneNewSession(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	p := startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
+	laptop := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
+	phone := sessionOf(call(t, "POST", p.url+"/api/login", setupFor, nil))
+	// The same hash shows that the change is about one user and not about a password.
+	changeSQLite(t, dir, `INSERT INTO users (email, password_hash, created_at)
+		SELECT 'colleague@example.com', password_hash, 0 FROM users`)
+	const colleague = `{"email":"colleague@example.com"}`
+	colleagueLogIn := strings.Replace(setupFor, "me@", "colleague@", 1)
+	another := sessionOf(call(t, "POST", p.url+"/api/login", colleagueLogIn, nil))
+
+	changed := call(t, "POST", p.url+"/api/password", changePassword, laptop)
+	if changed.status != http.StatusNoContent || changed.body != "" || changed.header.Get("Cache-Control") != "no-store" {
+		t.Errorf("%s = %d %q with the headers %v, want 204, no body and no-store",
+			changed.request, changed.status, changed.body, changed.header)
+	}
+	wantNewSession(t, changed)
+
+	wantReply(t, call(t, "GET", p.url+"/api/me", "", sessionOf(changed)), http.StatusOK, me)
+	for _, ended := range []http.Header{laptop, phone} {
+		wantReply(t, call(t, "GET", p.url+"/api/me", "", ended), http.StatusUnauthorized, unauthenticated)
+	}
+	wantReply(t, call(t, "POST", p.url+"/api/login", setupFor, nil), http.StatusUnauthorized, refusedLogIn)
+	wantReply(t, call(t, "POST", p.url+"/api/login", newLogIn, nil), http.StatusOK, me)
+	wantReply(t, call(t, "GET", p.url+"/api/me", "", another), http.StatusOK, colleague)
+	wantReply(t, call(t, "POST", p.url+"/api/login", colleagueLogIn, nil), http.StatusOK, colleague)
+}
+
+func TestRefusedPasswordChangeCostsNoAttempt(t *testing.T) {
+	t.Parallel()
+	p := startProgram(t, map[string]string{}, fstest.MapFS{})
+	laptop := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
+	phone := sessionOf(call(t, "POST", p.url+"/api/login", setupFor, nil))
+	const right, good = "correct horse battery", "staple magnet orbit"
+	for _, test := range []struct {
+		currentPassword, newPassword string
+		status                       int
+		code                         string
+	}{
+		{right, "", http.StatusBadRequest, "invalid_password"},
+		{right, "1234567", http.StatusBadRequest, "invalid_password"},
+		{right, strings.Repeat("a", 129), http.StatusBadRequest, "invalid_password"},
+		{right, "правильний кінь", http.StatusBadRequest, "invalid_password"},
+		{right, right, http.StatusBadRequest, "same_password"},
+		{right, "Password1", http.StatusBadRequest, "weak_password"},
+		{right, "me@example.com", http.StatusBadRequest, "weak_password"},
+		{"", good, http.StatusForbidden, "wrong_password"}, // nobody can have these
+		{"1234567", good, http.StatusForbidden, "wrong_password"},
+		{"", "", http.StatusBadRequest, "invalid_password"}, // the new password comes first
+		{"Password1", "Password1", http.StatusBadRequest, "same_password"},
+		{"wrong horse battery", "Password1", http.StatusBadRequest, "weak_password"},
+	} {
+		body := fmt.Sprintf(`{"current_password":%q,"new_password":%q}`, test.currentPassword, test.newPassword)
+		for range 11 {
+			refused := call(t, "POST", p.url+"/api/password", body, laptop)
+			wantReply(t, refused, test.status, fmt.Sprintf(`{"code":%q}`, test.code))
+			if cookie := refused.header.Get("Set-Cookie"); cookie != "" {
+				t.Errorf("%s gave the cookie %q", refused.request, cookie)
+			}
+		}
+	}
+	for _, session := range []http.Header{laptop, phone} {
+		wantReply(t, call(t, "GET", p.url+"/api/me", "", session), http.StatusOK, me)
+	}
+	wantReply(t, call(t, "POST", p.url+"/api/login", setupFor, nil), http.StatusOK, me)
+}
+
+func TestWrongPasswordsInLogInAndInChangeCountTogether(t *testing.T) {
+	t.Parallel()
+	for name, test := range map[string]struct{ logIns, changes int }{
+		"only changes": {0, 10},
+		"only logins":  {10, 0},
+		"both":         {5, 5},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := startProgram(t, map[string]string{}, fstest.MapFS{})
+			session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
+			for range test.logIns {
+				wantReply(t, call(t, "POST", p.url+"/api/login", wrongLogIn, nil), http.StatusUnauthorized, refusedLogIn)
+			}
+			wrongChange := strings.Replace(changePassword, "correct", "wrong", 1)
+			for range test.changes {
+				wantReply(t, call(t, "POST", p.url+"/api/password", wrongChange, session), http.StatusForbidden, refusedChange)
+			}
+			for _, locked := range []reply{
+				call(t, "POST", p.url+"/api/login", setupFor, nil),
+				call(t, "POST", p.url+"/api/password", changePassword, session),
+			} {
+				wantReply(t, locked, http.StatusTooManyRequests, tooManyAttempts)
+				if locked.header.Get("Retry-After") == "" {
+					t.Errorf("%s has no Retry-After", locked.request)
+				}
+			}
+			wantReply(t, call(t, "GET", p.url+"/api/me", "", session), http.StatusOK, me)
+		})
+	}
+}
+
+func TestPasswordChangeResetsTheCountOfWrongPasswords(t *testing.T) {
+	t.Parallel()
+	p := startProgram(t, map[string]string{}, fstest.MapFS{})
+	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
+	for range 9 {
+		wantReply(t, call(t, "POST", p.url+"/api/login", wrongLogIn, nil), http.StatusUnauthorized, refusedLogIn)
+	}
+	changed := call(t, "POST", p.url+"/api/password", changePassword, session)
+	if changed.status != http.StatusNoContent {
+		t.Errorf("%s = %d, want 204", changed.request, changed.status)
+	}
+	wantReply(t, call(t, "POST", p.url+"/api/login", wrongLogIn, nil), http.StatusUnauthorized, refusedLogIn)
+}
+
 func TestSessionEndsAfter30DaysWithoutUse(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
@@ -355,8 +474,12 @@ func TestClosedOperationNeedsALiveSession(t *testing.T) {
 		{"Cookie": {"session=" + token}},
 	} {
 		wantReply(t, call(t, "GET", p.url+"/api/me", "", header), http.StatusUnauthorized, unauthenticated)
+		wantReply(t, call(t, "POST", p.url+"/api/password", changePassword, header), http.StatusUnauthorized, unauthenticated)
+		// The body is read before the session is checked.
+		wantReply(t, call(t, "POST", p.url+"/api/password", "not JSON", header), http.StatusBadRequest, `{"code":"invalid_request"}`)
 	}
 	wantReply(t, call(t, "GET", p.url+"/api/me", "", signedIn), http.StatusOK, me)
+	wantReply(t, call(t, "POST", p.url+"/api/login", setupFor, nil), http.StatusOK, me)
 }
 
 func TestPageOfAnotherOriginCannotChangeAnything(t *testing.T) {
@@ -388,6 +511,7 @@ func TestPageOfAnotherOriginCannotChangeAnything(t *testing.T) {
 	signedIn := call(t, "POST", p.url+"/api/login", setupFor, own)
 	wantReply(t, signedIn, http.StatusOK, me)
 
+	refuse("/api/password", changePassword, sessionOf(signedIn)) // it would end the session
 	refuse("/api/logout", "", sessionOf(signedIn))
 	wantReply(t, call(t, "GET", p.url+"/api/me", "", sessionOf(signedIn)), http.StatusOK, me)
 	maps.Copy(own, sessionOf(signedIn))

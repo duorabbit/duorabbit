@@ -52,6 +52,19 @@ func (a api) GetMe(ctx context.Context, _ contract.GetMeRequestObject) (contract
 	return contract.GetMe200JSONResponse{Email: signedIn(ctx).Email}, nil
 }
 
+func (a api) ChangePassword(
+	ctx context.Context, request contract.ChangePasswordRequestObject,
+) (contract.ChangePasswordResponseObject, error) {
+	token, err := a.accounts.ChangePassword(
+		ctx, signedIn(ctx), request.Body.CurrentPassword, request.Body.NewPassword, now())
+	if err != nil {
+		return nil, fmt.Errorf("change the password: %w", err)
+	}
+	return contract.ChangePassword204Response{
+		Headers: contract.ChangePassword204ResponseHeaders{SetCookie: sessionCookie(token)},
+	}, nil
+}
+
 const sessionCookieName = "__Host-session"
 
 // sessionCookie without a token removes the cookie. Chromium ignores that if the attributes are not the same.
