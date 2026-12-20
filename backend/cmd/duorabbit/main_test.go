@@ -697,7 +697,7 @@ type memoryListener struct {
 func (l memoryListener) dial(context.Context, string, string) (net.Conn, error) {
 	client, accepted := net.Pipe()
 	select {
-	case l.conns <- accepted:
+	case l.conns <- fromLoopback{accepted}:
 		return client, nil
 	case <-l.closed:
 		return nil, net.ErrClosed
@@ -724,6 +724,11 @@ func (l memoryListener) Close() error {
 }
 
 func (l memoryListener) Addr() net.Addr { return &net.TCPAddr{} }
+
+// fromLoopback comes from where a test connects on the real network, and not from "pipe".
+type fromLoopback struct{ net.Conn }
+
+func (fromLoopback) RemoteAddr() net.Addr { return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)} }
 
 // ping fails if a database is closed.
 func ping(ctx context.Context, data storage) error {

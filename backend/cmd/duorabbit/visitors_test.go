@@ -8,6 +8,8 @@ import (
 	"os"
 	"testing"
 	"testing/fstest"
+	"testing/synctest"
+	"time"
 )
 
 const (
@@ -154,4 +156,49 @@ func TestOnlyTrustedProxiesNameTheClient(t *testing.T) {
 			t.Errorf("TRUSTED_PROXIES=%q: %d visitors, want %d", proxies, got, visitors)
 		}
 	}
+}
+
+func TestSaltOutlivesARestart(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	p := startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
+	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
+	id := createShop(t, p.url, session)
+	sent := visit{"https://example.com/", "203.0.113.7", firefox}
+	wantAccepted(t, call(t, "POST", p.url+"/api/event", pageview(id, sent.page), sent.header()))
+	p.stop()
+
+	p = startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
+	wantAccepted(t, call(t, "POST", p.url+"/api/event", pageview(id, sent.page), sent.header()))
+	if got := waitForToday(t, p.url, session, id, 2); got != 1 {
+		t.Errorf("%d visitors, want 1", got)
+	}
+}
+
+// sendFrom sends a view through what startInMemory returns, from the client at address.
+func sendFrom(
+	t *testing.T, request func(method, path, body string, header http.Header) reply, id, address string,
+) {
+	t.Helper()
+	sent := visit{"https://example.com/", address, firefox}
+	wantAccepted(t, request("POST", "/api/event", pageview(id, sent.page), sent.header()))
+}
+
+func TestVisitAroundMidnightCountsOnBothDays(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		request := startInMemory(t)
+		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
+		id := idOf(t, request("POST", "/api/projects", `{"name":"Shop","time_zone":"Europe/Kyiv"}`, session))
+
+		time.Sleep(21*time.Hour + 30*time.Minute) // 23:30 in Kyiv
+		sendFrom(t, request, id, "203.0.113.7")
+		time.Sleep(time.Hour)
+		sendFrom(t, request, id, "203.0.113.7")
+		sendFrom(t, request, id, "203.0.113.8")
+		waitForTheWrite()
+		wantReply(t, request("GET", "/api/projects/"+id+"/stats?from=2000-01-01&to=2000-01-02", "", session),
+			http.StatusOK,
+			`[{"date":"2000-01-01","pageviews":1,"visitors":1},{"date":"2000-01-02","pageviews":2,"visitors":2}]`)
+	})
 }
