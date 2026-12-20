@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"io/fs"
 	"maps"
 	"net/http"
@@ -189,7 +190,7 @@ func TestVisitAroundMidnightCountsOnBothDays(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		request := startInMemory(t)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
-		id := idOf(t, request("POST", "/api/projects", `{"name":"Shop","time_zone":"Europe/Kyiv"}`, session))
+		id := createInMemory(t, request, session, "Europe/Kyiv")
 
 		time.Sleep(21*time.Hour + 30*time.Minute) // 23:30 in Kyiv
 		sendFrom(t, request, id, "203.0.113.7")
@@ -210,7 +211,7 @@ func TestEndedSaltIsGoneAnHourAfterMidnight(t *testing.T) {
 		request, data := startWithStorage(t, &log)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		// Midnight there comes between two cleanups.
-		id := idOf(t, request("POST", "/api/projects", `{"name":"Shop","time_zone":"Asia/Kolkata"}`, session))
+		id := createInMemory(t, request, session, "Asia/Kolkata")
 		salts := func(want int) {
 			t.Helper()
 			var count int
@@ -238,4 +239,68 @@ func TestEndedSaltIsGoneAnHourAfterMidnight(t *testing.T) {
 		salts(1)
 		wantAll(t, log.String(), "could not erase the projects that are due")
 	})
+}
+
+func TestSaltLastsToMidnightOfTheZoneItWasCreatedIn(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		request := startInMemory(t)
+		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
+		id := createInMemory(t, request, session, "UTC")
+		zone := func(name string) {
+			t.Helper()
+			wantReply(t, request("PUT", "/api/projects/"+id, fmt.Sprintf(`{"name":"Shop","time_zone":%q}`, name), session),
+				http.StatusOK, testProject{`"Shop"`, `""`, fmt.Sprintf("%q", name), `[]`}.json(id))
+		}
+		days := func(from, to, want string) {
+			t.Helper()
+			wantReply(t, request("GET", "/api/projects/"+id+"/stats?from="+from+"&to="+to, "", session), http.StatusOK, want)
+		}
+
+		time.Sleep(2 * time.Hour)
+		sendFrom(t, request, id, "203.0.113.7")
+		time.Sleep(10 * time.Hour)
+		zone("America/New_York") // at 07:00 there
+		time.Sleep(11 * time.Hour)
+		sendFrom(t, request, id, "203.0.113.7") // the salt of UTC lasts until midnight there
+		time.Sleep(2 * time.Hour)
+		sendFrom(t, request, id, "203.0.113.7") // 20:00 in New York, with a new salt
+		waitForTheWrite()
+		days("1999-12-31", "2000-01-01",
+			`[{"date":"1999-12-31","pageviews":1,"visitors":1},{"date":"2000-01-01","pageviews":2,"visitors":2}]`)
+		zone("UTC")
+		days("2000-01-01", "2000-01-02",
+			`[{"date":"2000-01-01","pageviews":2,"visitors":1},{"date":"2000-01-02","pageviews":1,"visitors":1}]`)
+	})
+}
+
+func TestSaltEndsWhenTheDayBeginsAlsoWhenTheClockSkipsMidnight(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		request := startInMemory(t)
+		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
+		id := createInMemory(t, request, session, "America/Santiago")
+
+		// Santiago went from 00:00 to 01:00 on 15 October 2000. The fake time begins on 1 January.
+		time.Sleep(time.Date(2000, 10, 15, 3, 10, 0, 0, time.UTC).Sub(time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)))
+		sendFrom(t, request, id, "203.0.113.7") // 23:10 there
+		time.Sleep(40 * time.Minute)
+		sendFrom(t, request, id, "203.0.113.7")
+		time.Sleep(40 * time.Minute) // past a cleanup, at 01:00 on 15 October there
+		sendFrom(t, request, id, "203.0.113.7")
+		waitForTheWrite()
+		session = sessionOf(request("POST", "/api/login", setupFor, nil)) // the first one is over
+		wantReply(t, request("GET", "/api/projects/"+id+"/stats?from=2000-10-14&to=2000-10-15", "", session),
+			http.StatusOK,
+			`[{"date":"2000-10-14","pageviews":2,"visitors":1},{"date":"2000-10-15","pageviews":1,"visitors":1}]`)
+		wantReply(t, request("GET", "/api/projects/"+id+"/stats?from=2000-10-15&to=2000-10-15", "", session),
+			http.StatusOK, `[{"date":"2000-10-15","pageviews":1,"visitors":1}]`)
+	})
+}
+
+func createInMemory(
+	t *testing.T, request func(method, path, body string, header http.Header) reply, session http.Header, zone string,
+) (id string) {
+	t.Helper()
+	return idOf(t, request("POST", "/api/projects", fmt.Sprintf(`{"name":"Shop","time_zone":%q}`, zone), session))
 }
