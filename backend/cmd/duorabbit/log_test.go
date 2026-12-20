@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
@@ -108,6 +109,45 @@ func TestLogSaysNothingOfTheClient(t *testing.T) {
 			wantNone(t, log, "secret", "SECRET", "203.0.113.9", "127.0.0.1")
 		})
 	}
+}
+
+func TestLogSaysNothingOfAnAccount(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	p := startProgram(t, map[string]string{"DATA_DIR": dir, "LOG_LEVEL": "debug"}, fstest.MapFS{})
+	const setup = `{"email":"secret@example.com","password":"secret horse"}`
+	setUp := func(body string, header http.Header) reply {
+		return call(t, "POST", p.url+"/api/setup", body, header)
+	}
+	for _, refused := range []string{
+		strings.TrimSuffix(setup, `"}`),
+		`{"email":"secret@example.com","password":{"secret":"secret horse"}}`,
+		"secret",
+		`{"email":"secret","password":"secret horse"}`,
+		`{"email":"secret@example.com","password":"secret"}`,
+	} {
+		if got := setUp(refused, nil); got.status != http.StatusBadRequest {
+			t.Errorf("%s = %d, want 400", got.request, got.status)
+		}
+	}
+	setUp(setup, http.Header{"Origin": {"http://secret.example"}})
+	created := setUp(setup, nil)
+	wantReply(t, created, http.StatusCreated, `{"email":"secret@example.com"}`)
+	setUp(setup, nil)
+	call(t, "GET", p.url+"/api/me", "", sessionOf(created))
+	call(t, "GET", p.url+"/api/me", "", http.Header{"Cookie": {"__Host-session=secret"}})
+
+	// The errors of a broken database are the ones that nobody expects.
+	changeSQLite(t, dir, "DROP TABLE auth_sessions; DROP TABLE users")
+	const failed = `{"code":"internal_error"}`
+	wantReply(t, call(t, "GET", p.url+"/api/me", "", sessionOf(created)), http.StatusInternalServerError, failed)
+	wantReply(t, setUp(setup, nil), http.StatusInternalServerError, failed)
+
+	log := p.stop()
+	wantAll(t, log, `level=ERROR msg="request failed" type="*fmt.wrapError: `, "*sqlite.Error",
+		"route=/api/me status=401", "route=/api/me status=500")
+	token := strings.TrimPrefix(sessionOf(created).Get("Cookie"), "__Host-session=")
+	wantNone(t, log, "secret", token, "no such table", "127.0.0.1")
 }
 
 func TestPanicFailsOnlyItsOwnRequest(t *testing.T) {
@@ -220,6 +260,33 @@ func TestRequestOfAClientThatLeftIsNotAFailure(t *testing.T) {
 	}
 	log := stop()
 	wantAll(t, log, `"route":"/test","status":0,"aborted":true`)
+	wantNone(t, log, "ERROR")
+}
+
+func TestClientThatLeavesAnOperationIsNotAFailure(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	p := startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
+	// The setup cannot end while this transaction lasts.
+	db, err := openSQLite(t.Context(), filepath.Join(dir, "duorabbit.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocking, err := db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := fmt.Sprintf("POST /api/setup HTTP/1.1\r\nHost: example.com\r\nContent-Length: %d\r\n\r\n%s", len(setupFor), setupFor)
+	answer, err := send(t, p.url, request) // closes its side of the connection at once
+	if answer != "" {
+		t.Errorf("the answer is %q, error %v, want none", answer, err)
+	}
+	if err = errors.Join(blocking.Rollback(), db.Close()); err != nil {
+		t.Error(err)
+	}
+	wantReply(t, call(t, "GET", p.url+"/api/setup", "", nil), http.StatusOK, `{"needed":true}`)
+	log := p.stop()
+	wantAll(t, log, "method=POST route=/api/setup status=0 aborted=true")
 	wantNone(t, log, "ERROR")
 }
 

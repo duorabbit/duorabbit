@@ -3,8 +3,8 @@
 duoRabbit is open-source, anonymous web analytics that you run on your own server.
 
 **It is in early development and does not collect analytics yet.** Today it is one program that opens
-its databases, shows a dashboard page with the version of the server, and serves a tracker script that
-does nothing.
+its databases, creates an account for its owner, shows a dashboard page with the version of the server,
+and serves a tracker script that does nothing.
 
 On Windows, run every command below in WSL.
 
@@ -20,10 +20,35 @@ VERSION=$(git describe --tags --always --dirty) docker compose up --build
 
 Open http://127.0.0.1:8090: the page shows the version that you have built.
 
-- Only your own machine can reach that address, because there is no sign-in yet.
+- Only your own machine can reach that address. Before you change that,
+  [create your account](#create-your-account).
 - The data is in a Docker volume. `docker compose down` removes the container and keeps the volume.
 - To update, run `git pull` and then the last command again. Without `--build` the old version starts,
   and without `VERSION` the page shows `dev`.
+
+## Create your account
+
+The server belongs to whoever creates its first account, and this works only once. So create yours
+first and open the server to a network after that. There are no pages for it yet, only the API:
+
+```sh
+curl -H 'Content-Type: application/json' -d @- http://127.0.0.1:8090/api/setup
+```
+
+The command waits for your input, so the password does not stay in the history of the terminal. Type
+this line with your own address and password, then press Enter and Ctrl+D:
+
+```json
+{ "email": "me@example.com", "password": "your password" }
+```
+
+The server answers with your address, or with a code that says what is wrong.
+
+- The password has 8 to 128 characters: Latin letters, digits, spaces and ASCII punctuation. In the line
+  above, put a `\` before every `"` and `\` in it.
+- Keep the password safe: there is no way to recover it yet.
+- A server in a network needs HTTPS, for example from a proxy in front of it. Without HTTPS the password
+  travels in the open, and a browser does not keep you signed in.
 
 ## Settings
 

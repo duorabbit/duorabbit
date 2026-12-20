@@ -21,6 +21,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether the server still needs its first user */
+        get: operations["getSetup"];
+        put?: never;
+        /**
+         * Create the first user and sign them in
+         * @description Works once. After that it fails with `already_set_up`, whatever the body says. Its other errors
+         *     are `invalid_email` and `invalid_password`, and they leave the setup open.
+         */
+        post: operations["setUp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Who is signed in */
+        get: operations["getMe"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -32,13 +71,43 @@ export interface components {
              */
             version: string;
         };
+        Setup: {
+            /** @description True until the first user exists. */
+            needed: boolean;
+        };
+        Credentials: {
+            /**
+             * @description Spaces around it and capital letters make no difference.
+             * @example me@example.com
+             */
+            email: string;
+            /** @description Taken exactly as it is, with the spaces around it. */
+            password: string;
+        };
+        User: {
+            /**
+             * @description Without spaces around it and in small letters.
+             * @example me@example.com
+             */
+            email: string;
+        };
         Error: {
             /**
-             * @description `route_not_found` (404) means that there is no such operation, `internal_error` (500) that
-             *     the server failed.
+             * @description - `route_not_found` (404): there is no such operation.
+             *     - `cross_origin` (403): a page of another origin sent a request that can change something.
+             *     - `invalid_request` (400): the body did not arrive whole, is not JSON or has a field of
+             *       another type.
+             *     - `request_too_large` (413): the JSON does not end within 64 KiB.
+             *     - `unauthenticated` (401): there is no session, or it has ended.
+             *     - `already_set_up` (409): the first user exists.
+             *     - `invalid_email` (400): not a plain ASCII address with a dot in its domain, or longer than
+             *       254 characters.
+             *     - `invalid_password` (400): not 8 to 128 characters, or one of them is not printable ASCII.
+             *       A space is fine.
+             *     - `internal_error` (500): the server failed.
              * @enum {string}
              */
-            code: "route_not_found" | "internal_error";
+            code: "route_not_found" | "cross_origin" | "invalid_request" | "request_too_large" | "unauthenticated" | "already_set_up" | "invalid_email" | "invalid_password" | "internal_error";
         };
     };
     responses: {
@@ -75,6 +144,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Version"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getSetup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The state of the first setup. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Setup"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setUp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Credentials"];
+            };
+        };
+        responses: {
+            /** @description The user exists and is signed in. */
+            201: {
+                headers: {
+                    /** @description The cookie of the new session. */
+                    "Set-Cookie": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getMe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The user of the session. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
                 };
             };
             default: components["responses"]["Error"];

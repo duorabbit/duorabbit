@@ -19,6 +19,7 @@ import (
 
 	"github.com/caarlos0/env/v11"
 
+	"github.com/duorabbit/duorabbit/backend/internal/account"
 	"github.com/duorabbit/duorabbit/backend/internal/server"
 	"github.com/duorabbit/duorabbit/backend/internal/ui"
 )
@@ -63,15 +64,15 @@ func run(
 }
 
 func start(ctx context.Context, version string, cfg config, files fs.FS, logger *slog.Logger) error {
-	router, err := server.NewRouter(version, files, logger)
-	if err != nil {
-		return fmt.Errorf("set up the routes: %w", err)
-	}
 	// A stop signal during the start is not a failure: serve sees it at once.
 	starting := context.WithoutCancel(ctx)
 	data, err := openStorage(starting, cfg.DataDir)
 	if err != nil {
 		return err
+	}
+	router, err := server.NewRouter(version, account.New(data.sqlite), files, logger)
+	if err != nil {
+		return errors.Join(fmt.Errorf("set up the routes: %w", err), data.close())
 	}
 	listener, err := new(net.ListenConfig).Listen(starting, "tcp", cfg.HTTPAddr)
 	if err != nil {

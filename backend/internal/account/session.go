@@ -9,8 +9,9 @@ import (
 )
 
 const (
-	sessionIdleTimeout   = 30 * 24 * time.Hour // a session ends this long after its last use
-	sessionMaxAge        = 90 * 24 * time.Hour // and this long after sign-in, however active
+	SessionMaxAge = 90 * 24 * time.Hour // a session ends this long after sign-in, however active
+
+	sessionIdleTimeout   = 30 * 24 * time.Hour // and this long after its last use
 	sessionTouchInterval = 24 * time.Hour      // a use is written at most this often
 )
 
@@ -18,9 +19,13 @@ const (
 var ErrNoSession = errors.New("no live session")
 
 // Service keeps the accounts in SQLite.
-type Service struct{ db *sql.DB }
+type Service struct {
+	db     *sql.DB
+	hasher *hasher
+}
 
-func New(db *sql.DB) *Service { return &Service{db: db} }
+// New needs a database with the schema of the package migrations.
+func New(db *sql.DB) *Service { return &Service{db: db, hasher: newHasher()} }
 
 type User struct {
 	ID    int64
@@ -51,7 +56,7 @@ func (s *Service) FindSession(ctx context.Context, token string, now time.Time) 
 		WHERE auth_sessions.token_hash = ?
 			AND auth_sessions.last_seen_at > ?
 			AND auth_sessions.created_at > ?`,
-		hashToken(token), now.Add(-sessionIdleTimeout).UnixMilli(), now.Add(-sessionMaxAge).UnixMilli(),
+		hashToken(token), now.Add(-sessionIdleTimeout).UnixMilli(), now.Add(-SessionMaxAge).UnixMilli(),
 	).Scan(&user.ID, &user.Email, &lastSeen)
 	if errors.Is(err, sql.ErrNoRows) {
 		return User{}, ErrNoSession

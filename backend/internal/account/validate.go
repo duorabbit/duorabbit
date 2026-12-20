@@ -1,6 +1,7 @@
 package account
 
 import (
+	"errors"
 	"net/mail"
 	"regexp"
 	"strings"
@@ -10,11 +11,17 @@ import (
 const (
 	maxEmailLen     = 254
 	maxLocalPartLen = 64 // RFC 5321: longer local parts are undeliverable
-	minPasswordLen  = 8
-	maxPasswordLen  = 128
 )
 
-var domainLabel = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?$`)
+var (
+	ErrInvalidEmail    = errors.New("not an address that can have an account")
+	ErrInvalidPassword = errors.New("the password has a wrong length or wrong characters")
+)
+
+var (
+	domainLabel     = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?$`)
+	allowedPassword = regexp.MustCompile(`^[ -~]{8,128}$`) // from the space to the tilde is all printable ASCII
+)
 
 // parseEmail trims s, accepts only a plain ASCII address with a dotted domain and returns it lowercased.
 func parseEmail(s string) (string, bool) {
@@ -47,8 +54,5 @@ func parseEmail(s string) (string, bool) {
 	return strings.ToLower(s), true
 }
 
-// validPassword counts runes, not bytes, and never trims.
-func validPassword(p string) bool {
-	n := utf8.RuneCountInString(p)
-	return n >= minPasswordLen && n <= maxPasswordLen
-}
+// validPassword never trims.
+func validPassword(p string) bool { return allowedPassword.MatchString(p) }

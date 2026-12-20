@@ -43,10 +43,14 @@ func TestValidPassword(t *testing.T) {
 		"1234567":                false,
 		"12345678":               true,
 		"  pass  ":               true,
-		strings.Repeat("🙂", 7):   false,
+		"!~ first and last":      true,
 		strings.Repeat("a", 128): true,
-		strings.Repeat("🙂", 128): true,
 		strings.Repeat("a", 129): false,
+		"пароль із кирилицею":    false,
+		"caf\u00e9 au lait":      false,
+		"tab\tinside":            false,
+		"delete\x7finside":       false,
+		"line break\n":           false,
 	} {
 		if got := validPassword(password); got != want {
 			t.Errorf("validPassword(%q) = %v, want %v", password, got, want)

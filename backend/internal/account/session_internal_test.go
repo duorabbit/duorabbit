@@ -14,7 +14,7 @@ import (
 
 const day = 24 * time.Hour
 
-func newTestService(t *testing.T) *Service {
+func newEmptyService(t *testing.T) *Service {
 	t.Helper()
 	db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "test.sqlite")+"?_pragma=foreign_keys(1)")
 	if err != nil {
@@ -28,11 +28,17 @@ func newTestService(t *testing.T) *Service {
 	if err := migrations.Apply(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(t.Context(), `INSERT INTO users (id, email, created_at)
+	return New(db)
+}
+
+func newTestService(t *testing.T) *Service {
+	t.Helper()
+	s := newEmptyService(t)
+	if _, err := s.db.ExecContext(t.Context(), `INSERT INTO users (id, email, created_at)
 		VALUES (1, 'me@example.com', 0), (2, 'colleague@example.com', 0)`); err != nil {
 		t.Fatal(err)
 	}
-	return New(db)
+	return s
 }
 
 func signIn(t *testing.T, s *Service, userID int64, now time.Time) string {
