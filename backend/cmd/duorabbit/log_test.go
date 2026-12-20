@@ -244,6 +244,45 @@ func TestLogSaysNothingOfAProject(t *testing.T) {
 	wantNone(t, log, "secret", id)
 }
 
+func TestLogSaysNothingOfAnEventAndBelow500OnlyInDebug(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	p := startProgram(t, map[string]string{"DATA_DIR": dir, "LOG_LEVEL": "debug"}, fstest.MapFS{})
+	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
+	id := createShop(t, p.url, session)
+	const page = "https://secret.example.com/secret?utm_source=secret#secret"
+	send := func(body string, want int) {
+		t.Helper()
+		if got := call(t, "POST", p.url+"/api/event", body, asScript()); got.status != want {
+			t.Errorf("%s = %d %s, want %d", got.request, got.status, got.body, want)
+		}
+	}
+	send(pageview(id, page), http.StatusAccepted)
+	send(fmt.Sprintf(`{"project":%q,"url":%q,"referrer":"https://secret.example.org/secret"}`, id, page),
+		http.StatusAccepted)
+	send(pageview("secret", page), http.StatusNotFound)
+	send(pageview(id, "ftp://secret.example.com/secret"), http.StatusBadRequest)
+	send(`{"project":"secret"`, http.StatusBadRequest)
+	send(pageview(id, page)+strings.Repeat(" ", 64<<10), http.StatusRequestEntityTooLarge)
+	waitForPageviewsToday(t, p.url, session, id, 2)
+	changeSQLite(t, dir, "DROP TABLE project_pictures; DROP TABLE projects")
+	send(pageview(id, page), http.StatusInternalServerError)
+
+	log := p.stop()
+	lines := regexp.MustCompile(`(?m)^.* route=/api/event .*$`).FindAllString(log, -1)
+	if len(lines) != 7 {
+		t.Errorf("the log has %d lines of events, want 7:\n%s", len(lines), log)
+	}
+	for _, line := range lines {
+		if strings.Contains(line, "status=500") != strings.Contains(line, "level=INFO") ||
+			strings.Contains(line, "status=500") == strings.Contains(line, "level=DEBUG") {
+			t.Errorf("the line is %s, want only a failure above debug", line)
+		}
+	}
+	wantAll(t, log, "status=500", "*sqlite.Error")
+	wantNone(t, log, "secret", id)
+}
+
 func TestPanicFailsOnlyItsOwnRequest(t *testing.T) {
 	t.Parallel()
 	for name, test := range map[string]struct {

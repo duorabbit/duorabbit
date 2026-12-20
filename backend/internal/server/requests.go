@@ -60,8 +60,11 @@ func logRequests(next http.Handler, logger *slog.Logger) http.Handler {
 			} else {
 				status := cmp.Or(sent.status, http.StatusOK) // net/http sends it if the handler sent none
 				fields = append(fields, "status", status)
-				if route(r) == "/livez" && status == http.StatusOK {
-					level = slog.LevelDebug // a monitor asks all the time
+				// A monitor asks all the time, and so does every view of a site: a refusal too, if a stranger copied
+				// the script. Its owner sees the reason in the browser.
+				if route(r) == "/livez" && status == http.StatusOK ||
+					route(r) == "/api/event" && status < http.StatusInternalServerError {
+					level = slog.LevelDebug
 				}
 			}
 			took := time.Since(start) //nolint:forbidigo // the line is about the real time
