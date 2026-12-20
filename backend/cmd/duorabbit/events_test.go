@@ -81,6 +81,46 @@ func TestEventNeedsAProjectAndAnAddressOfAPage(t *testing.T) {
 	}
 }
 
+func TestEventComesFromADomainOfTheProject(t *testing.T) {
+	t.Parallel()
+	p := startProgram(t, map[string]string{}, fstest.MapFS{})
+	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
+	create := func(domains string) (id string) {
+		t.Helper()
+		shop := aShop()
+		shop.domains = domains
+		return idOf(t, call(t, "POST", p.url+"/api/projects", shop.json(""), session))
+	}
+	send := func(id, page string, header http.Header) reply {
+		t.Helper()
+		return call(t, "POST", p.url+"/api/event", pageview(id, page), header)
+	}
+	const notAllowed = `{"code":"domain_not_allowed"}`
+	shop, local, anywhere := create(`["example.com"]`), create(`["example.com","localhost"]`), create(`[]`)
+
+	for _, page := range []string{
+		"https://example.com/", "https://shop.example.com/", "https://WWW.Example.COM/", "https://example.com:8443/",
+	} {
+		wantAccepted(t, send(shop, page, asScript()))
+	}
+	for _, page := range []string{
+		"https://notexample.com/", "https://example.com.example.org/", "https://example.org/", "http://localhost:3000/",
+	} {
+		wantEventReply(t, send(shop, page, asScript()), http.StatusForbidden, notAllowed)
+	}
+	wantAccepted(t, send(local, "http://localhost:3000/", asScript()))
+	wantAccepted(t, send(anywhere, "https://notexample.com/", asScript()))
+	wantAccepted(t, send(anywhere, "http://localhost:3000/", asScript()))
+
+	// The page in the body counts, not the one that sent the request.
+	wantAccepted(t, send(shop, "https://example.com/", http.Header{"Origin": {"https://example.org"}}))
+	wantEventReply(t, send(shop, "https://example.org/", http.Header{"Origin": {"https://example.com"}}),
+		http.StatusForbidden, notAllowed)
+
+	call(t, "DELETE", p.url+"/api/projects/"+shop, "", session)
+	wantEventReply(t, send(shop, "https://example.org/", asScript()), http.StatusNotFound, unknownProject)
+}
+
 func TestEventMayComeFromAPageOfAnySite(t *testing.T) {
 	t.Parallel()
 	p := startProgram(t, map[string]string{}, fstest.MapFS{})

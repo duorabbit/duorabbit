@@ -634,7 +634,7 @@ func startWithStorage(t *testing.T, log io.Writer) (
 			t.Error(err)
 		}
 	})
-	// Every hour the server erases the projects that are due. A request at the same moment would wait for that and
+	// Every hour the server erases what is due. A request at the same moment would wait for that and
 	// move the time by some milliseconds. This way the test is always a nanosecond behind.
 	time.Sleep(time.Nanosecond)
 	return func(method, path, body string, header http.Header) reply {

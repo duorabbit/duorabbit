@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -29,8 +30,9 @@ const (
 )
 
 var (
-	ErrInvalidEvent  = errors.New("the event has no project or no address of a page")
-	ErrInvalidPeriod = errors.New("the period ends before it begins or is too long")
+	ErrInvalidEvent     = errors.New("the event has no project or no address of a page")
+	ErrDomainNotAllowed = errors.New("the page is not on a domain of the project")
+	ErrInvalidPeriod    = errors.New("the period ends before it begins or is too long")
 )
 
 // Service keeps the events in a buffer and then in DuckDB.
@@ -70,7 +72,8 @@ func New(duckdb *sql.DB, projects *project.Service, logger *slog.Logger) *Servic
 }
 
 // Accept takes a view of the page at pageURL in the project, seen at now, after a visit to referrer. It fails with
-// ErrInvalidEvent, and then with project.ErrNotFound also when the project waits for its erase.
+// ErrInvalidEvent, then with project.ErrNotFound also when the project waits for its erase, and then with
+// ErrDomainNotAllowed.
 func (s *Service) Accept(ctx context.Context, projectID, pageURL, referrer string, now time.Time) error {
 	page, err := url.Parse(pageURL) // the scheme comes in small letters
 	if projectID == "" || err != nil || (page.Scheme != "http" && page.Scheme != "https") || page.Hostname() == "" ||
@@ -84,10 +87,16 @@ func (s *Service) Accept(ctx context.Context, projectID, pageURL, referrer strin
 	if found.DeleteAt != nil {
 		return project.ErrNotFound
 	}
+	host := strings.ToLower(page.Hostname())
+	if len(found.AllowedDomains) > 0 && !slices.ContainsFunc(found.AllowedDomains, func(domain string) bool {
+		return host == domain || strings.HasSuffix(host, "."+domain)
+	}) {
+		return ErrDomainNotAllowed
+	}
 	viewed := pageview{
 		project:  projectID,
 		time:     now,
-		hostname: strings.ToLower(validUTF8(page.Hostname())),
+		hostname: validUTF8(host),
 		path:     validUTF8(cmp.Or(page.Path, "/")), // as a browser has it in location.pathname, but decoded
 	}
 	s.mu.Lock()
@@ -234,6 +243,44 @@ func (s *Service) append(ctx context.Context, batch []pageview) (kept []pageview
 		return nil
 	})
 	return kept, refusal, err //nolint:wrapcheck // the function given to Raw wraps its errors
+}
+
+// EraseProject erases the project and then its events, so that a project restored meanwhile keeps them. It fails like
+// project.Service.Erase. A failure of DuckDB only goes to the log: the project is gone, and the hourly cleanup erases
+// its events later.
+func (s *Service) EraseProject(ctx context.Context, projectID string) error {
+	if err := s.projects.Erase(ctx, projectID); err != nil {
+		return fmt.Errorf("erase the project: %w", err)
+	}
+	if _, err := s.duckdb.ExecContext(ctx, "DELETE FROM events WHERE project_id = ?", projectID); err != nil {
+		// The text of an error of DuckDB can quote a row.
+		s.logger.ErrorContext(ctx, "could not erase the events of an erased project")
+	}
+	return nil
+}
+
+// EraseLost erases the events of the projects that SQLite does not have, and returns how many. The projects that wait
+// for their erase keep them. Only events before now go, and now must not be later than the call: a project created
+// after the list is read keeps its first events.
+func (s *Service) EraseLost(ctx context.Context, now time.Time) (int64, error) {
+	projects, err := s.projects.List(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("list the projects: %w", err)
+	}
+	kept := make([]string, len(projects))
+	for i, p := range projects {
+		kept[i] = p.ID
+	}
+	erased, err := s.duckdb.ExecContext(ctx,
+		"DELETE FROM events WHERE time < ? AND NOT list_contains(?::VARCHAR[], project_id)", now, kept)
+	if err != nil {
+		return 0, fmt.Errorf("erase the events: %w", err)
+	}
+	count, err := erased.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("count the erased events: %w", err)
+	}
+	return count, nil
 }
 
 // Day has the count of one day.

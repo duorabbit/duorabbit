@@ -31,7 +31,7 @@ The licence is AGPL-3.0, except for the tracker: `packages/tracker` is MIT with 
 api/openapi.yaml        the contract: every address under /api/
 backend/                the Go module
   cmd/duorabbit/        the program: reads settings, opens the storage, runs the server, writes the events
-                        and erases the projects that are due
+                        and every hour erases what is due
   internal/server/      the HTTP layer: the routes, the request log and what happens after a panic
     contract/           the Go code generated from the contract
   internal/account/     users, passwords and sessions: their rules and their rows in SQLite
@@ -147,11 +147,20 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
 - An erase is a `DELETE` and nothing more. `secure_delete` in the address of the database wipes most of what it
   deletes, but copies can stay in the file and in the journal next to it, `-wal`. Do not promise that what is erased
   has left the disk: that takes a `VACUUM`, which writes the whole file anew while other writes wait, and an empty
-  journal.
-- At its start and then every hour `serve` in `backend/cmd/duorabbit` erases the projects whose 7 days are over. A
-  failure is one line in the log, and the next hour tries again. A stop does not cancel this `DELETE` and waits for
-  it, at most the 5 seconds that it waits for a lock: the driver can report one as canceled after it has committed
-  it, and then the log would not tell that projects are gone.
+  journal. What DuckDB leaves of erased events in its file and its journal nobody has checked.
+- An erase of a project takes its row in SQLite first and then its events in DuckDB, with the context of the request.
+  In the other order a project restored at that moment would be left without its events. When DuckDB fails, the
+  answer is still 204, because the project is gone, and the log gets one line: the hourly cleanup erases the events.
+- At its start and then every hour `serve` in `backend/cmd/duorabbit` cleans up in steps, and each runs whatever
+  happened to the one before. A failure is one line in the log, and the next hour tries again.
+  1. It erases the projects whose 7 days are over. A stop does not cancel this `DELETE` and waits for it, at most
+     the 5 seconds that it waits for a lock: the driver can report one as canceled after it has committed it, and
+     then the log would not tell that projects are gone.
+  2. It erases the events of the projects that SQLite does not have, also those that the buffer wrote after an
+     erase. The projects that wait for their erase are on the list and keep their events. Only events from before
+     the list was read go: a project created meanwhile keeps its first ones. A stop cancels this step, because on a
+     small server a scan of all events can outlast the wait of the container, and the last write of the buffer would
+     die with it. The log gets the count of erased events when it is not zero.
 - The events wait in a buffer, which goes to DuckDB through its `Appender` a second after its first event or at
   once when it has 500. Write it with a context that is never canceled: a canceled one can leave the connection of
   an `Appender` broken.
