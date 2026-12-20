@@ -87,8 +87,8 @@ func start(ctx context.Context, version string, cfg config, files fs.FS, logger 
 	return serve(ctx, listener, router, data, events, logger)
 }
 
-// serve answers requests, writes their events and cleans up until ctx is done, lets the
-// running requests finish, writes the last events and then closes data.
+// serve answers requests, writes their events and cleans up until ctx is done, lets the running requests finish,
+// writes the last events and then closes data.
 func serve(
 	ctx context.Context, listener net.Listener, handler http.Handler, data storage, events *event.Service,
 	logger *slog.Logger,
