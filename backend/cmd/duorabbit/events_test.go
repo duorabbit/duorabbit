@@ -3,7 +3,9 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
+	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -31,6 +33,89 @@ func TestEventOfAProjectThatStaysIsAccepted(t *testing.T) {
 	wantEventReply(t, send(), http.StatusNotFound, unknownProject)
 	call(t, "POST", p.url+"/api/projects/"+id+"/restore", "", session)
 	wantAccepted(t, send())
+}
+
+func TestEventNeedsAProjectAndAnAddressOfAPage(t *testing.T) {
+	t.Parallel()
+	p := startProgram(t, map[string]string{}, fstest.MapFS{})
+	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
+	id := createShop(t, p.url, session)
+	const page = "https://example.com/"
+	longest := page + strings.Repeat("a", 2000-len(page))
+	withReferrer := func(referrer string) string {
+		return fmt.Sprintf(`{"project":%q,"url":%q,"referrer":%q}`, id, page, referrer)
+	}
+	for _, accepted := range []string{
+		pageview(id, "http://example.com"),
+		pageview(id, "HTTPS://Example.COM:8443/shoes?size=42#top"),
+		pageview(id, longest),
+		withReferrer(longest),
+		withReferrer(""),
+		`{"title":"Shoes","project":"` + id + `","url":"` + page + `"}`,
+	} {
+		wantAccepted(t, call(t, "POST", p.url+"/api/event", accepted, asScript()))
+	}
+	for _, refused := range []string{
+		`{"project":"` + id + `"}`,
+		pageview(id, ""),
+		pageview(id, "/shoes"),
+		pageview(id, "//example.com/shoes"),
+		pageview(id, "example.com/shoes"),
+		pageview(id, "ftp://example.com/"),
+		pageview(id, "mailto:me@example.com"),
+		pageview(id, "https:///shoes"),
+		pageview(id, "https://example.com/%zz"),
+		pageview(id, longest+"a"),
+		withReferrer(longest + "a"),
+		pageview("", page),
+		`{"url":"` + page + `"}`,
+		pageview("unknown", "ftp://example.com/"), // the rules come before the project
+	} {
+		wantEventReply(t, call(t, "POST", p.url+"/api/event", refused, asScript()), http.StatusBadRequest,
+			`{"code":"invalid_event"}`)
+	}
+}
+
+func TestEventMayComeFromAPageOfAnySite(t *testing.T) {
+	t.Parallel()
+	p := startProgram(t, map[string]string{}, fstest.MapFS{})
+	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
+	id := createShop(t, p.url, session)
+	sent := pageview(id, "https://example.com/")
+	crossSite := http.Header{"Sec-Fetch-Site": {"cross-site"}, "Origin": {"https://example.org"}}
+	for _, header := range []http.Header{
+		nil,
+		{"Content-Type": {"application/json"}},
+		{"Content-Type": {"application/x-www-form-urlencoded"}},
+		crossSite,
+		{"Sec-Fetch-Site": {"cross-site"}, "Origin": {"null"}},
+	} {
+		wantAccepted(t, call(t, "POST", p.url+"/api/event", sent, header))
+	}
+	maps.Copy(crossSite, session)
+	wantReply(t, call(t, "POST", p.url+"/api/projects", aShop().json(""), crossSite), http.StatusForbidden,
+		`{"code":"cross_origin"}`)
+
+	// The body is read before the operation, and the site sees these answers too.
+	const limit = 64 << 10
+	wantAccepted(t, call(t, "POST", p.url+"/api/event", sent+strings.Repeat(" ", limit-len(sent)), asScript()))
+	wantEventReply(t, call(t, "POST", p.url+"/api/event", sent+strings.Repeat(" ", limit+1-len(sent)), asScript()),
+		http.StatusRequestEntityTooLarge, `{"code":"request_too_large"}`)
+	wantEventReply(t, call(t, "POST", p.url+"/api/event", `{"project":`, asScript()), http.StatusBadRequest,
+		`{"code":"invalid_request"}`)
+	wantEventReply(t, call(t, "POST", p.url+"/api/event", `{"project":1}`, asScript()), http.StatusBadRequest,
+		`{"code":"invalid_request"}`)
+}
+
+func TestStatsNeedASession(t *testing.T) {
+	t.Parallel()
+	p := startProgram(t, map[string]string{}, fstest.MapFS{})
+	id := createShop(t, p.url, sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil)))
+	stats := p.url + "/api/projects/" + id + "/stats?from=2026-12-01&to=2026-12-20"
+	wantReply(t, call(t, "GET", stats, "", nil), http.StatusUnauthorized, unauthenticated)
+	if origin := call(t, "GET", stats, "", nil).header.Get("Access-Control-Allow-Origin"); origin != "" {
+		t.Errorf("GET %s has Access-Control-Allow-Origin %q, want none", stats, origin)
+	}
 }
 
 func TestStatsCountTheViewsOfEachDay(t *testing.T) {

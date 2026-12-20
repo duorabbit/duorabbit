@@ -12,7 +12,12 @@ import (
 func (a api) SendEvent(
 	ctx context.Context, request contract.SendEventRequestObject,
 ) (contract.SendEventResponseObject, error) {
-	if err := a.events.Accept(ctx, request.Body.Project, request.Body.Url, now()); err != nil {
+	sent := request.Body
+	referrer := ""
+	if sent.Referrer != nil {
+		referrer = *sent.Referrer
+	}
+	if err := a.events.Accept(ctx, sent.Project, sent.Url, referrer, now()); err != nil {
 		return nil, fmt.Errorf("take an event: %w", err)
 	}
 	return contract.SendEvent202Response{}, nil

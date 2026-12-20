@@ -21,10 +21,13 @@ const (
 	batchSize  = 500         // events that are written at once
 	batchDelay = time.Second // after the first event in the buffer, for the others to join it
 	maxPeriod  = 366         // days in the statistics
+	maxAddress = 2000        // bytes in the address of a page or of where the visitor came from
 )
 
-// ErrInvalidPeriod means that the period ends before it begins or is too long.
-var ErrInvalidPeriod = errors.New("the period ends before it begins or is too long")
+var (
+	ErrInvalidEvent  = errors.New("the event has no project or no address of a page")
+	ErrInvalidPeriod = errors.New("the period ends before it begins or is too long")
+)
 
 // Service keeps the events in a buffer and then in DuckDB.
 type Service struct {
@@ -58,12 +61,13 @@ func New(duckdb *sql.DB, projects *project.Service, logger *slog.Logger) *Servic
 	}
 }
 
-// Accept takes a view of the page at pageURL in the project, seen at now. It fails with project.ErrNotFound also
-// when the project waits for its erase.
-func (s *Service) Accept(ctx context.Context, projectID, pageURL string, now time.Time) error {
-	page, err := url.Parse(pageURL)
-	if err != nil {
-		return fmt.Errorf("read the address: %w", err)
+// Accept takes a view of the page at pageURL in the project, seen at now, after a visit to referrer. It fails with
+// ErrInvalidEvent, and then with project.ErrNotFound also when the project waits for its erase.
+func (s *Service) Accept(ctx context.Context, projectID, pageURL, referrer string, now time.Time) error {
+	page, err := url.Parse(pageURL) // the scheme comes in small letters
+	if projectID == "" || err != nil || (page.Scheme != "http" && page.Scheme != "https") || page.Hostname() == "" ||
+		len(pageURL) > maxAddress || len(referrer) > maxAddress {
+		return ErrInvalidEvent
 	}
 	found, err := s.projects.Find(ctx, projectID)
 	if err != nil {
