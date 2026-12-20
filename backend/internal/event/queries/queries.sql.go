@@ -24,6 +24,15 @@ func (q *Queries) CreateSalt(ctx context.Context, arg CreateSaltParams) error {
 	return err
 }
 
+const deleteEndedSalts = `-- name: DeleteEndedSalts :exec
+DELETE FROM salts WHERE ends_at <= ?
+`
+
+func (q *Queries) DeleteEndedSalts(ctx context.Context, endsAt int64) error {
+	_, err := q.db.ExecContext(ctx, deleteEndedSalts, endsAt)
+	return err
+}
+
 const findSalt = `-- name: FindSalt :one
 SELECT salt FROM salts WHERE project_id = ?1 AND ends_at > ?2 ORDER BY ends_at LIMIT 1
 `

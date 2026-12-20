@@ -167,6 +167,7 @@ func cleanUp(ctx context.Context, projects *project.Service, events *event.Servi
 			next.Reset(time.Hour)
 			eraseDueProjects(ctx, projects, now, logger)
 			eraseLostEvents(ctx, events, now, logger)
+			deleteEndedSalts(ctx, events, now, logger)
 		}
 	}
 }
@@ -192,5 +193,12 @@ func eraseLostEvents(ctx context.Context, events *event.Service, now time.Time, 
 	}
 	if erased > 0 {
 		logger.InfoContext(ctx, "erased the events of projects that are gone", "count", erased)
+	}
+}
+
+// deleteEndedSalts stops when ctx is done: the next hour tries again.
+func deleteEndedSalts(ctx context.Context, events *event.Service, now time.Time, logger *slog.Logger) {
+	if err := events.DeleteEndedSalts(ctx, now); err != nil && ctx.Err() == nil {
+		logger.ErrorContext(ctx, "could not delete the ended salts", "error", err)
 	}
 }

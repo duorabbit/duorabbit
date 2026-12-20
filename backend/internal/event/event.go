@@ -185,6 +185,15 @@ func (s *Service) salt(ctx context.Context, salted project.Project, now time.Tim
 	return salt, nil
 }
 
+// DeleteEndedSalts deletes the salts that ended by now. None is used after its end, and without it nobody can tell
+// whose a visitor was.
+func (s *Service) DeleteEndedSalts(ctx context.Context, now time.Time) error {
+	if err := s.salts.DeleteEndedSalts(ctx, now.UnixMilli()); err != nil {
+		return fmt.Errorf("delete the ended salts: %w", err)
+	}
+	return nil
+}
+
 // validUTF8 replaces what DuckDB would refuse. A decoded address can have it, such as %FF from anyone or /caf%E9 of an
 // old site.
 func validUTF8(decoded string) string {

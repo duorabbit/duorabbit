@@ -202,3 +202,40 @@ func TestVisitAroundMidnightCountsOnBothDays(t *testing.T) {
 			`[{"date":"2000-01-01","pageviews":1,"visitors":1},{"date":"2000-01-02","pageviews":2,"visitors":2}]`)
 	})
 }
+
+func TestEndedSaltIsGoneAnHourAfterMidnight(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var log bytes.Buffer
+		request, data := startWithStorage(t, &log)
+		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
+		// Midnight there comes between two cleanups.
+		id := idOf(t, request("POST", "/api/projects", `{"name":"Shop","time_zone":"Asia/Kolkata"}`, session))
+		salts := func(want int) {
+			t.Helper()
+			var count int
+			if err := data.sqlite.QueryRowContext(t.Context(), "SELECT count(*) FROM salts").Scan(&count); err != nil ||
+				count != want {
+				t.Errorf("SQLite has %d salts, %v, want %d", count, err, want)
+			}
+		}
+		rename := func(from, to string) {
+			t.Helper()
+			if _, err := data.sqlite.ExecContext(t.Context(), "ALTER TABLE "+from+" RENAME TO "+to); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		time.Sleep(18 * time.Hour) // 23:30 in Kolkata
+		sendFrom(t, request, id, "203.0.113.7")
+		time.Sleep(45 * time.Minute)
+		sendFrom(t, request, id, "203.0.113.7")
+		salts(2)
+		rename("projects", "away") // the erase of the projects that are due fails
+		time.Sleep(15 * time.Minute)
+		synctest.Wait()
+		rename("away", "projects")
+		salts(1)
+		wantAll(t, log.String(), "could not erase the projects that are due")
+	})
+}
