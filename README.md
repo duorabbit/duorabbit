@@ -9,7 +9,7 @@ On Windows, run every command below in WSL.
 
 ## Run it in a container
 
-You need Git and Docker with Compose.
+You need Git, Docker with Compose and a server with at least 1 GB of memory.
 
 ```sh
 git clone https://github.com/duorabbit/duorabbit.git

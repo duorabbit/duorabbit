@@ -38,7 +38,8 @@ backend/                the Go module
     queries/            the SQL for those rows and the Go code generated from it
   internal/project/     projects, the places that events will go to: their rules and their rows in SQLite
     queries/            the SQL for those rows and the Go code generated from it
-  internal/migrations/  the schema of SQLite: numbered SQL files and the function that applies them
+  internal/migrations/  the schema of SQLite: numbered SQL files, and the functions that apply both schemas
+    duckdb/             the schema of DuckDB, numbered on its own, out of reach of sqlc
   internal/ui/          embeds dist/, where the builds put the dashboard and the tracker
 frontend/               the dashboard, a workspace of the root package.json
   app/contract.gen.ts   the TypeScript types generated from the contract
@@ -115,15 +116,16 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
 - Every setting is an environment variable in `backend/cmd/duorabbit/config.go`, checked there, and has a
   row in the table of `README.md`. A bad value stops the start: the message names the variable and the
   allowed values, for all bad ones at once.
-- The start brings SQLite up to the newest migration, and tests get the schema from there too. To change it,
-  add a file with the next number to `backend/internal/migrations`. Never edit one that is in `main`: the
-  databases that have it do not run it again. There is no way back, and a program does not start on a
-  database that is newer than its migrations.
+- The start brings SQLite and DuckDB up to the newest migration, and tests get the schema from there too. To
+  change it, add a file with the next number to `backend/internal/migrations`, or to its `duckdb/` for DuckDB.
+  Never edit one that is in `main`: the databases that have it do not run it again. There is no way back, and
+  a program does not start on a database that is newer than its migrations.
 - The queries of SQLite are in files such as `backend/internal/account/queries/queries.sql`. After a change
   there or in a migration run `make generate`. `sqlc` does not find every mistake, for example a wrong column
   after `ON CONFLICT`, so a test has to run each query. In a transaction use only the queries of `WithTx`.
   With `RETURNING *` next to a computed column it even generates code that reads the columns in the wrong
   order: list them there.
+- The queries of DuckDB are written by hand, because `sqlc` does not support it. A test runs each of them.
 - Change the API in `api/openapi.yaml` first, then run `make generate`: the compilers show the code
   that does not fit any more. An error is a body with the single field `code`, and every code is in the
   contract.
