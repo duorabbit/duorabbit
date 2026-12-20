@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -116,6 +117,41 @@ func TestStatsNeedASession(t *testing.T) {
 	if origin := call(t, "GET", stats, "", nil).header.Get("Access-Control-Allow-Origin"); origin != "" {
 		t.Errorf("GET %s has Access-Control-Allow-Origin %q, want none", stats, origin)
 	}
+}
+
+func TestEventKeepsTheHostAndThePathOfThePageAndTheTimeOfTheServer(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	p := startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
+	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
+	id := createShop(t, p.url, session)
+	before := time.Now() //nolint:forbidigo // the server takes the real time too
+	for _, page := range []string{
+		"HTTPS://WWW.Example.COM:8443/Caf%C3%A9/%FF%20shoes?size=42#top",
+		"http://example.com",
+		"https://example.com/a%2Fb/;c?d#e/f",
+	} {
+		sent := fmt.Sprintf(`{"time":"2000-01-01T00:00:00Z","project":%q,"url":%q}`, id, page)
+		wantAccepted(t, call(t, "POST", p.url+"/api/event", sent, asScript()))
+	}
+	after := time.Now() //nolint:forbidigo // the server takes the real time too
+	p.stop()            // at once, while the events wait in the buffer
+
+	kept := queryDuckDB(t, dir, `SELECT string_agg(concat_ws(' ', project_id, hostname, path), chr(10) ORDER BY path)
+		FROM events`)
+	want := id + " example.com /\n" + id + " www.example.com /Café/\uFFFD shoes\n" + id + " example.com /a/b/;c"
+	if kept != want {
+		t.Errorf("DuckDB has the events\n%s\nwant\n%s", kept, want)
+	}
+	for _, edge := range []string{"min", "max"} {
+		micros, err := strconv.ParseInt(queryDuckDB(t, dir, "SELECT "+edge+"(epoch_us(time)) FROM events"), 10, 64)
+		if at := time.UnixMicro(micros); err != nil || at.Before(before.Truncate(time.Microsecond)) || at.After(after) {
+			t.Errorf("the %s time of an event is %v, %v, want one from %v to %v", edge, at, err, before, after)
+		}
+	}
+
+	p = startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
+	waitForPageviewsToday(t, p.url, session, id, 3)
 }
 
 func TestStatsHaveEveryDayOfThePeriod(t *testing.T) {

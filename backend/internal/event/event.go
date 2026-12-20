@@ -2,6 +2,7 @@
 package event
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"database/sql/driver"
@@ -9,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -76,8 +78,14 @@ func (s *Service) Accept(ctx context.Context, projectID, pageURL, referrer strin
 	if found.DeleteAt != nil {
 		return project.ErrNotFound
 	}
+	viewed := pageview{
+		project:  projectID,
+		time:     now,
+		hostname: strings.ToLower(validUTF8(page.Hostname())),
+		path:     validUTF8(cmp.Or(page.Path, "/")), // as a browser has it in location.pathname, but decoded
+	}
 	s.mu.Lock()
-	s.buffer = append(s.buffer, pageview{project: projectID, time: now, hostname: page.Hostname(), path: page.Path})
+	s.buffer = append(s.buffer, viewed)
 	size := len(s.buffer)
 	s.mu.Unlock()
 	switch size {
@@ -87,6 +95,12 @@ func (s *Service) Accept(ctx context.Context, projectID, pageURL, referrer strin
 		notify(s.full)
 	}
 	return nil
+}
+
+// validUTF8 replaces what DuckDB would refuse. A decoded address can have it, such as %FF from anyone or /caf%E9 of an
+// old site.
+func validUTF8(decoded string) string {
+	return strings.ToValidUTF8(decoded, "\uFFFD")
 }
 
 // notify leaves a signal unless one waits already.
