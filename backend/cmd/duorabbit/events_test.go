@@ -337,11 +337,12 @@ func TestStopLogsTheEventsThatDuckDBDidNotTake(t *testing.T) {
 			(id, name, description, time_zone, allowed_domains) VALUES ('shop', 'Shop', '', 'UTC', '')`); err != nil {
 			t.Fatal(err)
 		}
+		var log bytes.Buffer
+		s := serveInMemory(t, data, &log, http.NotFound)
+		synctest.Wait() // until the cleanup at the start is over
 		if _, err = data.duckdb.ExecContext(t.Context(), "ALTER TABLE events RENAME TO away"); err != nil {
 			t.Fatal(err)
 		}
-		var log bytes.Buffer
-		s := serveInMemory(t, data, &log, http.NotFound)
 		for range 2 {
 			wantAccepted(t, callWith(t, s.client, "POST", "http://duorabbit/api/event",
 				pageview("shop", "https://example.com/"), asScript()))

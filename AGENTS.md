@@ -236,8 +236,8 @@ request too, so check it before you log it.
   the log the types of the error and the stack, never the text. Only the text of a panic from Go itself is
   there, without its numbers. If the answer has already begun, the connection breaks, so that the client
   does not take a part for the whole.
-- An error of DuckDB goes to the log as the types that `errtype.Of` names, never as its text: the text can quote
-  a row of events.
+- The text of an error of DuckDB never goes to the log, because it can quote a row of events. A failed write of
+  events logs the types that `errtype.Of` names instead.
 - Do not log `debug.Stack()`: it prints the arguments of the calls, and an IP address is readable there.
 - `panic(http.ErrAbortHandler)` ends a request whose client is gone. It is not logged as a failure.
 
