@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/duckdb/duckdb-go/v2"
+	"github.com/mileusna/useragent"
 	"golang.org/x/net/publicsuffix"
 
 	"github.com/duorabbit/duorabbit/backend/internal/errtype"
@@ -35,6 +36,20 @@ const (
 	maxBuffer  = 10_000      // events that wait for DuckDB: up to 40 MB with the longest addresses
 	maxPeriod  = 366         // days in the statistics
 	maxAddress = 2000        // bytes in the address of a page or of where the visitor came from
+)
+
+// The names of browsers and systems that the parser of User-Agent gives. For a browser that it does not know it gives
+// the whole User-Agent, or a token of it, such as MyCorpApp from MyCorpApp/user-123, and none of those may be kept.
+var (
+	browsers = []string{
+		useragent.Chrome, useragent.Firefox, useragent.Safari, useragent.MobileSafari, useragent.Edge, useragent.Opera,
+		useragent.OperaMini, useragent.OperaTouch, useragent.Vivaldi, useragent.SamsungBrowser,
+		useragent.InternetExplorer, useragent.FacebookApp, useragent.InstagramApp, useragent.TiktokApp,
+	}
+	systems = []string{
+		useragent.Windows, useragent.WindowsPhone, useragent.Android, useragent.MacOS, useragent.IOS, useragent.Linux,
+		useragent.FreeBSD, useragent.ChromeOS, useragent.BlackBerry, useragent.Harmony,
+	}
 )
 
 var (
@@ -67,6 +82,8 @@ type pageview struct {
 	referrer string // empty when absent, like the other fields below
 
 	utmSource, utmMedium, utmCampaign, utmContent, utmTerm string
+
+	browser, os, device string
 }
 
 // New needs DuckDB and SQLite with the schemas of the package migrations. Write has to run for the events to reach
@@ -115,6 +132,7 @@ func (s *Service) Accept(
 		return err
 	}
 	tags := page.Query()
+	agent := useragent.Parse(userAgent)
 	viewed := pageview{
 		project:     projectID,
 		time:        now,
@@ -127,6 +145,9 @@ func (s *Service) Accept(
 		utmCampaign: validUTF8(tags.Get("utm_campaign")),
 		utmContent:  validUTF8(tags.Get("utm_content")),
 		utmTerm:     validUTF8(tags.Get("utm_term")),
+		browser:     known(agent.Name, browsers),
+		os:          known(agent.OS, systems),
+		device:      deviceOf(agent),
 	}
 	s.mu.Lock()
 	if s.writing+len(s.buffer) >= maxBuffer {
@@ -225,6 +246,27 @@ func cameFrom(referrer, host string) string {
 		return from + cmp.Or(previous.Path, "/")
 	}
 	return ""
+}
+
+// known is name if names have it.
+func known(name string, names []string) string {
+	if slices.Contains(names, name) {
+		return name
+	}
+	return ""
+}
+
+func deviceOf(agent useragent.UserAgent) string {
+	switch {
+	case agent.Tablet:
+		return "tablet"
+	case agent.Mobile:
+		return "mobile"
+	case agent.Desktop:
+		return "desktop"
+	default:
+		return ""
+	}
 }
 
 // validUTF8 replaces what DuckDB would refuse. A decoded address can have it, such as %FF from anyone or /caf%E9 of an
@@ -337,10 +379,9 @@ func (s *Service) append(ctx context.Context, batch []pageview) (kept []pageview
 		}
 		kept = make([]pageview, 0, len(batch))
 		for _, e := range batch {
-			// The rest of the columns is unknown yet.
 			rowErr := appender.AppendRow(e.project, e.time, e.visitor, e.hostname, e.path, absent(e.referrer),
 				absent(e.utmSource), absent(e.utmMedium), absent(e.utmCampaign), absent(e.utmContent),
-				absent(e.utmTerm), nil, nil, nil)
+				absent(e.utmTerm), absent(e.browser), absent(e.os), absent(e.device))
 			if rowErr != nil {
 				// The Appender leaves out only this row and goes on.
 				refusal = cmp.Or(refusal, fmt.Errorf("append an event: %w", rowErr))

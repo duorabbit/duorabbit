@@ -262,6 +262,51 @@ func TestEventKeepsTheTagsOfACampaignAndNoOtherParameters(t *testing.T) {
 	wantNoneInFiles(t, dir, "me@example.org", "gclid", "Click-7", "Repeated-Source")
 }
 
+func TestEventKeepsTheNamesOfTheBrowserAndTheSystemAndTheTypeOfTheDevice(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	p := startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
+	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
+	id := createShop(t, p.url, session)
+	const (
+		windows = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " +
+			"Chrome/143.0.0.0 Safari/537.36"
+		ownToken = windows + " MyCorpApp/user-123"
+		unknown  = "MyReader/2.1 (rare device)"
+	)
+	userAgents := []string{
+		firefox,
+		safari,
+		"Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) " +
+			"Version/26.1 Mobile/15E148 Safari/604.1",
+		"Mozilla/5.0 (iPad; CPU OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) " +
+			"Version/26.1 Mobile/15E148 Safari/604.1",
+		"Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) " +
+			"Chrome/143.0.0.0 Mobile Safari/537.36",
+		windows + " Edg/143.0.0.0",
+		ownToken,
+		unknown,
+	}
+	for i, userAgent := range userAgents {
+		header := asScript()
+		header.Set("User-Agent", userAgent)
+		wantAccepted(t, call(t, "POST", p.url+"/api/event", pageview(id, fmt.Sprintf("https://example.com/%d", i)),
+			header))
+	}
+	waitForToday(t, p.url, session, id, len(userAgents))
+	p.stop()
+
+	kept := queryDuckDB(t, dir, `SELECT string_agg(concat_ws('|', path, coalesce(browser, 'none'), coalesce(os, 'none'),
+		coalesce(device, 'none')), chr(10) ORDER BY path) FROM events`)
+	want := "/0|Firefox|Linux|desktop\n/1|Safari|macOS|desktop\n/2|Safari|iOS|mobile\n" +
+		"/3|Safari|iOS|tablet\n/4|Chrome|Android|mobile\n/5|Edge|Windows|desktop\n/6|none|Windows|desktop\n" +
+		"/7|none|none|none"
+	if kept != want {
+		t.Errorf("DuckDB has the events\n%s\nwant\n%s", kept, want)
+	}
+	wantNoneInFiles(t, dir, append(userAgents, "MyCorpApp", "user-123", "MyReader")...)
+}
+
 func TestEventsAreWrittenASecondAfterTheFirstOrAtOnceWhenThereAre500(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
