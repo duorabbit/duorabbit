@@ -3,12 +3,14 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
+	"testing/synctest"
 	"time"
 )
 
@@ -152,6 +154,115 @@ func TestEventKeepsTheHostAndThePathOfThePageAndTheTimeOfTheServer(t *testing.T)
 
 	p = startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
 	waitForPageviewsToday(t, p.url, session, id, 3)
+}
+
+func TestEventsAreWrittenASecondAfterTheFirstOrAtOnceWhenThereAre500(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		request := startInMemory(t)
+		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
+		id := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
+		send := func() {
+			t.Helper()
+			wantAccepted(t, request("POST", "/api/event", pageview(id, "https://example.com/"), asScript()))
+		}
+		pageviews := func(want int) {
+			t.Helper()
+			synctest.Wait() // until a write that has begun ends
+			wantReply(t, request("GET", "/api/projects/"+id+"/stats?from=2000-01-01&to=2000-01-01", "", session),
+				http.StatusOK, fmt.Sprintf(`[{"date":"2000-01-01","pageviews":%d}]`, want))
+		}
+
+		send()
+		time.Sleep(time.Second - time.Nanosecond)
+		pageviews(0)
+		time.Sleep(time.Nanosecond)
+		pageviews(1)
+
+		for range 499 {
+			send()
+		}
+		pageviews(1)
+		send()
+		pageviews(501)
+	})
+}
+
+func TestStopWritesTheLastEventsAlsoWhenARequestDoesNotEnd(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		data, err := openStorage(t.Context(), t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = data.sqlite.ExecContext(t.Context(), `INSERT INTO projects
+			(id, name, description, time_zone, allowed_domains) VALUES ('shop', 'Shop', '', 'UTC', '')`); err != nil {
+			t.Fatal(err)
+		}
+		ended := make(chan struct{})
+		s := serveInMemory(t, data, io.Discard, func(http.ResponseWriter, *http.Request) {
+			defer close(ended)
+			time.Sleep(time.Hour)
+		})
+		t.Cleanup(func() { // whatever still runs or is open at the end of synctest.Test is a panic
+			<-ended
+			if closeErr := data.close(); closeErr != nil {
+				t.Error(closeErr)
+			}
+		})
+		cutOff := make(chan error)
+		go func() {
+			_, _, fetchErr := fetch(t.Context(), s.client, "http://duorabbit/test")
+			cutOff <- fetchErr
+		}()
+		// The event comes shortly before the server stops waiting, so only the last write can take it.
+		body, sending := io.Pipe()
+		answered := make(chan int)
+		go func() { answered <- postSlowly(t, s.client, "http://duorabbit/api/event", body) }()
+		synctest.Wait() // until both requests are busy
+
+		s.stop()
+		time.Sleep(7500 * time.Millisecond)
+		if _, err = io.WriteString(sending, pageview("shop", "https://example.com/")); err != nil {
+			t.Fatal(err)
+		}
+		if err = sending.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if status := <-answered; status != http.StatusAccepted {
+			t.Errorf("the event got %d, want 202", status)
+		}
+		if err = <-s.stopped; err == nil {
+			t.Error("the server stopped without an error, want one about the request that does not end")
+		}
+		if fetchErr := <-cutOff; fetchErr == nil {
+			t.Error("the request that does not end got an answer")
+		}
+		var written int
+		if err = data.duckdb.QueryRowContext(t.Context(), "SELECT count(*) FROM events").Scan(&written); err != nil ||
+			written != 1 {
+			t.Errorf("DuckDB has %d events, %v, want 1", written, err)
+		}
+	})
+}
+
+// postSlowly sends what comes from body and returns the status of the answer.
+func postSlowly(t *testing.T, client *http.Client, url string, body io.Reader) (status int) {
+	t.Helper()
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, url, body)
+	if err != nil {
+		t.Error(err)
+		return 0
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		t.Error(err)
+		return 0
+	}
+	if err = response.Body.Close(); err != nil {
+		t.Error(err)
+	}
+	return response.StatusCode
 }
 
 func TestStatsHaveEveryDayOfThePeriod(t *testing.T) {
