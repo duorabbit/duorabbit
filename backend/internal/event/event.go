@@ -133,38 +133,37 @@ func (s *Service) Write(ctx context.Context) {
 		} else {
 			select {
 			case <-ctx.Done():
-				s.write(ctx)
-				return
 			case <-s.waiting:
 			}
 		}
 		delay := time.NewTimer(batchDelay)
 		select {
 		case <-ctx.Done():
-			delay.Stop()
-			s.write(ctx)
-			return
 		case <-full:
 		case <-delay.C:
 		}
 		delay.Stop()
-		failed = s.write(ctx)
+		if ctx.Err() != nil {
+			s.write(ctx, true)
+			return
+		}
+		failed = s.write(ctx, false)
 	}
 }
 
 // write tries to put the buffer into DuckDB and reports whether it failed. Then the events wait in the buffer, except
-// those that DuckDB refused.
-func (s *Service) write(ctx context.Context) (failed bool) {
+// those that DuckDB refused, unless the write is the last one.
+func (s *Service) write(ctx context.Context, last bool) (failed bool) {
 	s.mu.Lock()
 	batch := s.buffer
 	s.buffer = nil
 	s.writing = len(batch)
 	s.mu.Unlock()
 	var kept []pageview
-	var refused, err error
+	var refusal, err error
 	if len(batch) > 0 {
 		// A canceled context can leave the connection of an Appender broken.
-		kept, refused, err = s.append(context.WithoutCancel(ctx), batch)
+		kept, refusal, err = s.append(context.WithoutCancel(ctx), batch)
 	}
 	s.mu.Lock()
 	waiting := 0
@@ -172,27 +171,33 @@ func (s *Service) write(ctx context.Context) (failed bool) {
 		s.buffer = append(kept, s.buffer...)
 		waiting = len(kept)
 	}
+	if last {
+		waiting = len(s.buffer) // also what a request that has not ended added during the write
+	}
 	s.writing = 0
 	discarded := s.discarded
 	s.discarded = 0
 	s.mu.Unlock()
 
-	dropped := len(batch) - len(kept)
-	if err == nil && dropped == 0 && discarded == 0 {
+	refused := len(batch) - len(kept)
+	if err == nil && refused+discarded+waiting == 0 {
 		return false
 	}
-	fields := []any{"refused", dropped, "discarded", discarded, "waiting", waiting}
-	if cause := cmp.Or(err, refused); cause != nil {
+	message, fields := "could not write every event", []any{"refused", refused, "discarded", discarded, "waiting", waiting}
+	if last {
+		message, fields = "lost the events that DuckDB did not take", []any{"count", refused + discarded + waiting}
+	}
+	if cause := cmp.Or(err, refusal); cause != nil {
 		// The text of an error of DuckDB can quote a row.
 		fields = append([]any{"type", errtype.Of(cause)}, fields...)
 	}
-	s.logger.ErrorContext(ctx, "could not write every event", fields...)
+	s.logger.ErrorContext(ctx, message, fields...)
 	return err != nil
 }
 
 // append writes the events of batch that DuckDB takes and returns them, also when it fails to write them, with the
 // error of the first one that it refused.
-func (s *Service) append(ctx context.Context, batch []pageview) (kept []pageview, refused, err error) {
+func (s *Service) append(ctx context.Context, batch []pageview) (kept []pageview, refusal, err error) {
 	kept = batch
 	conn, err := s.duckdb.Conn(ctx)
 	if err != nil {
@@ -215,7 +220,7 @@ func (s *Service) append(ctx context.Context, batch []pageview) (kept []pageview
 				nil, nil, nil, nil, nil, nil, nil, nil, nil)
 			if err != nil {
 				// The Appender leaves out only this row and goes on.
-				refused = cmp.Or(refused, fmt.Errorf("append an event: %w", err))
+				refusal = cmp.Or(refusal, fmt.Errorf("append an event: %w", err))
 				continue
 			}
 			kept = append(kept, e)
@@ -225,7 +230,7 @@ func (s *Service) append(ctx context.Context, batch []pageview) (kept []pageview
 		}
 		return nil
 	})
-	return kept, refused, err //nolint:wrapcheck // the function given to Raw wraps its errors
+	return kept, refusal, err //nolint:wrapcheck // the function given to Raw wraps its errors
 }
 
 // Day has the count of one day.

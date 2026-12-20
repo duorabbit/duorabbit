@@ -267,6 +267,39 @@ func TestEventsWaitWhileDuckDBRefusesThemUpTo10000(t *testing.T) {
 	})
 }
 
+func TestStopLogsTheEventsThatDuckDBDidNotTake(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		data, err := openStorage(t.Context(), t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = data.sqlite.ExecContext(t.Context(), `INSERT INTO projects
+			(id, name, description, time_zone, allowed_domains) VALUES ('shop', 'Shop', '', 'UTC', '')`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = data.duckdb.ExecContext(t.Context(), "ALTER TABLE events RENAME TO away"); err != nil {
+			t.Fatal(err)
+		}
+		var log bytes.Buffer
+		s := serveInMemory(t, data, &log, http.NotFound)
+		for range 2 {
+			wantAccepted(t, callWith(t, s.client, "POST", "http://duorabbit/api/event",
+				pageview("shop", "https://example.com/"), asScript()))
+		}
+
+		s.stop()
+		if err = <-s.stopped; err != nil {
+			t.Error(err)
+		}
+		const lost = `level=ERROR msg="lost the events that DuckDB did not take" type="*errors.joinError: ` +
+			`*fmt.wrapError: *fmt.wrapError: *fmt.wrapErrors: *errors.errorString: *duckdb.Error" count=2` + "\n"
+		if got := withoutRequests(log.String()); got != lost {
+			t.Errorf("the log is\n%s\nwant\n%s", got, lost)
+		}
+	})
+}
+
 func TestStopWritesTheLastEventsAlsoWhenARequestDoesNotEnd(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
