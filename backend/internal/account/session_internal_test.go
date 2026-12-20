@@ -8,23 +8,11 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite"
+
+	"github.com/duorabbit/duorabbit/backend/internal/migrations"
 )
 
 const day = 24 * time.Hour
-
-// testSchema is what the sessions need of the database until the first migration creates these tables.
-const testSchema = `
-CREATE TABLE users (
-	id    INTEGER PRIMARY KEY,
-	email TEXT    NOT NULL UNIQUE
-) STRICT;
-CREATE TABLE auth_sessions (
-	token_hash   BLOB    PRIMARY KEY,
-	user_id      INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-	created_at   INTEGER NOT NULL,
-	last_seen_at INTEGER NOT NULL
-) STRICT;
-INSERT INTO users (id, email) VALUES (1, 'me@example.com'), (2, 'colleague@example.com');`
 
 func newTestService(t *testing.T) *Service {
 	t.Helper()
@@ -37,7 +25,11 @@ func newTestService(t *testing.T) *Service {
 			t.Error(err)
 		}
 	})
-	if _, err := db.ExecContext(t.Context(), testSchema); err != nil {
+	if err := migrations.Apply(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO users (id, email, created_at)
+		VALUES (1, 'me@example.com', 0), (2, 'colleague@example.com', 0)`); err != nil {
 		t.Fatal(err)
 	}
 	return New(db)

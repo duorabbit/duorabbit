@@ -11,6 +11,8 @@ import (
 
 	_ "github.com/duckdb/duckdb-go/v2"
 	_ "modernc.org/sqlite"
+
+	"github.com/duorabbit/duorabbit/backend/internal/migrations"
 )
 
 type storage struct {
@@ -59,6 +61,9 @@ func openSQLite(ctx context.Context, file string) (*sql.DB, error) {
 	// The write comes before any read, even a ping: a read would leave read-only -wal and -shm files,
 	// and they would stop the program after the file itself is writable again.
 	if _, err = db.ExecContext(ctx, "PRAGMA application_id = 0; PRAGMA journal_mode = WAL"); err != nil {
+		return nil, errors.Join(fmt.Errorf("open %s: %w", file, err), closeNamed("SQLite", db))
+	}
+	if err = migrations.Apply(ctx, db); err != nil {
 		return nil, errors.Join(fmt.Errorf("open %s: %w", file, err), closeNamed("SQLite", db))
 	}
 	return db, nil

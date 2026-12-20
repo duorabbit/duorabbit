@@ -13,8 +13,8 @@ The licence is AGPL-3.0, except for the tracker: `packages/tracker` is MIT with 
 ## Stack
 
 - Backend: Go with the router of the standard library, `log/slog`, `caarlos0/env`, SQLite through
-  `modernc.org/sqlite` and DuckDB through `duckdb-go`. DuckDB uses cgo, so building and
-  testing need a C and C++ compiler.
+  `modernc.org/sqlite`, its migrations with `goose`, and DuckDB through `duckdb-go`. DuckDB uses cgo, so
+  building and testing need a C and C++ compiler.
 - Contract between the two: OpenAPI 3.0. `oapi-codegen` makes the strict server code for Go from it,
   `openapi-typescript` the types for the `openapi-fetch` client of the dashboard.
 - Frontend: Nuxt 4 as a single-page app, Vue 3 and TypeScript 6. Bun installs the packages and runs
@@ -32,6 +32,7 @@ backend/                the Go module
   cmd/duorabbit/        the program: reads settings, opens the storage, runs the server
   internal/server/      the HTTP layer: the routes, the request log and what happens after a panic
     contract/           the Go code generated from the contract
+  internal/migrations/  the schema of SQLite: numbered SQL files and the function that applies them
   internal/ui/          embeds dist/, where the builds put the dashboard and the tracker
 frontend/               the dashboard, a workspace of the root package.json
   app/contract.gen.ts   the TypeScript types generated from the contract
@@ -86,6 +87,9 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
   by hand.
 - `duckdb-go` always comes alone. `2.20001.0` there means DuckDB 2.0.1, and a new DuckDB can write a file
   that the one before does not open.
+- `modernc.org/sqlite` needs exactly the version of `modernc.org/libc` in its own `go.mod`, and `goose` asks
+  for a newer one, so `backend/go.mod` has an `exclude`. It names a single version: after an update of either
+  `make check` can stop at another one and tells what to change.
 - For a vulnerable package: update it; if another package holds it back, put it into `overrides` in
   `package.json`; if there is no fix, or the flaw cannot reach us, add `--ignore=<advisory>` to the audit
   with the reason next to it.
@@ -101,6 +105,10 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
 - Every setting is an environment variable in `backend/cmd/duorabbit/config.go`, checked there, and has a
   row in the table of `README.md`. A bad value stops the start: the message names the variable and the
   allowed values, for all bad ones at once.
+- The start brings SQLite up to the newest migration, and tests get the schema from there too. To change it,
+  add a file with the next number to `backend/internal/migrations`. Never edit one that is in `main`: the
+  databases that have it do not run it again. There is no way back, and a program does not start on a
+  database that is newer than its migrations.
 - Change the API in `api/openapi.yaml` first, then run `make generate`: the compilers show the code
   that does not fit any more. An error is a body with the single field `code`, and every code is in the
   contract.

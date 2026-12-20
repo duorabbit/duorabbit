@@ -58,6 +58,13 @@ check:
 # Without HEAD gitleaks also reads the other local branches.
 	$(GITLEAKS) git --redact --verbose --no-banner --log-opts=HEAD ..
 	go -C backend mod tidy -diff
+# The SQLite driver needs exactly the libc of its own go.mod, but Go takes the newest that any module asks for.
+	@want=$$(sed -n 's|.*modernc\.org/libc ||p' "$$(go -C backend list -m -f '{{.GoMod}}' modernc.org/sqlite)"); \
+	found=$$(go -C backend list -m -f '{{.Version}}' modernc.org/libc); \
+	test "$$found" = "$$want" || { \
+		echo "backend/go.mod selects modernc.org/libc $$found, but modernc.org/sqlite needs exactly $$want."; \
+		echo "Exclude $$found there, or drop the exclude of $$want, and run: go -C backend mod tidy"; \
+		exit 1; }
 	$(GOLANGCI_LINT) run
 # What an editor shows for Go, down to the hints: an agent that writes files from the shell does not see it.
 # gopls succeeds whatever it finds.
