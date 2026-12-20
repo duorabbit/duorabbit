@@ -1,25 +1,29 @@
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { api, requestErrorKey } from '~/shared/api'
+import { ApiError, requestErrorKey } from '~/shared/api'
+import { getSetup, getMe } from './requests'
+import { accountKeys } from './keys'
 
-export async function checkSession(signal: AbortSignal) {
-  const me = await api.GET('/api/me', { signal, cache: 'no-store' })
-  if (me.response.status === 401) return { screen: 'login' } as { screen: 'login'; notice?: string }
-  if (me.response.status !== 200 || typeof me.data?.email !== 'string' || !me.data.email)
-    throw new Error()
-  const projects: {
-    screen: 'projects'
-    user: NonNullable<typeof me.data>
-    firstVisit?: boolean
-    notice?: string
-  } = { screen: 'projects', user: me.data }
-  return projects
+type Session =
+  | { screen: 'login'; notice?: string }
+  | {
+      screen: 'projects'
+      user: Awaited<ReturnType<typeof getMe>>
+      firstVisit?: boolean
+      notice?: string
+    }
+
+export async function checkSession(signal: AbortSignal): Promise<Session> {
+  try {
+    return { screen: 'projects', user: await getMe(signal) }
+  } catch (error) {
+    if (error instanceof ApiError && error.kind === 'unauthorized') return { screen: 'login' }
+    throw error
+  }
 }
 
 export async function checkAccess(signal: AbortSignal) {
-  if (!navigator.onLine) throw new Error('offline')
-  const setup = await api.GET('/api/setup', { signal })
-  if (setup.data?.needed === true) return { screen: 'setup' } as const
-  if (setup.data?.needed !== false) throw new Error()
+  const setup = await getSetup(signal)
+  if (setup.needed) return { screen: 'setup' } as const
   return checkSession(signal)
 }
 
@@ -35,19 +39,21 @@ export function useAccess() {
     if (data === 'signed-out') clearSession()
   }
   function clearSession() {
-    void client.cancelQueries({ queryKey: ['access'] })
+    void client.cancelQueries({ queryKey: accountKeys.access() })
     clearPrivateData()
-    client.setQueryData(['access'], { screen: 'login' })
+    client.setQueryData(accountKeys.access(), { screen: 'login' })
   }
   function clearPrivateData() {
     // Remount even an open login form to abort a pending confirmation.
     session.value++
-    client.removeQueries({ predicate: (query) => query.queryKey[0] !== 'access' })
+    client.removeQueries({ predicate: (query) => query.queryKey[0] !== accountKeys.all[0] })
   }
   const query = useQuery({
-    queryKey: ['access'],
+    queryKey: accountKeys.access(),
     queryFn: async ({ signal }) => {
-      const previous = client.getQueryData<Awaited<ReturnType<typeof checkAccess>>>(['access'])
+      const previous = client.getQueryData<Awaited<ReturnType<typeof checkAccess>>>(
+        accountKeys.access(),
+      )
       const current = await checkAccess(signal)
       signal.throwIfAborted()
       if (previous?.screen === 'projects') {
@@ -59,11 +65,6 @@ export function useAccess() {
       }
       return current
     },
-    gcTime: 0,
-    networkMode: 'always',
-    retry: false,
-    refetchOnReconnect: false,
-    refetchOnWindowFocus: false,
   })
   const hidden = ref(document.hidden)
   const suspended = ref(false)

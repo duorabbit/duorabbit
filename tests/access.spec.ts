@@ -92,3 +92,38 @@ test('an unexpected response cannot open the workspace', async ({ page }) => {
   await expect(page.getByRole('alert')).toHaveText('The server could not complete the request.')
   await expect(page.getByRole('heading')).toHaveCount(0)
 })
+
+test('an unexpected setup status cannot authorize a session check', async ({ page }) => {
+  let checks = 0
+  await page.route('/api/setup', (route) => route.fulfill({ status: 201, json: { needed: false } }))
+  await page.route('/api/me', (route) => {
+    checks++
+    return route.fulfill({ status: 401 })
+  })
+  await page.goto('/')
+  await expect(page.getByRole('alert')).toHaveText('The server could not complete the request.')
+  expect(checks).toBe(0)
+})
+
+test('a session check times out after 15 seconds and waits for manual retry', async ({ page }) => {
+  const start = new Date('2026-01-01T00:00:00Z')
+  await page.clock.install({ time: start })
+  await page.clock.pauseAt(new Date(start.getTime() + 1000))
+  await page.route('/api/setup', (route) => route.fulfill({ json: { needed: false } }))
+  let checks = 0
+  await page.route('/api/me', (route) => {
+    checks++
+    if (checks > 1) return route.fulfill({ status: 401 })
+  })
+  await page.goto('/')
+  await expect.poll(() => checks).toBe(1)
+  await page.clock.fastForward(14999)
+  await expect(page.getByRole('main')).toHaveText('Loading…')
+  await page.clock.fastForward(1)
+  await expect(page.getByRole('alert')).toHaveText('The request timed out.')
+  await page.clock.fastForward(60000)
+  expect(checks).toBe(1)
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Welcome back')
+  expect(checks).toBe(2)
+})
