@@ -341,6 +341,11 @@ func TestErasedProjectTakesItsEventsAndTheOthersStay(t *testing.T) {
 	if left := queryDuckDB(t, dir, "SELECT string_agg(project_id, ' ') FROM events"); left != other {
 		t.Errorf("DuckDB has the events of %q, want only %q", left, other)
 	}
+	for id, want := range map[string]string{erased: "0", other: "1"} {
+		if salts := querySQLite(t, dir, "SELECT count(*) FROM salts WHERE project_id = '"+id+"'"); salts != want {
+			t.Errorf("project %s has %s salts, want %s", id, salts, want)
+		}
+	}
 }
 
 func TestEventsLeftByAnEraseGoWithinAnHour(t *testing.T) {
@@ -419,6 +424,11 @@ func TestDeletedProjectTakesItsEventsAfter7Days(t *testing.T) {
 		err := data.duckdb.QueryRowContext(t.Context(), "SELECT string_agg(project_id, ' ') FROM events").Scan(&left)
 		if err != nil || left != other {
 			t.Errorf("DuckDB has the events of %q, %v, want only %q", left, err, other)
+		}
+		var salts int
+		err = data.sqlite.QueryRowContext(t.Context(), "SELECT count(*) FROM salts WHERE project_id = ?", gone).Scan(&salts)
+		if err != nil || salts != 0 {
+			t.Errorf("the project has %d salts, %v, want none", salts, err)
 		}
 	})
 }
