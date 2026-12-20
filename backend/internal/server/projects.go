@@ -52,6 +52,26 @@ func (a api) ChangeProject(
 	return contract.ChangeProject200JSONResponse(asContract(changed)), nil
 }
 
+func (a api) DeleteProject(
+	ctx context.Context, request contract.DeleteProjectRequestObject,
+) (contract.DeleteProjectResponseObject, error) {
+	deleted, err := a.projects.Delete(ctx, request.Id, now())
+	if err != nil {
+		return nil, fmt.Errorf("delete a project: %w", err)
+	}
+	return contract.DeleteProject200JSONResponse(asContract(deleted)), nil
+}
+
+func (a api) RestoreProject(
+	ctx context.Context, request contract.RestoreProjectRequestObject,
+) (contract.RestoreProjectResponseObject, error) {
+	restored, err := a.projects.Restore(ctx, request.Id)
+	if err != nil {
+		return nil, fmt.Errorf("restore a project: %w", err)
+	}
+	return contract.RestoreProject200JSONResponse(asContract(restored)), nil
+}
+
 func (a api) EraseProject(
 	ctx context.Context, request contract.EraseProjectRequestObject,
 ) (contract.EraseProjectResponseObject, error) {
@@ -69,5 +89,6 @@ func asContract(p project.Project) contract.Project {
 		TimeZone:       p.TimeZone,
 		AllowedDomains: p.AllowedDomains,
 		HasPicture:     p.HasPicture,
+		DeleteAt:       p.DeleteAt,
 	}
 }

@@ -239,6 +239,9 @@ func TestErasedProjectIsGoneAndTheOthersStay(t *testing.T) {
 	}
 	erased := p.url + "/api/projects/" + ids[1]
 	wantNoContent(t, call(t, "POST", erased+"/erase", "", session))
+	waiting := p.url + "/api/projects/" + deletedProject(t, p.url, session).id
+	wantNoContent(t, call(t, "POST", waiting+"/erase", "", session))
+	wantReply(t, call(t, "POST", waiting+"/restore", "", session), http.StatusNotFound, unknownProject)
 
 	wantReply(t, call(t, "GET", erased, "", session), http.StatusNotFound, unknownProject)
 	wantReply(t, call(t, "GET", erased+"/picture", "", session), http.StatusNotFound, unknownProject)
@@ -398,6 +401,8 @@ func TestUnknownProjectIsNotFound(t *testing.T) {
 		wantReply(t, call(t, "GET", url, "", session), http.StatusNotFound, unknownProject)
 		wantReply(t, call(t, "PUT", url, aShop().json(id), session), http.StatusNotFound, unknownProject)
 		wantReply(t, call(t, "PUT", url, `{}`, session), http.StatusBadRequest, `{"code":"invalid_name"}`)
+		wantReply(t, call(t, "DELETE", url, "", session), http.StatusNotFound, unknownProject)
+		wantReply(t, call(t, "POST", url+"/restore", "", session), http.StatusNotFound, unknownProject)
 		wantReply(t, call(t, "POST", url+"/erase", "", session), http.StatusNotFound, unknownProject)
 		wantReply(t, call(t, "GET", url+"/picture", "", session), http.StatusNotFound, unknownProject)
 		wantReply(t, call(t, "PUT", url+"/picture", png, session), http.StatusNotFound, unknownProject)
@@ -412,6 +417,8 @@ func TestProjectsNeedALiveSession(t *testing.T) {
 	p := startProgram(t, map[string]string{}, fstest.MapFS{})
 	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
 	id := idOf(t, call(t, "POST", p.url+"/api/projects", aShop().json(""), session))
+	waiting := deletedProject(t, p.url, session)
+	all := "[" + aShop().json(id) + "," + waiting.body + "]"
 	other := strings.Replace(aShop().json(id), "Shop", "Other", 1)
 	for _, header := range []http.Header{nil, {"Cookie": {"__Host-session=" + strings.Repeat("a", 43)}}} {
 		for _, operation := range []struct{ method, path, body string }{
@@ -419,6 +426,8 @@ func TestProjectsNeedALiveSession(t *testing.T) {
 			{"POST", "/api/projects", other},
 			{"GET", "/api/projects/" + id, ""},
 			{"PUT", "/api/projects/" + id, other},
+			{"DELETE", "/api/projects/" + id, ""},
+			{"POST", "/api/projects/" + waiting.id + "/restore", ""},
 			{"POST", "/api/projects/" + id + "/erase", ""},
 			{"GET", "/api/projects/" + id + "/picture", ""},
 			{"DELETE", "/api/projects/" + id + "/picture", ""},
@@ -427,7 +436,7 @@ func TestProjectsNeedALiveSession(t *testing.T) {
 			wantReply(t, refused, http.StatusUnauthorized, unauthenticated)
 		}
 	}
-	wantReply(t, call(t, "GET", p.url+"/api/projects", "", session), http.StatusOK, "["+aShop().json(id)+"]")
+	wantReply(t, call(t, "GET", p.url+"/api/projects", "", session), http.StatusOK, all)
 }
 
 func TestPageOfAnotherOriginCannotChangeProjects(t *testing.T) {
@@ -435,16 +444,23 @@ func TestPageOfAnotherOriginCannotChangeProjects(t *testing.T) {
 	p := startProgram(t, map[string]string{}, fstest.MapFS{})
 	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
 	id := idOf(t, call(t, "POST", p.url+"/api/projects", aShop().json(""), session))
+	waiting := deletedProject(t, p.url, session)
+	all := "[" + aShop().json(id) + "," + waiting.body + "]"
 	other := strings.Replace(aShop().json(id), "Shop", "Other", 1)
 	for _, header := range []http.Header{{"Sec-Fetch-Site": {"cross-site"}}, {"Origin": {"https://other.example.com"}}} {
 		maps.Copy(header, session)
-		for path, method := range map[string]string{
-			"/api/projects": "POST", "/api/projects/" + id: "PUT", "/api/projects/" + id + "/erase": "POST",
+		for _, operation := range []struct{ method, path string }{
+			{"POST", "/api/projects"},
+			{"PUT", "/api/projects/" + id},
+			{"DELETE", "/api/projects/" + id},
+			{"POST", "/api/projects/" + waiting.id + "/restore"},
+			{"POST", "/api/projects/" + id + "/erase"},
 		} {
-			wantReply(t, call(t, method, p.url+path, other, header), http.StatusForbidden, `{"code":"cross_origin"}`)
+			refused := call(t, operation.method, p.url+operation.path, other, header)
+			wantReply(t, refused, http.StatusForbidden, `{"code":"cross_origin"}`)
 		}
 	}
-	wantReply(t, call(t, "GET", p.url+"/api/projects", "", session), http.StatusOK, "["+aShop().json(id)+"]")
+	wantReply(t, call(t, "GET", p.url+"/api/projects", "", session), http.StatusOK, all)
 }
 
 // testProject has its settings as JSON.

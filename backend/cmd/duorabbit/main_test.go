@@ -594,23 +594,35 @@ func stopDuringRequest(t *testing.T, route func(http.ResponseWriter, *http.Reque
 // inside synctest.Test, for a test in which days pass.
 func startInMemory(t *testing.T) (request func(method, path, body string, header http.Header) reply) {
 	t.Helper()
-	data, err := openStorage(t.Context(), t.TempDir())
+	request, _ = startInDir(t, t.TempDir(), io.Discard)
+	return request
+}
+
+// startInDir is startInMemory for a test that also needs the files, the databases or the log.
+func startInDir(t *testing.T, dir string, log io.Writer) (
+	request func(method, path, body string, header http.Header) reply, data storage,
+) {
+	t.Helper()
+	data, err := openStorage(t.Context(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	listener := memoryListener{conns: make(chan net.Conn), closed: make(chan struct{})}
-	stop, stopped := startWithTestRoute(t, listener, slog.New(slog.DiscardHandler), data, http.NotFound)
+	stop, stopped := startWithTestRoute(t, listener, slog.New(slog.NewTextHandler(log, nil)), data, http.NotFound)
 	t.Cleanup(func() {
 		stop()
 		if err := <-stopped; err != nil {
 			t.Error(err)
 		}
 	})
+	// Every hour the server erases the projects that are due. A request at the same moment would wait for that and
+	// move the time by some milliseconds. This way the test is always a nanosecond behind.
+	time.Sleep(time.Nanosecond)
 	client := &http.Client{Transport: &http.Transport{DialContext: listener.dial, DisableKeepAlives: true}}
 	return func(method, path, body string, header http.Header) reply {
 		t.Helper()
 		return callWith(t, client, method, "http://duorabbit"+path, body, header)
-	}
+	}, data
 }
 
 // startWithTestRoute runs the HTTP server with one more route, /test, because no real one is slow or fails.
@@ -657,8 +669,13 @@ func (l memoryListener) Accept() (net.Conn, error) {
 }
 
 func (l memoryListener) Close() error {
-	close(l.closed)
-	return nil
+	select {
+	case <-l.closed: // by the test, because the server closes it only once
+		return net.ErrClosed
+	default:
+		close(l.closed)
+		return nil
+	}
 }
 
 func (l memoryListener) Addr() net.Addr { return &net.TCPAddr{} }

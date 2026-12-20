@@ -209,6 +209,10 @@ func TestLogSaysNothingOfAProject(t *testing.T) {
 	request("PUT", "/"+id+"/picture", png+"secret", http.StatusNoContent)
 	request("PUT", "/"+id+"/picture", "secret", http.StatusBadRequest)
 	request("PUT", "/secret/picture", png+"secret", http.StatusNotFound)
+	request("DELETE", "/"+id, "", http.StatusOK)
+	request("POST", "/"+id+"/restore", "", http.StatusOK)
+	request("DELETE", "/secret", "", http.StatusNotFound)
+	request("POST", "/secret/restore", "", http.StatusNotFound)
 	request("POST", "/secret/erase", "", http.StatusNotFound)
 	request("POST", "/"+idOf(t, request("POST", "", settings, http.StatusCreated))+"/erase", "", http.StatusNoContent)
 	for _, refused := range []string{
@@ -230,6 +234,8 @@ func TestLogSaysNothingOfAProject(t *testing.T) {
 	request("GET", "/"+id+"/picture", "", http.StatusInternalServerError)
 	request("PUT", "/"+id+"/picture", png+"secret", http.StatusInternalServerError)
 	request("DELETE", "/"+id+"/picture", "", http.StatusInternalServerError)
+	request("DELETE", "/"+id, "", http.StatusInternalServerError)
+	request("POST", "/"+id+"/restore", "", http.StatusInternalServerError)
 	request("POST", "/"+id+"/erase", "", http.StatusInternalServerError)
 
 	log := p.stop()

@@ -84,7 +84,8 @@ func start(ctx context.Context, version string, cfg config, files fs.FS, logger 
 	return serve(ctx, listener, router, data, logger)
 }
 
-// serve answers requests until ctx is done, lets the running ones finish and then closes data.
+// serve answers requests and erases the projects that are due until ctx is done, lets the running requests finish
+// and then closes data.
 func serve(
 	ctx context.Context, listener net.Listener, handler http.Handler, data storage, logger *slog.Logger,
 ) error {
@@ -105,6 +106,9 @@ func serve(
 		},
 	}
 	server.Supervise(httpServer, logger)
+	erasing, stopErasing := context.WithCancel(ctx)
+	var eraser sync.WaitGroup
+	eraser.Go(func() { eraseDueProjects(erasing, project.New(data.sqlite), logger) })
 	failed := make(chan error, 1)
 	go func() { failed <- httpServer.Serve(listener) }()
 	var err error
@@ -113,6 +117,7 @@ func serve(
 		err = fmt.Errorf("serve: %w", err)
 	case <-ctx.Done():
 	}
+	stopErasing() // a server that failed by itself leaves ctx as it is
 
 	// ctx can be done already, and Shutdown would give up at once with it.
 	limited, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishLimit)
@@ -125,6 +130,7 @@ func serve(
 		unfinished = fmt.Errorf("finish the running requests: %w", unfinished)
 		err = errors.Join(err, unfinished, closeNamed("the HTTP server", httpServer))
 	}
+	eraser.Wait()
 	ended := make(chan struct{})
 	go func() {
 		connections.Wait()
@@ -136,5 +142,25 @@ func serve(
 	case <-time.After(cutOffLimit):
 		// The request may still write. The databases recover from an end of the process without closing.
 		return errors.Join(err, errors.New("a request does not end, so the databases are not closed"))
+	}
+}
+
+// eraseDueProjects looks for them at once and then every hour, until ctx is done.
+func eraseDueProjects(ctx context.Context, projects *project.Service, logger *slog.Logger) {
+	next := time.NewTimer(0)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-next.C:
+			next.Reset(time.Hour)
+			erased, err := projects.EraseDue(ctx, now)
+			if erased > 0 { // also when a stop came right after that: nobody else tells that they are gone
+				logger.InfoContext(ctx, "erased the projects that were due", "count", erased)
+			}
+			if err != nil && ctx.Err() == nil {
+				logger.ErrorContext(ctx, "could not erase the projects that are due", "error", err)
+			}
+		}
 	}
 }

@@ -135,6 +135,10 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
   a deleted row, but only in the file itself. The journal next to it, `-wal`, keeps everything that was written
   until it is emptied, so an erase ends with `PRAGMA wal_checkpoint(TRUNCATE)`. `sqlc` does not take a `PRAGMA`.
   The call does not fail when someone reads the journal for 5 seconds: the next one empties it.
+- At its start and then every hour `serve` in `backend/cmd/duorabbit` erases the projects whose 7 days are over, and
+  empties the journal even when there are none: an erase before it could have left something there. A failure is one
+  line in the log, and the next hour tries again. A stop cancels this work and waits for its end before it closes
+  the databases. Closing them empties the journal too; if the program ends without that, the next start does it.
 - A request handler ends soon after the context of its request is done. The exception is an erase: it goes on
   without its client, because half of it would leave the project in the journal. A stop gives the running
   requests 8 seconds, cuts the rest off and waits one more second for their handlers before it closes the
@@ -160,7 +164,8 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
 - One exception is `startWithTestRoute`: the HTTP server with one more route, for a request that is
   slower than any real route or that fails. `serveTestRoute` is the same on the real network, with the
   log. `startInMemory` gives the real routes to a test that needs fake time, such as 30 days without a
-  request. What a real route can show in real time is tested through `run`.
+  request, and `startInDir` also the databases and the log. What a real route can show in real time is tested
+  through `run`.
 - Another is the tests inside `backend/internal/account`, only for what no answer shows: the
   format of a hash, the queue for hashing and scoring, how a token is stored, the long lists of addresses and
   passwords, which setups, logins and password changes cost a hash or a score, a password that changes during a

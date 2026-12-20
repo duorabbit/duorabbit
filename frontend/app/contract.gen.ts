@@ -168,6 +168,39 @@ export interface paths {
          */
         put: operations["changeProject"];
         post?: never;
+        /**
+         * Delete a project in 7 days
+         * @description This can be undone: until the project is gone, `/api/projects/{id}/restore` keeps it. It stays in the
+         *     list with the time in `delete_at`, and its settings and picture can be read and changed. Within an hour
+         *     after that time the server erases it for good. `/api/projects/{id}/erase` does not wait and cannot be
+         *     undone.
+         *
+         *     A project that is already waiting keeps its time.
+         */
+        delete: operations["deleteProject"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier that the server gave the project. */
+                id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep a project that was deleted
+         * @description The settings and the picture are as they were. Succeeds too if the project was not deleted. One that
+         *     is already gone is `project_not_found`.
+         */
+        post: operations["restoreProject"];
         delete?: never;
         options?: never;
         head?: never;
@@ -300,6 +333,13 @@ export interface components {
             id: string;
             /** @description Whether `/api/projects/{id}/picture` has a file. */
             has_picture: boolean;
+            /**
+             * Format: date-time
+             * @description Only in a project that was deleted: when its 7 days end, in UTC. It disappears within an hour
+             *     after that.
+             * @example 2026-12-27T09:30:00.123Z
+             */
+            delete_at?: string;
         } & components["schemas"]["ProjectSettings"];
         Error: {
             /**
@@ -627,6 +667,54 @@ export interface operations {
         };
         responses: {
             /** @description The project with its new settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier that the server gave the project. */
+                id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The project with `delete_at`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    restoreProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier that the server gave the project. */
+                id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The project without `delete_at`. */
             200: {
                 headers: {
                     [name: string]: unknown;

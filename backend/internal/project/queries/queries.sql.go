@@ -7,6 +7,7 @@ package queries
 
 import (
 	"context"
+	"database/sql"
 )
 
 const changeProject = `-- name: ChangeProject :exec
@@ -67,6 +68,32 @@ func (q *Queries) DeletePicture(ctx context.Context, projectID string) error {
 	return err
 }
 
+const deleteProject = `-- name: DeleteProject :exec
+UPDATE projects SET delete_at = ?1 WHERE id = ?2 AND delete_at IS NULL
+`
+
+type DeleteProjectParams struct {
+	DeleteAt sql.NullInt64
+	ID       string
+}
+
+func (q *Queries) DeleteProject(ctx context.Context, arg DeleteProjectParams) error {
+	_, err := q.db.ExecContext(ctx, deleteProject, arg.DeleteAt, arg.ID)
+	return err
+}
+
+const eraseDueProjects = `-- name: EraseDueProjects :execrows
+DELETE FROM projects WHERE delete_at <= ?
+`
+
+func (q *Queries) EraseDueProjects(ctx context.Context, deleteAt sql.NullInt64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, eraseDueProjects, deleteAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const eraseProject = `-- name: EraseProject :execrows
 DELETE FROM projects WHERE id = ?
 `
@@ -91,7 +118,7 @@ func (q *Queries) FindPicture(ctx context.Context, id string) ([]byte, error) {
 }
 
 const findProject = `-- name: FindProject :one
-SELECT id, name, description, time_zone, allowed_domains,
+SELECT id, name, description, time_zone, allowed_domains, delete_at,
 	EXISTS (SELECT 1 FROM project_pictures WHERE project_id = id) AS has_picture
 FROM projects WHERE id = ?
 `
@@ -102,6 +129,7 @@ type FindProjectRow struct {
 	Description    string
 	TimeZone       string
 	AllowedDomains string
+	DeleteAt       sql.NullInt64
 	HasPicture     bool
 }
 
@@ -114,13 +142,14 @@ func (q *Queries) FindProject(ctx context.Context, id string) (FindProjectRow, e
 		&i.Description,
 		&i.TimeZone,
 		&i.AllowedDomains,
+		&i.DeleteAt,
 		&i.HasPicture,
 	)
 	return i, err
 }
 
 const listProjects = `-- name: ListProjects :many
-SELECT id, name, description, time_zone, allowed_domains,
+SELECT id, name, description, time_zone, allowed_domains, delete_at,
 	EXISTS (SELECT 1 FROM project_pictures WHERE project_id = id) AS has_picture
 FROM projects ORDER BY number
 `
@@ -131,6 +160,7 @@ type ListProjectsRow struct {
 	Description    string
 	TimeZone       string
 	AllowedDomains string
+	DeleteAt       sql.NullInt64
 	HasPicture     bool
 }
 
@@ -149,6 +179,7 @@ func (q *Queries) ListProjects(ctx context.Context) ([]ListProjectsRow, error) {
 			&i.Description,
 			&i.TimeZone,
 			&i.AllowedDomains,
+			&i.DeleteAt,
 			&i.HasPicture,
 		); err != nil {
 			return nil, err
@@ -162,6 +193,15 @@ func (q *Queries) ListProjects(ctx context.Context) ([]ListProjectsRow, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const restoreProject = `-- name: RestoreProject :exec
+UPDATE projects SET delete_at = NULL WHERE id = ?
+`
+
+func (q *Queries) RestoreProject(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, restoreProject, id)
+	return err
 }
 
 const setPicture = `-- name: SetPicture :execrows

@@ -8,11 +8,15 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/duorabbit/duorabbit/backend/internal/project/queries"
 )
 
-const idLen = 12 // 60 random bits
+const (
+	idLen        = 12                 // 60 random bits
+	deletionWait = 7 * 24 * time.Hour // what a deleted project has left
+)
 
 // ErrNotFound means that no project has the identifier.
 var ErrNotFound = errors.New("no such project")
@@ -32,6 +36,7 @@ type Project struct {
 	ID string
 	Settings
 	HasPicture bool
+	DeleteAt   *time.Time // nil: the project stays
 }
 
 // List returns all projects in the order of their creation.
@@ -99,6 +104,24 @@ func (s *Service) Change(ctx context.Context, id string, settings Settings) (Pro
 	return s.Find(ctx, id)
 }
 
+// Delete gives the project 7 days from now, after which EraseDue erases it. One that has been deleted before keeps
+// its time. It fails like Find.
+func (s *Service) Delete(ctx context.Context, id string, now time.Time) (Project, error) {
+	deleteAt := sql.NullInt64{Int64: now.Add(deletionWait).UnixMilli(), Valid: true}
+	if err := s.queries.DeleteProject(ctx, queries.DeleteProjectParams{DeleteAt: deleteAt, ID: id}); err != nil {
+		return Project{}, fmt.Errorf("delete the project: %w", err)
+	}
+	return s.Find(ctx, id)
+}
+
+// Restore keeps a deleted project. It succeeds too if the project was not deleted, and fails like Find.
+func (s *Service) Restore(ctx context.Context, id string) (Project, error) {
+	if err := s.queries.RestoreProject(ctx, id); err != nil {
+		return Project{}, fmt.Errorf("restore the project: %w", err)
+	}
+	return s.Find(ctx, id)
+}
+
 // Erase removes the project and its picture for good, also from the files of the database. It fails with
 // ErrNotFound. With any other error the project can be gone and still be in those files.
 func (s *Service) Erase(ctx context.Context, id string) error {
@@ -112,15 +135,34 @@ func (s *Service) Erase(ctx context.Context, id string) error {
 	if erased == 0 {
 		return ErrNotFound
 	}
-	// secure_delete wipes only the file of the database, and the journal still has all that was written. If
-	// someone reads it for 5 seconds, it stays without an error, and the next call empties it.
-	if _, err = s.db.ExecContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
+	return s.emptyJournal(ctx)
+}
+
+// EraseDue erases, like Erase, the projects whose DeleteAt has come, and returns how many. They are gone even if it
+// also returns an error. It empties the journal in any case: an Erase before it could have left something there.
+func (s *Service) EraseDue(ctx context.Context, now time.Time) (int64, error) {
+	// A single statement, so whoever restores a project at this moment either keeps it or learns that it is gone.
+	erased, err := s.queries.EraseDueProjects(ctx, sql.NullInt64{Int64: now.UnixMilli(), Valid: true})
+	if err != nil {
+		return 0, fmt.Errorf("erase the due projects: %w", err)
+	}
+	return erased, s.emptyJournal(ctx)
+}
+
+// emptyJournal finishes an erase: secure_delete wipes only the file of the database, and the journal still has all
+// that was written. If someone reads it for 5 seconds, it stays without an error, and the next call empties it.
+func (s *Service) emptyJournal(ctx context.Context) error {
+	if _, err := s.db.ExecContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
 		return fmt.Errorf("empty the journal: %w", err)
 	}
 	return nil
 }
 
 func fromRow(row queries.FindProjectRow) Project {
+	var deleteAt *time.Time
+	if row.DeleteAt.Valid {
+		deleteAt = new(time.UnixMilli(row.DeleteAt.Int64).UTC())
+	}
 	return Project{
 		ID:             row.ID,
 		Name:           row.Name,
@@ -128,5 +170,6 @@ func fromRow(row queries.FindProjectRow) Project {
 		TimeZone:       row.TimeZone,
 		AllowedDomains: strings.Fields(row.AllowedDomains),
 		HasPicture:     row.HasPicture,
+		DeleteAt:       deleteAt,
 	}
 }
