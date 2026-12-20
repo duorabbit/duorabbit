@@ -398,3 +398,31 @@ test('a paused project retry waits for the access response after reconnect', asy
   await expect(page.getByText('No projects yet')).toBeVisible()
   expect(reads).toBe(2)
 })
+
+test('a second return replaces a pending session check', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByText(owner)).toBeVisible()
+  const first = Promise.withResolvers<undefined>()
+  const delivered = Promise.withResolvers<undefined>()
+  let checks = 0
+  await page.route('/api/me', async (route) => {
+    if (++checks === 1) {
+      await first.promise
+      await route.fulfill({ json: { email: owner } })
+      delivered.resolve(undefined)
+      return
+    }
+    return route.fulfill(expired)
+  })
+  for (const count of [1, 2]) {
+    await setHidden(page, true)
+    await setHidden(page, false)
+    await expect.poll(() => checks).toBe(count)
+  }
+  await expect(page.getByLabel('Email')).toBeVisible()
+  first.resolve(undefined)
+  await delivered.promise
+  await expect(page.getByLabel('Email')).toBeVisible()
+  await expect(page.getByText(owner)).toHaveCount(0)
+  expect(checks).toBe(2)
+})

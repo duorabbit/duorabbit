@@ -24,6 +24,16 @@ export class ApiError extends Error {
   }
 }
 
+export function retryAfterMs(value: string | undefined) {
+  if (!value) return 0
+  if (/^\d+$/.test(value)) return Number(value) * 1000
+  // Date.parse also accepts non-HTTP dates and normalizes invalid calendar days.
+  const date = new Date(value)
+  return Number.isFinite(date.getTime()) && date.toUTCString() === value
+    ? Math.max(0, date.getTime() - Date.now())
+    : 0
+}
+
 // Never copy arbitrary response text into an error.
 const codes = {
   route_not_found: true,

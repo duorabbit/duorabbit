@@ -1,14 +1,9 @@
-import { ApiError } from './api'
+import { ApiError, retryAfterMs } from './api'
 
 function retryDelay(failures: number, error: Error) {
   const delay = 1000 * 2 ** failures
-  if (!(error instanceof ApiError) || error.status !== 503 || !error.retryAfter) return delay
-  const value = error.retryAfter
-  if (/^\d+$/.test(value)) return Math.max(delay, Number(value) * 1000)
-  // Date.parse also accepts non-HTTP dates and normalizes invalid calendar days.
-  const date = new Date(value)
-  return date.toUTCString() === value && Number.isFinite(date.getTime())
-    ? Math.max(delay, date.getTime() - Date.now())
+  return error instanceof ApiError && error.status === 503
+    ? Math.max(delay, retryAfterMs(error.retryAfter))
     : delay
 }
 

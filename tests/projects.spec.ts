@@ -205,41 +205,44 @@ test('an interrupted project read waits for the network and recovers automatical
   expect(reads).toBe(2)
 })
 
-test('a failed background refresh keeps the previous list marked as out of date', async ({
-  page,
-  context,
-}) => {
-  await pauseClock(page)
-  let reads = 0
-  await page.route('/api/projects', (route) => {
-    reads++
-    if (reads === 2) return route.fulfill({ status: 500 })
-    return route.fulfill({
-      json: [
-        {
-          id: 'k3v5x2mq7tbz',
-          name: reads === 1 ? 'Shop' : 'Store',
-          allowed_domains: [],
-          time_zone: 'UTC',
-          description: '',
-          has_picture: false,
-        },
-      ],
+for (const width of [320, 1280]) {
+  test(`a failed background refresh marks the previous list as out of date at ${String(width)}px`, async ({
+    page,
+    context,
+  }) => {
+    await page.setViewportSize({ width, height: 568 })
+    await pauseClock(page)
+    let reads = 0
+    await page.route('/api/projects', (route) => {
+      reads++
+      if (reads === 2) return route.fulfill({ status: 500 })
+      return route.fulfill({
+        json: [
+          {
+            id: 'k3v5x2mq7tbz',
+            name: reads === 1 ? 'Shop' : 'Store',
+            allowed_domains: [],
+            time_zone: 'UTC',
+            description: '',
+            has_picture: false,
+          },
+        ],
+      })
     })
+    await page.goto('/')
+    const project = page.getByRole('listitem').getByRole('heading')
+    await expect(project).toHaveText('Shop')
+    await context.setOffline(true)
+    await page.clock.fastForward(61000)
+    await context.setOffline(false)
+    await expect(page.getByRole('alert')).toContainText('This list may be out of date.')
+    await expect(project).toHaveText('Shop')
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(project).toHaveText('Store')
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    expect(reads).toBe(3)
   })
-  await page.goto('/')
-  const project = page.getByRole('listitem').getByRole('heading')
-  await expect(project).toHaveText('Shop')
-  await context.setOffline(true)
-  await page.clock.fastForward(61000)
-  await context.setOffline(false)
-  await expect(page.getByRole('alert')).toContainText('This list may be out of date.')
-  await expect(project).toHaveText('Shop')
-  await page.getByRole('button', { name: 'Try again' }).click()
-  await expect(project).toHaveText('Store')
-  await expect(page.getByRole('alert')).toHaveCount(0)
-  expect(reads).toBe(3)
-})
+}
 
 for (const failure of ['timeout', 'forbidden', 'invalid data'] as const) {
   test(`project reads require manual retry after ${failure}`, async ({ page, context }) => {

@@ -44,10 +44,14 @@ export function useAccess() {
     reset()
     void client.resetQueries({ queryKey: accountKeys.access() })
   }, clearSession)
-  let controller = new AbortController()
-  bindSession(controller.signal, () => {
-    endSession(true)
-  })
+  let controller = createSessionController()
+  function createSessionController() {
+    const next = new AbortController()
+    bindSession(next.signal, () => {
+      endSession(true)
+    })
+    return next
+  }
   function endSession(expired: boolean) {
     channel.logout(expired)
     clearSession(expired)
@@ -78,10 +82,7 @@ export function useAccess() {
   })
   function clearPrivateData() {
     controller.abort()
-    controller = new AbortController()
-    bindSession(controller.signal, () => {
-      endSession(true)
-    })
+    controller = createSessionController()
     client.getMutationCache().clear()
     // Remount even an open login form to abort a pending confirmation.
     session.value++
@@ -118,14 +119,14 @@ export function useAccess() {
   const hidden = ref(document.hidden)
   const suspended = ref(false)
   const waiting = ref(false)
+  // Keep forms mounted across history checks so drafts and countdowns survive.
   const masked = computed(
     () =>
-      query.data.value?.screen === 'projects' &&
-      (hidden.value ||
-        suspended.value ||
-        waiting.value ||
+      !!query.data.value &&
+      (suspended.value ||
         query.isFetching.value ||
-        query.isError.value),
+        query.isError.value ||
+        (query.data.value.screen === 'projects' && (hidden.value || waiting.value))),
   )
   // Reconnecting must not resume stale reads or paused retries before access is verified.
   onlineManager.setEventListener((setOnline) =>
@@ -139,7 +140,10 @@ export function useAccess() {
   }
   function visibilityChanged() {
     hidden.value = document.hidden
-    if (!hidden.value && query.data.value?.screen === 'projects') resume()
+    if (query.data.value?.screen !== 'projects') return
+    // A pending check belongs to the previous visit and cannot authorize the next one.
+    if (hidden.value) void client.cancelQueries({ queryKey: accountKeys.access() })
+    else resume()
   }
   function suspend() {
     suspended.value = true
@@ -175,12 +179,8 @@ export function useAccess() {
     window.removeEventListener('pageshow', restore)
   })
 
-  const access = computed(() => {
-    if (query.data.value?.screen === 'projects') return query.data.value
-    if (!query.isFetching.value && !query.isError.value && !suspended.value) return query.data.value
-  })
   const error = computed(() =>
     query.isError.value && !query.isFetching.value ? requestErrorKey(query.error.value) : undefined,
   )
-  return { access, masked, session, retry, online, error }
+  return { access: query.data, masked, session, retry, online, error }
 }

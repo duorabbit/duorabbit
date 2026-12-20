@@ -1,4 +1,4 @@
-import { ApiError, requestErrorKey } from '~/shared/api'
+import { ApiError, requestErrorKey, retryAfterMs } from '~/shared/api'
 import { accountError, t } from '~/shared/i18n'
 import { checkSession, useSessionActions } from './access'
 import { login } from './requests'
@@ -67,10 +67,7 @@ export function useLogin() {
           return
         }
         if (error.kind === 'rate-limit') {
-          const value = error.retryAfter ?? ''
-          const seconds = /^\d+$/.test(value)
-            ? Number(value)
-            : Math.ceil((Date.parse(value) - Date.now()) / 1000)
+          const seconds = Math.ceil(retryAfterMs(error.retryAfter) / 1000)
           if (Number.isSafeInteger(seconds) && seconds > 0) {
             startCountdown(seconds)
             return

@@ -254,3 +254,18 @@ test('a sign-in timeout explains why no session was confirmed', async ({ page })
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeEnabled()
   expect(posts).toBe(1)
 })
+
+test('a non-HTTP date in Retry-After does not lock sign-in', async ({ page }) => {
+  await page.route('/api/login', (route) =>
+    route.fulfill({
+      status: 429,
+      headers: { 'Retry-After': '2099-01-01' },
+      json: { code: 'too_many_attempts' },
+    }),
+  )
+  await fill(page)
+  const submit = page.getByRole('button', { name: 'Sign in' })
+  await submit.click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(submit).toBeEnabled()
+})

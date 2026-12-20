@@ -127,3 +127,50 @@ test('a session check times out after 15 seconds and waits for manual retry', as
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Welcome back')
   expect(checks).toBe(2)
 })
+
+for (const screen of ['login', 'setup']) {
+  test(`offline history preserves the ${screen} form on reconnect`, async ({ page, context }) => {
+    await page.clock.install()
+    await page.route('/api/setup', (route) =>
+      route.fulfill({ json: { needed: screen === 'setup' } }),
+    )
+    await page.route('/api/me', (route) =>
+      route.fulfill({ status: 401, json: { code: 'unauthenticated' } }),
+    )
+    await page.route('/api/login', (route) =>
+      route.fulfill({
+        status: 429,
+        headers: { 'Retry-After': '60' },
+        json: { code: 'too_many_attempts' },
+      }),
+    )
+    await page.goto('/')
+    const email = page.getByLabel('Email')
+    const password = page.getByLabel('Password', { exact: true })
+    await email.fill('owner@example.org')
+    await password.fill('sample password')
+    const submit = page.getByRole('button', { name: 'Sign in' })
+    if (screen === 'login') {
+      await submit.click()
+      await expect(page.getByRole('alert')).toContainText('Too many attempts')
+    }
+    await context.setOffline(true)
+    await page.evaluate(() => {
+      history.pushState({}, '', '#form')
+      window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+    })
+    await page.goBack()
+    const checked = page.waitForResponse(screen === 'login' ? '**/api/me' : '**/api/setup')
+    await context.setOffline(false)
+    await checked
+    await expect(email).toBeVisible()
+    await expect(email).toHaveValue('owner@example.org')
+    await expect(password).toHaveValue('sample password')
+    if (screen === 'login') {
+      await expect(submit).toBeDisabled()
+      await page.clock.fastForward(60000)
+      await expect(submit).toBeEnabled()
+    }
+  })
+}
