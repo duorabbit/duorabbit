@@ -49,3 +49,11 @@ test('date and time respect the project zone', () => {
 test('catalog messages cannot contain markup', () => {
   expect(() => checkCatalog({ ...en, 'common.retry': '<b>Again</b>' })).toThrow('common.retry')
 })
+
+test('translations can reorder parameters and omit messages', () => {
+  const { t } = createI18n('en', { 'projects.created': '{timeZone} is the time zone for {name}.' })
+  expect(t('projects.created', { name: '<b>$&</b>', timeZone: 'Europe/Kyiv' })).toBe(
+    'Europe/Kyiv is the time zone for <b>$&</b>.',
+  )
+  expect(t('common.retry')).toBe('Try again')
+})
