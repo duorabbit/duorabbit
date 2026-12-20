@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useQueryClient } from '@tanstack/vue-query'
-import { api } from '~/shared/api'
+import { api, requestErrorKey } from '~/shared/api'
 import { accountError, retryAfter, t } from '~/shared/i18n'
 import { AppBrand, AppButton, AppField } from '~/shared/ui'
 import { checkSession } from './access'
@@ -55,13 +55,7 @@ async function confirmSession() {
   } catch (error) {
     if (signal.aborted) return
     retryCheck.value = true
-    return showError(
-      !navigator.onLine
-        ? t('errors.offline')
-        : error instanceof TypeError
-          ? t('errors.connection')
-          : t('errors.server'),
-    )
+    return showError(t(requestErrorKey(error)))
   }
 }
 async function submitCredentials() {

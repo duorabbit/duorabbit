@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { t } from '~/shared/i18n'
+import { formatHour, formatNumber, t } from '~/shared/i18n'
 const cells = Array.from(
   { length: 168 },
   (_, i) => 0.09 + Math.sin(((i % 24) / 23) * Math.PI) ** 2 * (0.37 + 0.52 * Math.sin(i * 53) ** 2),
 )
-const hours = ['00', '06', '12', '18', '23']
-const visitors = 128
+const hours = [0, 6, 12, 18, 23].map(formatHour)
+const visitors = formatNumber(128)
 </script>
 <template>
   <div class="sample" aria-hidden="true">
@@ -14,7 +14,7 @@ const visitors = 128
     <div class="grid">
       <i v-for="(opacity, index) in cells" :key="index" :style="{ opacity }" />
     </div>
-    <div class="flex"><span v-for="hour in hours" :key="hour">{{ hour }}</span></div>
+    <div class="flex"><span v-for="label in hours" :key="label">{{ label }}</span></div>
   </div>
 </template>
 <style scoped>

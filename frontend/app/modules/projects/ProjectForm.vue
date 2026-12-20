@@ -40,10 +40,17 @@ function validHost(host: string) {
 const busy = ref(false)
 const uncertain = ref(false)
 const message = ref('')
+const alert = useTemplateRef<HTMLParagraphElement>('alert')
 const controller = new AbortController()
 onBeforeUnmount(() => {
   controller.abort()
 })
+
+async function showError(text: string) {
+  message.value = text
+  await nextTick()
+  alert.value?.focus()
+}
 
 async function submit() {
   if (busy.value || uncertain.value) return
@@ -60,10 +67,7 @@ async function submit() {
   if (!hosts.every(validHost)) return invalid('domains', t('projects.invalidDomain'))
   const allowed_domains = [...new Set(hosts.map((host) => host.toLowerCase()))]
   if (allowed_domains.length > 20) return invalid('domains', t('projects.tooManyDomains'))
-  if (!navigator.onLine) {
-    message.value = t('errors.offline')
-    return
-  }
+  if (!navigator.onLine) return showError(t('errors.offline'))
   busy.value = true
   const { signal } = controller
   const result = await api
@@ -85,7 +89,7 @@ async function submit() {
   // A dropped response can hide a committed write. Only a fresh list is safe to request.
   if (!result || result.response.ok || result.response.status >= 500) {
     uncertain.value = true
-    return
+    return showError(t('projects.uncertain'))
   }
   switch (result.error?.code) {
     case 'invalid_description':
@@ -99,7 +103,7 @@ async function submit() {
     case 'too_many_domains':
       return invalid('domains', t('projects.tooManyDomains'))
     default:
-      message.value = t('errors.server')
+      return showError(t('errors.server'))
   }
 }
 </script>
@@ -151,12 +155,11 @@ async function submit() {
           :label="t('projects.description')"
         />
       </details>
+      <p v-if="message" ref="alert" tabindex="-1" role="alert">{{ message }}</p>
       <template v-if="uncertain">
-        <p role="alert">{{ t('projects.uncertain') }}</p>
         <AppButton @click="emit('view')">{{ t('projects.view') }}</AppButton>
       </template>
       <template v-else>
-        <p v-if="message" role="alert">{{ message }}</p>
         <AppButton type="submit" :busy="busy">{{ t('projects.submit') }}</AppButton>
         <AppButton :disabled="busy" variant="secondary" @click="emit('cancel')">{{
           t('projects.cancel')

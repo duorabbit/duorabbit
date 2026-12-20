@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { api } from '~/shared/api'
+import { api, requestErrorKey } from '~/shared/api'
 
 export async function checkSession(signal: AbortSignal) {
   const me = await api.GET('/api/me', { signal, cache: 'no-store' })
@@ -102,12 +102,7 @@ export function useAccess() {
     if (suspended.value || (query.isFetching.value && !masked.value)) return
     const error = query.error.value
     if (!error) return query.data.value
-    if (!navigator.onLine || error.message === 'offline')
-      return { screen: 'error', message: 'errors.offline' } as const
-    return {
-      screen: 'error',
-      message: error instanceof TypeError ? 'errors.connection' : 'errors.server',
-    } as const
+    return { screen: 'error', message: requestErrorKey(error) } as const
   })
   return { access, masked, session, endSession, retry: resume }
 }

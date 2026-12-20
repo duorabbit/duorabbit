@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useQueryClient } from '@tanstack/vue-query'
-import { api } from '~/shared/api'
+import { api, requestErrorKey } from '~/shared/api'
 import SetupSteps from '~/shared/ui/SetupSteps.vue'
 import { needsHttpsWarning } from './transport'
 import SetupArt from './SetupArt.vue'
@@ -17,6 +17,7 @@ const passwordField = useTemplateRef<{ focus(): void }>('passwordField')
 const emailError = ref('')
 const passwordError = ref('')
 const message = ref('')
+const alert = useTemplateRef<HTMLParagraphElement>('alert')
 const busy = ref(false)
 const controller = new AbortController()
 const { signal } = controller
@@ -81,13 +82,11 @@ async function submit() {
     else if (access.screen === 'projects') access.firstVisit = true
     client.setQueryData(['access'], access)
   } catch (error) {
-    message.value = !navigator.onLine
-      ? t('errors.offline')
-      : error instanceof TypeError
-        ? t('errors.connection')
-        : t('errors.server')
+    message.value = t(requestErrorKey(error))
   } finally {
     busy.value = false
+    await nextTick()
+    alert.value?.focus()
   }
 }
 </script>
@@ -128,7 +127,7 @@ async function submit() {
             :hint="passwordError ? '' : t('account.passwordHint')"
           />
         </template>
-        <p v-if="message" role="alert">{{ message }}</p>
+        <p v-if="message" ref="alert" tabindex="-1" role="alert">{{ message }}</p>
         <AppButton type="submit" :busy="busy">{{
           phase === 'form' ? t('account.create') : busy ? t('common.loading') : t('common.retry')
         }}</AppButton>

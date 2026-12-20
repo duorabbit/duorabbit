@@ -10,22 +10,46 @@ type Key = keyof typeof en
 type Named = keyof typeof parameters
 type Values<K extends Named> = Record<(typeof parameters)[K][number], string | number>
 
-export function createI18n(locale: string, messages: Partial<typeof en>) {
+type Catalog = Partial<Record<Key | `errors.retryAfter.${Intl.LDMLPluralRule}`, string>>
+const englishPlurals = new Intl.PluralRules('en')
+
+export function createI18n(locale: string, messages: Catalog) {
   const numbers = new Intl.NumberFormat(locale)
   const plurals = new Intl.PluralRules(locale)
 
   function t(key: Exclude<Key, Named>): string
   function t<K extends Named>(key: K, values: Values<K>): string
   function t(key: Key, values: Record<string, string | number> = {}) {
-    return (messages[key] ?? en[key]).replace(/\{(\w+)\}/g, (_, name: string) => {
+    return format(messages[key] ?? en[key], values)
+  }
+
+  function formatNumber(value: number) {
+    return numbers.format(value)
+  }
+
+  function format(message: string, values: Record<string, string | number>) {
+    return message.replace(/\{(\w+)\}/g, (_, name: string) => {
       const value = values[name]
-      return typeof value === 'number' ? numbers.format(value) : (value ?? '')
+      return typeof value === 'number' ? formatNumber(value) : (value ?? '')
     })
   }
 
   function retryAfter(seconds: number) {
-    const form = plurals.select(seconds)
-    return t(form === 'one' ? 'errors.retryAfter.one' : 'errors.retryAfter.other', { seconds })
+    const translated = messages[`errors.retryAfter.${plurals.select(seconds)}`]
+    const fallback =
+      englishPlurals.select(seconds) === 'one'
+        ? en['errors.retryAfter.one']
+        : en['errors.retryAfter.other']
+    return format(translated ?? fallback, { seconds })
+  }
+
+  const hours = new Intl.DateTimeFormat(locale, {
+    hour: '2-digit',
+    hourCycle: 'h23',
+    timeZone: 'UTC',
+  })
+  function formatHour(value: number) {
+    return hours.format(Date.UTC(2000, 0, 1, value))
   }
 
   function dateTime(date: Date, timeZone: string) {
@@ -35,10 +59,10 @@ export function createI18n(locale: string, messages: Partial<typeof en>) {
       timeZone,
     }).format(date)
   }
-  return { t, retryAfter, dateTime }
+  return { t, retryAfter, dateTime, formatNumber, formatHour }
 }
 
-export const { t, retryAfter, dateTime } = createI18n('en', en)
+export const { t, retryAfter, dateTime, formatNumber, formatHour } = createI18n('en', en)
 
 export function accountError(code: unknown) {
   switch (code) {

@@ -1,3 +1,4 @@
+import { serveAccountPage } from './account-page'
 import { expect, test, type Page } from '@playwright/test'
 
 const email = 'owner@example.org'
@@ -171,14 +172,7 @@ test('reconnecting never submits an offline sign-in', async ({ page, context }) 
 })
 
 test('warn before typing on remote HTTP only', async ({ page, baseURL }) => {
-  await page.route('**/*', async (route) => {
-    const { pathname, search } = new URL(route.request().url())
-    if (pathname === '/api/setup') return route.fulfill({ json: { needed: false } })
-    if (pathname === '/api/me') return route.fulfill(unauthorized)
-    if (route.request().method() !== 'GET') return route.abort()
-    const response = await route.fetch({ url: new URL(pathname + search, baseURL).href })
-    await route.fulfill({ response })
-  })
+  await serveAccountPage(page, baseURL, 'login')
   for (const origin of [
     'http://analytics.example',
     'https://analytics.example',

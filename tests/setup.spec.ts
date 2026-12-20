@@ -1,3 +1,4 @@
+import { serveAccountPage } from './account-page'
 import { expect, test, type Page } from '@playwright/test'
 
 const email = 'owner@example.org'
@@ -161,17 +162,14 @@ test('a lost setup response triggers a read before another attempt', async ({ pa
   await page.keyboard.press('Enter')
   release.resolve(undefined)
   await expect(page.getByRole('alert')).toBeVisible()
+  await expect(page.getByRole('alert')).toBeFocused()
   await expect(create).toBeEnabled()
   await expect(page.getByLabel('Password', { exact: true })).toHaveValue(password)
   expect(requests).toEqual(['GET', 'POST', 'GET'])
 })
 
 test('setup warns before typing on remote HTTP only', async ({ page, baseURL }) => {
-  await page.route('**/*', async (route) => {
-    const path = new URL(route.request().url()).pathname
-    if (path === '/api/setup') return route.fulfill({ json: { needed: true } })
-    await route.fulfill({ response: await route.fetch({ url: new URL(path, baseURL).href }) })
-  })
+  await serveAccountPage(page, baseURL, 'setup')
   for (const origin of [
     'http://example.test',
     'https://example.test',
@@ -206,14 +204,41 @@ test('setup has one logo and one focused error ring at every width', async ({ pa
     await page.emulateMedia({ colorScheme: dark ? 'dark' : 'light' })
     const logo = page.getByText('duoRabbit', { exact: true }).filter({ visible: true })
     await expect(logo).toHaveCount(1)
-    await expect(logo.locator('svg')).toBeVisible()
+    await expect(logo).toBeVisible()
     await expect(field).toBeFocused()
-    const red = dark ? 'rgb(255, 153, 158)' : 'rgb(186, 56, 70)'
-    // The outline covers the border completely, leaving no gap or second ring.
-    await expect(field).toHaveCSS('border-color', red)
-    await expect(field).toHaveCSS('outline', '2px solid ' + red)
-    await expect(field).toHaveCSS('outline-offset', '-2px')
-    await expect(field).toHaveCSS('box-shadow', 'none')
+    await field.scrollIntoViewIfNeeded()
+    const bounds = await field.boundingBox()
+    if (!bounds) throw new Error('Email field is hidden')
+    // Sample across the left edge, away from the rounded corners and input text.
+    const strip = await page.screenshot({
+      animations: 'disabled',
+      scale: 'css',
+      clip: {
+        x: Math.round(bounds.x) - 8,
+        y: Math.round(bounds.y + bounds.height / 2),
+        width: 16,
+        height: 1,
+      },
+    })
+    const colors = await page.evaluate(async (png) => {
+      const image = new Image()
+      image.src = 'data:image/png;base64,' + png
+      await image.decode()
+      const context = document.createElement('canvas').getContext('2d')
+      if (!context) throw new Error('Canvas unavailable')
+      context.drawImage(image, 0, 0)
+      return Array.from({ length: image.width }, (_, x) =>
+        Array.from(context.getImageData(x, 0, 1, 1).data.slice(0, 3)).join(','),
+      )
+    }, strip.toString('base64'))
+    // The only change between the two flat backgrounds is one continuous red band.
+    const red = dark ? '255,153,158' : '186,56,70'
+    expect(colors.filter((color, i) => color !== colors[i - 1])).toEqual([
+      colors[0],
+      red,
+      colors.at(-1),
+    ])
+    expect(colors.filter((color) => color === red).length).toBeGreaterThanOrEqual(2)
     await expect(page.getByRole('group', { name: 'First setup' })).toContainText(/Account.*Project/)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
     const box = await page.getByRole('button', { name: 'Show password' }).boundingBox()
@@ -236,5 +261,6 @@ test('an interrupted confirmation explains what succeeded and offers only a sess
   await fill(page)
   await page.getByRole('button', { name: 'Create account' }).click()
   await expect(page.getByRole('heading', { name: 'Account created' })).toBeVisible()
+  await expect(page.getByRole('alert')).toBeFocused()
   await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
 })

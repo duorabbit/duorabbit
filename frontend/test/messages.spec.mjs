@@ -1,12 +1,17 @@
-import { build, Glob } from 'bun'
+import { build } from 'bun'
 import { expect, test } from '@playwright/test'
 
 test.use({ locale: 'uk-UA', viewport: { width: 320, height: 568 } })
 test('long translations wrap and missing messages stay English', async ({ page }) => {
-  await page.setContent('<main></main>')
-  const styles = [...new Glob('backend/internal/ui/dist/dashboard/_nuxt/entry.*.css').scanSync()]
-  expect(styles).toHaveLength(1)
-  await page.addStyleTag({ path: styles[0] })
+  await page.route('https://dashboard.test/**', (route) => {
+    const { pathname } = new URL(route.request().url())
+    if (pathname === '/api/setup') return route.fulfill({ json: { needed: true } })
+    const file = pathname === '/' ? '/index.html' : pathname
+    return route.fulfill({ path: 'backend/internal/ui/dist/dashboard' + file })
+  })
+  await page.goto('https://dashboard.test/')
+  await expect(page.getByLabel('Email')).toBeVisible()
+  await page.evaluate(() => document.body.replaceChildren(document.createElement('main')))
   const { outputs } = await build({
     entrypoints: ['frontend/test/messages.mjs'],
     format: 'iife',
@@ -29,6 +34,11 @@ test('long translations wrap and missing messages stay English', async ({ page }
     'Enter a valid email address.',
     'Too many attempts. Try again in 1 second.',
     'Too many attempts. Try again in 2 seconds.',
+    'Too many attempts. Try again in 21 seconds.',
+    'Зачекайте 22 секунди.',
+    'Зачекайте 11 секунд.',
+    '١٢٨',
+    '٠٦',
   ]) {
     await expect(page.getByText(text, { exact: true })).toBeVisible()
   }

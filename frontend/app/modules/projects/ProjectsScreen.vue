@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { IconCheck, IconPlus, IconWorld } from '@tabler/icons-vue'
 import { useQuery } from '@tanstack/vue-query'
-import { api } from '~/shared/api'
+import { api, requestErrorKey } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { AppButton } from '~/shared/ui'
 import SetupSteps from '~/shared/ui/SetupSteps.vue'
@@ -46,10 +46,7 @@ const {
   refetchOnReconnect: false,
   refetchOnWindowFocus: false,
 })
-const message = computed(() => {
-  if (error.value?.message === 'offline' || !navigator.onLine) return t('errors.offline')
-  return error.value instanceof TypeError ? t('errors.connection') : t('errors.server')
-})
+const message = computed(() => t(requestErrorKey(error.value)))
 </script>
 <template>
   <ProjectForm
