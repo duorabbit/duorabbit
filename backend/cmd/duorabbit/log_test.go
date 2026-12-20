@@ -252,7 +252,8 @@ func TestLogSaysNothingOfAnEventAndBelow500OnlyInDebug(t *testing.T) {
 	p := startProgram(t, map[string]string{"DATA_DIR": dir, "LOG_LEVEL": "debug"}, fstest.MapFS{})
 	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
 	id := createShop(t, p.url, session)
-	const page = "https://secret.example.com/secret?utm_source=secret#secret"
+	const page = "https://secret.example.com/secret?utm_source=secret&utm_medium=secret&utm_campaign=secret&" +
+		"utm_content=secret&utm_term=secret#secret"
 	header := asScript()
 	header["X-Forwarded-For"] = []string{"203.0.113.77"}
 	header["User-Agent"] = []string{"Mozilla/5.0 (secret)"}
