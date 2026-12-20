@@ -1,0 +1,222 @@
+import { expect, test, type Page } from '@playwright/test'
+
+const email = 'owner@example.org'
+const password = '  dusk Mars 7!  '
+test.use({ locale: 'uk-UA' })
+
+async function fill(page: Page) {
+  await page.goto('/')
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password', { exact: true }).fill(password)
+}
+
+test('setup preserves spaces and waits for a fresh session before opening Projects', async ({
+  page,
+}) => {
+  const posts: unknown[] = []
+  await page.route('/api/setup', (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { needed: true } })
+    posts.push(route.request().postDataJSON())
+    return route.fulfill({ status: 201, json: { email } })
+  })
+  const confirmation = Promise.withResolvers<undefined>()
+  await page.route('/api/me', async (route) => {
+    await confirmation.promise
+    await route.fulfill({ json: { email } })
+  })
+  await page.route('/api/projects', (route) => route.fulfill({ json: [] }))
+  await fill(page)
+  await page.getByRole('button', { name: 'Show password' }).click()
+  const field = page.getByLabel('Password', { exact: true })
+  await expect(field).toHaveAttribute('type', 'text')
+  await expect(field).toHaveAttribute('autocomplete', 'new-password')
+  const checking = page.waitForRequest('**/api/me')
+  await field.press('Enter')
+  await checking
+  const projects = page.getByRole('heading', { name: 'Projects', exact: true })
+  await expect(projects).toBeHidden()
+  confirmation.resolve(undefined)
+  await expect(projects).toBeVisible()
+  await expect(page.getByRole('group', { name: 'First setup' })).toContainText('Completed')
+  expect(posts).toEqual([{ email, password }])
+  await expect(page).toHaveURL('/')
+})
+
+test('server validation focuses the field and preserves the credentials in English', async ({
+  page,
+}) => {
+  let code = ''
+  await page.route('/api/setup', (route) =>
+    route.fulfill(
+      route.request().method() === 'GET'
+        ? { json: { needed: true } }
+        : { status: 400, json: { code } },
+    ),
+  )
+  await fill(page)
+  for (const [failure, label, message] of [
+    ['invalid_email', 'Email address', 'Enter a valid email address.'],
+    ['invalid_password', 'Password', 'Use 8–128 printable ASCII characters, including spaces.'],
+    ['weak_password', 'Password', 'Choose a stronger password.'],
+  ] as const) {
+    code = failure
+    await page.getByRole('button', { name: 'Create account' }).click()
+    await expect(page.getByRole('alert')).toHaveText(message)
+    const field = page.getByLabel(label, { exact: true })
+    await expect(field).toBeFocused()
+    await expect(field).toHaveAccessibleDescription(new RegExp(message))
+    await expect(page.getByLabel('Password', { exact: true })).toHaveValue(password)
+  }
+})
+
+for (const status of [401, 503, 0]) {
+  test(`setup checks the session alone after confirmation fails with ${String(status)}`, async ({
+    page,
+  }) => {
+    const requests: string[] = []
+    await page.route('/api/**', (route) => {
+      const request = route.request()
+      const path = new URL(request.url()).pathname
+      requests.push(request.method() + ' ' + path)
+      if (path === '/api/setup')
+        return route.fulfill(
+          request.method() === 'GET'
+            ? { json: { needed: true } }
+            : { status: 201, json: { email } },
+        )
+      if (path === '/api/me') return route.fulfill({ json: { email } })
+      return route.fulfill({ json: [] })
+    })
+    await page.route(
+      '/api/me',
+      (route) => {
+        requests.push('GET /api/me')
+        return status ? route.fulfill({ status, json: { code: 'unauthenticated' } }) : route.abort()
+      },
+      { times: 1 },
+    )
+    await fill(page)
+    await page.getByRole('button', { name: 'Create account' }).click()
+    await expect(page.getByRole('alert')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Projects' })).toBeHidden()
+    await expect(page.getByRole('button', { name: 'Create account' })).toBeHidden()
+    if (status === 401) {
+      await expect(page.getByRole('alert')).toContainText(/owner account.*created.*HTTPS.*cookies/i)
+      await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
+    } else {
+      await page.getByRole('button', { name: 'Try again' }).click()
+      await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible()
+    }
+    expect(requests.filter((item) => !item.includes('projects'))).toEqual([
+      'GET /api/setup',
+      'POST /api/setup',
+      'GET /api/me',
+      ...(status === 401 ? [] : ['GET /api/me']),
+    ])
+  })
+}
+
+test('a second tab learns that setup already finished and checks the shared session', async ({
+  page,
+  context,
+}) => {
+  const other = await context.newPage()
+  let posts = 0
+  await context.route('/api/setup', (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { needed: !posts } })
+    posts++
+    return route.fulfill(
+      posts === 1
+        ? { status: 201, json: { email } }
+        : { status: 409, json: { code: 'already_set_up' } },
+    )
+  })
+  await context.route('/api/me', (route) => route.fulfill({ json: { email } }))
+  await context.route('/api/projects', (route) => route.fulfill({ json: [] }))
+  await fill(page)
+  await fill(other)
+  for (const tab of [page, other]) {
+    await tab.getByRole('button', { name: 'Create account' }).click()
+    await expect(tab.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible()
+  }
+  await expect(other.getByRole('alert')).toContainText('already set up')
+  expect(posts).toBe(2)
+})
+
+test('a lost setup response triggers a read before another attempt', async ({ page }) => {
+  const requests: string[] = []
+  const release = Promise.withResolvers<undefined>()
+  await page.route('/api/setup', async (route) => {
+    const method = route.request().method()
+    requests.push(method)
+    if (method === 'POST') {
+      await release.promise
+      await route.abort()
+    } else await route.fulfill({ json: { needed: true } })
+  })
+  await fill(page)
+  const create = page.getByRole('button', { name: 'Create account' })
+  await create.click()
+  await expect(create).toBeDisabled()
+  await page.keyboard.press('Enter')
+  release.resolve(undefined)
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(create).toBeEnabled()
+  await expect(page.getByLabel('Password', { exact: true })).toHaveValue(password)
+  expect(requests).toEqual(['GET', 'POST', 'GET'])
+})
+
+test('setup warns before typing on remote HTTP only', async ({ page, baseURL }) => {
+  await page.route('**/*', async (route) => {
+    const path = new URL(route.request().url()).pathname
+    if (path === '/api/setup') return route.fulfill({ json: { needed: true } })
+    await route.fulfill({ response: await route.fetch({ url: new URL(path, baseURL).href }) })
+  })
+  for (const origin of [
+    'http://example.test',
+    'https://example.test',
+    'http://localhost',
+    'http://127.1.2.3',
+    'http://[::1]',
+  ]) {
+    await page.goto(origin, { waitUntil: 'networkidle' })
+    await expect(page.getByLabel('Email')).toBeVisible()
+    await expect(page.getByText(/HTTPS.*cookie/i)).toHaveCount(
+      origin === 'http://example.test' ? 1 : 0,
+    )
+  }
+})
+
+test('setup has one visible brand and fits narrow screens in both themes', async ({ page }) => {
+  await page.route('/api/setup', (route) => route.fulfill({ json: { needed: true } }))
+  await page.goto('/')
+  for (const width of [320, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 640 })
+    await page.emulateMedia({ colorScheme: width === 320 || width === 768 ? 'dark' : 'light' })
+    await expect(
+      page.getByText('duoRabbit', { exact: true }).filter({ visible: true }),
+    ).toHaveCount(1)
+    await expect(page.getByRole('group', { name: 'First setup' })).toContainText(/Account.*Project/)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    const box = await page.getByRole('button', { name: 'Show password' }).boundingBox()
+    expect(box?.width).toBeGreaterThanOrEqual(44)
+    expect(box?.height).toBeGreaterThanOrEqual(44)
+  }
+})
+
+test('an interrupted confirmation explains what succeeded and offers only a session check', async ({
+  page,
+}) => {
+  await page.route('/api/setup', (route) =>
+    route.fulfill(
+      route.request().method() === 'GET'
+        ? { json: { needed: true } }
+        : { status: 201, json: { email } },
+    ),
+  )
+  await page.route('/api/me', (route) => route.abort())
+  await fill(page)
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(page.getByRole('heading', { name: 'Account created' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
+})
