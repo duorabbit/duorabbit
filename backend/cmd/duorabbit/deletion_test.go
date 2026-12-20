@@ -105,7 +105,8 @@ func TestDeletedProjectIsGoneAfter7DaysUnlessItIsRestored(t *testing.T) {
 func TestProjectRestoredDuringAnEraseStays(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		request, data := startInDir(t, t.TempDir(), t.Output())
+		var log bytes.Buffer
+		request, data := startInDir(t, t.TempDir(), &log)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		id := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
 		request("DELETE", "/api/projects/"+id, "", session)
@@ -124,6 +125,10 @@ func TestProjectRestoredDuringAnEraseStays(t *testing.T) {
 		wantReply(t, <-restored, http.StatusOK, aShop().json(id))
 		time.Sleep(time.Hour)
 		wantReply(t, request("GET", "/api/projects/"+id, "", session), http.StatusOK, aShop().json(id))
+		synctest.Wait()
+		if got := withoutRequests(log.String()); got != "" { // an erase that fails would not touch the project either
+			t.Errorf("the log is\n%s\nwant only requests", got)
+		}
 	})
 }
 
@@ -361,11 +366,16 @@ func TestStartErasesTheProjectThatIsDue(t *testing.T) {
 	}
 }
 
-// holdWrites lets nobody write until the transaction ends.
+// holdWrites lets nobody write until the transaction ends. Whoever writes next waits on a connection that is ready for
+// fake time. On Linux SQLite sleeps where synctest does not see it, so the next one would wait 5 real seconds and fail.
+// The driver replaces that sleep at the first call with a context that can be canceled, and an erase has none.
 func holdWrites(t *testing.T, db *sql.DB) *sql.Tx {
 	t.Helper()
 	writing, err := db.BeginTx(t.Context(), nil)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.PingContext(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	return writing
