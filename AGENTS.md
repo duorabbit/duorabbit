@@ -38,8 +38,9 @@ backend/                the Go module
     queries/            the SQL for those rows and the Go code generated from it
   internal/project/     projects, the places that events go to: their rules and their rows in SQLite
     queries/            the SQL for those rows and the Go code generated from it
-  internal/event/       views of pages that sites send: their rules, their buffer, their rows in DuckDB and the
-                        counts by day
+  internal/event/       views of pages that sites send: their rules, their buffer, their rows in DuckDB, the
+                        daily salts of their visitors in SQLite and the counts by day
+    queries/            the SQL for the salts and the Go code generated from it
   internal/migrations/  the schema of SQLite: numbered SQL files, and the functions that apply both schemas
     duckdb/             the schema of DuckDB, numbered on its own, out of reach of sqlc
   internal/ui/          embeds dist/, where the builds put the dashboard and the tracker
@@ -128,6 +129,9 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
   With `RETURNING *` next to a computed column it even generates code that reads the columns in the wrong
   order: list them there.
 - The queries of DuckDB are written by hand, because `sqlc` does not support it. A test runs each of them.
+- Count the different values of a whole period, without `GROUP BY`, in a subquery with `DISTINCT` and not with
+  `count(DISTINCT …)`: that one does not spill to disk, and it ran out of memory on 100 million events, where the
+  subquery took a second.
 - Change the API in `api/openapi.yaml` first, then run `make generate`: the compilers show the code
   that does not fit any more. An error is a body with the single field `code`, and every code is in the
   contract.
@@ -138,6 +142,11 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
   `http.CrossOriginProtection` lets it pass, and its body is JSON whatever `Content-Type` says. `openToSites`
   gives every answer to it `Access-Control-Allow-Origin: *`, those of `readBody` too, so that the owner of a site
   sees why one is refused. Only a 500 loses it with the other headers.
+- The client of a request is the address of its connection. When that is in `TRUSTED_PROXIES`, `identifyClients` in
+  `backend/internal/server` reads `X-Forwarded-For` from the right and takes the first address that is not a trusted
+  proxy: what is further left the client could have written itself. An entry that is not an address stops it at the
+  last address it checked. Other headers, such as `Forwarded` or `X-Real-IP`, are not read. The address and
+  `User-Agent` reach an operation in the context of its request.
 - The body of a request is read before its session is checked, up to 64 KiB. The upload of a picture is the
   exception: the session comes first and then up to 1 MiB, because otherwise anyone could make the server
   hold a megabyte for each request. `readBody` in `backend/internal/server` sets both limits.
@@ -160,6 +169,8 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
      the list was read go: a project created meanwhile keeps its first ones. A stop cancels this step, because on a
      small server a scan of all events can outlast the wait of the container, and the last write of the buffer would
      die with it. The log gets the count of erased events when it is not zero.
+  3. It deletes the salts whose end has passed, so that none outlives the next hour after midnight in the zone of its
+     project. A stop cancels this step.
 - The events wait in a buffer, which goes to DuckDB through its `Appender` a second after its first event or at
   once when it has 500. Write it with a context that is never canceled: a canceled one can leave the connection of
   an `Appender` broken.
@@ -195,7 +206,8 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
   that does not wait for one. `serveInMemory` is the same for fake time, and
   `serveTestRoute` on the real network, with the log. `startInMemory` gives the real routes to a test that needs
   fake time, such as 30 days without a request, and `startWithStorage` also the databases and the log. What a real
-  route can show in real time is tested through `run`.
+  route can show in real time is tested through `run`. A connection in memory comes from `127.0.0.1`, like that of a
+  test on the real network, so `X-Forwarded-For` names the client in both.
 - Another is the tests inside `backend/internal/account`, only for what no answer shows: the
   format of a hash, the queue for hashing and scoring, how a token is stored, the long lists of addresses and
   passwords, which setups, logins and password changes cost a hash or a score, a password that changes during a
@@ -217,7 +229,7 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
 The product promises anonymity, and the logs keep that promise at every level, `debug` included. A log
 line never holds the IP address of a client, the email address of a user, the name, description, domains or
 identifier of a project, `User-Agent`, `Referer`, the path or parameters of a request, its headers, cookies
-or body. Log the pattern of the route instead of the path. The text of an error or a panic can quote a
+or body, the hash of a visitor or a salt. Log the pattern of the route instead of the path. The text of an error or a panic can quote a
 request too, so check it before you log it.
 
 - `server.Supervise` writes the line of each request: method, route, status, duration. A method that HTTP

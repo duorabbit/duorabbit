@@ -43,14 +43,26 @@ in automatically. Choose **New project** now or sign in again later.
 Everything has a default. The settings are environment variables; for the container, set them in
 `compose.yaml`.
 
-| Variable     | Default          | In the container | Meaning                                                     |
-| ------------ | ---------------- | ---------------- | ----------------------------------------------------------- |
-| `HTTP_ADDR`  | `127.0.0.1:8090` | `:8090`          | Host and port; without a host, every address of the machine |
-| `DATA_DIR`   | `data`           | `/data`          | Folder of the databases; its path has no `?`, `%` or `#`    |
-| `LOG_FORMAT` | `text`           | `json`           | `text` or `json`                                            |
-| `LOG_LEVEL`  | `info`           | `info`           | `debug`, `info`, `warn` or `error`                          |
+| Variable          | Default                    | In the container | Meaning                                                             |
+| ----------------- | -------------------------- | ---------------- | ------------------------------------------------------------------- |
+| `HTTP_ADDR`       | `127.0.0.1:8090`           | `:8090`          | Host and port; without a host, every address of the machine         |
+| `DATA_DIR`        | `data`                     | `/data`          | Folder of the databases; its path has no `?`, `%` or `#`            |
+| `LOG_FORMAT`      | `text`                     | `json`           | `text` or `json`                                                    |
+| `LOG_LEVEL`       | `info`                     | `info`           | `debug`, `info`, `warn` or `error`                                  |
+| `TRUSTED_PROXIES` | local and private networks | the same         | Addresses and networks of proxies, separated by commas; empty: none |
 
 With `make run`, give `DATA_DIR` as a full path: a relative one starts in `backend/`.
+
+A visitor is counted by the address that a trusted proxy names in `X-Forwarded-For`. The default trusts
+`127.0.0.0/8`, `::1/128`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` and `fc00::/7`, so Caddy on the same
+machine works as it is. nginx needs this line next to `proxy_pass`:
+
+```nginx
+proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+```
+
+Without it every visitor comes from the proxy, and all those with the same browser count as one a day. Behind
+Cloudflare, add its networks to `TRUSTED_PROXIES`.
 
 ## Develop
 
