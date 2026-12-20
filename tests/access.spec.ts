@@ -19,6 +19,7 @@ test('a new server only offers setup after the check', async ({ page }) => {
 
 test('reload and history wait for a fresh session before showing projects', async ({ page }) => {
   await page.route('/api/setup', (route) => route.fulfill({ json: { needed: false } }))
+  await page.route('/api/projects', (route) => route.fulfill({ json: [] }))
   let signedIn = true
   let ready = Promise.withResolvers<undefined>()
   await page.route('/api/me', async (route) => {
@@ -30,7 +31,7 @@ test('reload and history wait for a fresh session before showing projects', asyn
     )
   })
   await page.goto('/account')
-  const heading = page.getByRole('heading')
+  const heading = page.getByRole('heading', { level: 1 })
   await expect(page.getByRole('main')).toHaveText('Loading…')
   ready.resolve(undefined)
   await expect(heading).toHaveText('Projects')
@@ -57,6 +58,7 @@ for (const [failure, message] of [
     await page.setViewportSize({ width: 320, height: 568 })
     await page.emulateMedia({ colorScheme: 'dark' })
     await page.route('/api/setup', (route) => route.fulfill({ json: { needed: false } }))
+    await page.route('/api/projects', (route) => route.fulfill({ json: [] }))
     await page.route('/api/me', (route) => route.fulfill({ json: { email: 'owner@example.org' } }))
     await page.route(
       '/api/me',
@@ -79,7 +81,7 @@ for (const [failure, message] of [
     await page.keyboard.press('Tab')
     await expect(retry).toBeFocused()
     await page.keyboard.press('Enter')
-    await expect(page.getByRole('heading')).toHaveText('Projects')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Projects')
   })
 }
 

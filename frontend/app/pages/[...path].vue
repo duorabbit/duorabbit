@@ -19,6 +19,7 @@ const { access, retry } = useAccess()
       <ProjectsScreen
         v-if="access.screen === 'projects'"
         :first-visit="access.firstVisit ?? false"
+        @unauthenticated="retry"
       />
       <AccountScreen v-else :mode="access.screen" />
     </template>
