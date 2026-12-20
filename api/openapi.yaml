@@ -71,7 +71,9 @@ paths:
       summary: Sign in on one more device
       description: |
         The other sessions go on. A wrong password and an unknown address fail alike, with
-        `invalid_credentials`.
+        `invalid_credentials`. After 10 such failures for one address even the right password gives
+        `too_many_attempts`, until 15 minutes have passed since the first of them. A success starts the
+        count again, and an address or a password that nobody can have does not count.
       security: []
       requestBody:
         required: true
@@ -89,6 +91,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/User' }
+        '429': { $ref: '#/components/responses/AttemptLimit' }
         default: { $ref: '#/components/responses/Error' }
   /api/logout:
     post:
@@ -133,6 +136,16 @@ components:
   responses:
     Error:
       description: The request failed, and the code tells why.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    AttemptLimit:
+      description: The code is `too_many_attempts`.
+      headers:
+        Retry-After:
+          description: After how many whole seconds the next attempt is allowed.
+          required: true
+          schema: { type: integer }
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
@@ -185,6 +198,8 @@ components:
             - `request_too_large` (413): the JSON does not end within 64 KiB.
             - `unauthenticated` (401): there is no session, or it has ended.
             - `invalid_credentials` (401): no user has this address and this password.
+            - `too_many_attempts` (429): too many wrong passwords for this address. `Retry-After` tells when
+              to try again.
             - `already_set_up` (409): the first user exists.
             - `invalid_email` (400): not a plain ASCII address with a dot in its domain, or longer than
               254 characters.
@@ -198,6 +213,7 @@ components:
             - request_too_large
             - unauthenticated
             - invalid_credentials
+            - too_many_attempts
             - already_set_up
             - invalid_email
             - invalid_password

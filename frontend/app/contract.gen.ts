@@ -55,7 +55,9 @@ export interface paths {
         /**
          * Sign in on one more device
          * @description The other sessions go on. A wrong password and an unknown address fail alike, with
-         *     `invalid_credentials`.
+         *     `invalid_credentials`. After 10 such failures for one address even the right password gives
+         *     `too_many_attempts`, until 15 minutes have passed since the first of them. A success starts the
+         *     count again, and an address or a password that nobody can have does not count.
          */
         post: operations["logIn"];
         delete?: never;
@@ -141,6 +143,8 @@ export interface components {
              *     - `request_too_large` (413): the JSON does not end within 64 KiB.
              *     - `unauthenticated` (401): there is no session, or it has ended.
              *     - `invalid_credentials` (401): no user has this address and this password.
+             *     - `too_many_attempts` (429): too many wrong passwords for this address. `Retry-After` tells when
+             *       to try again.
              *     - `already_set_up` (409): the first user exists.
              *     - `invalid_email` (400): not a plain ASCII address with a dot in its domain, or longer than
              *       254 characters.
@@ -149,13 +153,24 @@ export interface components {
              *     - `internal_error` (500): the server failed.
              * @enum {string}
              */
-            code: "route_not_found" | "cross_origin" | "invalid_request" | "request_too_large" | "unauthenticated" | "invalid_credentials" | "already_set_up" | "invalid_email" | "invalid_password" | "internal_error";
+            code: "route_not_found" | "cross_origin" | "invalid_request" | "request_too_large" | "unauthenticated" | "invalid_credentials" | "too_many_attempts" | "already_set_up" | "invalid_email" | "invalid_password" | "internal_error";
         };
     };
     responses: {
         /** @description The request failed, and the code tells why. */
         Error: {
             headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description The code is `too_many_attempts`. */
+        AttemptLimit: {
+            headers: {
+                /** @description After how many whole seconds the next attempt is allowed. */
+                "Retry-After": number;
                 [name: string]: unknown;
             };
             content: {
@@ -263,6 +278,7 @@ export interface operations {
                     "application/json": components["schemas"]["User"];
                 };
             };
+            429: components["responses"]["AttemptLimit"];
             default: components["responses"]["Error"];
         };
     };

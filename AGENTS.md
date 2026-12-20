@@ -146,7 +146,8 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
   request. What a real route can show in real time is tested through `run`.
 - The other exception is the tests inside `backend/internal/account`, only for what no answer shows: the
   format of a hash, the queue for hashing, how a token is stored, the long lists of addresses and passwords,
-  which logins cost a hash, a password that changes during a login, the removal of ended sessions.
+  which logins cost a hash, a password that changes during a login, the removal of ended sessions and of
+  ended counters of attempts.
 - A test of an exit code or a signal starts the program as a process of its own, with `startProcess` or,
   if the program must refuse to start, with `programProcess`.
 - The databases in tests are real, in a temporary directory.

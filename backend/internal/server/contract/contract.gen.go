@@ -25,6 +25,7 @@ const (
 	InvalidRequest     ErrorCode = "invalid_request"
 	RequestTooLarge    ErrorCode = "request_too_large"
 	RouteNotFound      ErrorCode = "route_not_found"
+	TooManyAttempts    ErrorCode = "too_many_attempts"
 	Unauthenticated    ErrorCode = "unauthenticated"
 )
 
@@ -48,6 +49,8 @@ func (e ErrorCode) Valid() bool {
 	case RequestTooLarge:
 		return true
 	case RouteNotFound:
+		return true
+	case TooManyAttempts:
 		return true
 	case Unauthenticated:
 		return true
@@ -76,6 +79,8 @@ type Error struct {
 	// - `request_too_large` (413): the JSON does not end within 64 KiB.
 	// - `unauthenticated` (401): there is no session, or it has ended.
 	// - `invalid_credentials` (401): no user has this address and this password.
+	// - `too_many_attempts` (429): too many wrong passwords for this address. `Retry-After` tells when
+	//   to try again.
 	// - `already_set_up` (409): the first user exists.
 	// - `invalid_email` (400): not a plain ASCII address with a dot in its domain, or longer than
 	//   254 characters.
@@ -92,6 +97,8 @@ type Error struct {
 //   - `request_too_large` (413): the JSON does not end within 64 KiB.
 //   - `unauthenticated` (401): there is no session, or it has ended.
 //   - `invalid_credentials` (401): no user has this address and this password.
+//   - `too_many_attempts` (429): too many wrong passwords for this address. `Retry-After` tells when
+//     to try again.
 //   - `already_set_up` (409): the first user exists.
 //   - `invalid_email` (400): not a plain ASCII address with a dot in its domain, or longer than
 //     254 characters.
@@ -121,6 +128,9 @@ type Version struct {
 	// Example: v1.2.3
 	Version string `json:"version"`
 }
+
+// AttemptLimit defines model for AttemptLimit.
+type AttemptLimit = Error
 
 // LogOutParams defines parameters for LogOut.
 type LogOutParams struct {
@@ -399,6 +409,15 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	return m
 }
 
+type AttemptLimitResponseHeaders struct {
+	RetryAfter int
+}
+type AttemptLimitJSONResponse struct {
+	Body Error
+
+	Headers AttemptLimitResponseHeaders
+}
+
 type ErrorJSONResponse Error
 
 type LogInRequestObject struct {
@@ -433,6 +452,27 @@ func (response LogIn200JSONResponse) VisitLogInResponse(w http.ResponseWriter) e
 		w.Header().Set("Set-Cookie", v)
 	}
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LogIn429JSONResponse struct{ AttemptLimitJSONResponse }
+
+func (response LogIn429JSONResponse) VisitLogInResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Retry-After: %w", err)
+		}
+		w.Header().Set("Retry-After", v)
+	}
+	w.WriteHeader(429)
 	_, err := buf.WriteTo(w)
 	return err
 }

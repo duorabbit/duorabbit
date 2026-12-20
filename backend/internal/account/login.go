@@ -12,11 +12,15 @@ import (
 // ErrInvalidCredentials does not tell whether a user has the address.
 var ErrInvalidCredentials = errors.New("no user with this address and this password")
 
-// LogIn signs the user in and returns the token for the cookie, or fails with ErrInvalidCredentials.
+// LogIn signs the user in and returns the token for the cookie. It fails with ErrInvalidCredentials or a
+// TooManyAttemptsError.
 func (s *Service) LogIn(ctx context.Context, email, password string, now time.Time) (User, string, error) {
 	address, ok := parseEmail(email)
 	if !ok || !validPassword(password) { // nobody can have these
 		return User{}, "", ErrInvalidCredentials
+	}
+	if err := s.countAttempt(ctx, address, now); err != nil {
+		return User{}, "", err
 	}
 	user := User{ID: 0, Email: address}
 	var passwordHash sql.NullString
@@ -48,6 +52,9 @@ func (s *Service) LogIn(ctx context.Context, email, password string, now time.Ti
 	}
 	if !unchanged {
 		return User{}, "", ErrInvalidCredentials
+	}
+	if err = resetAttempts(ctx, tx, address); err != nil {
+		return User{}, "", err
 	}
 	_, err = tx.ExecContext(ctx, "DELETE FROM auth_sessions WHERE user_id = ? AND (last_seen_at <= ? OR created_at <= ?)",
 		user.ID, now.Add(-sessionIdleTimeout).UnixMilli(), now.Add(-SessionMaxAge).UnixMilli())

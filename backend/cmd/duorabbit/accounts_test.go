@@ -20,10 +20,13 @@ import (
 )
 
 const (
-	me       = `{"email":"me@example.com"}`
-	setupFor = `{"email":"me@example.com","password":"correct horse"}`
+	me         = `{"email":"me@example.com"}`
+	setupFor   = `{"email":"me@example.com","password":"correct horse"}`
+	wrongLogIn = `{"email":"me@example.com","password":"wrong horse battery"}`
 
 	unauthenticated = `{"code":"unauthenticated"}`
+	refusedLogIn    = `{"code":"invalid_credentials"}`
+	tooManyAttempts = `{"code":"too_many_attempts"}`
 	day             = 24 * time.Hour
 )
 
@@ -71,21 +74,126 @@ func TestRefusedLogInDoesNotTellWhy(t *testing.T) {
 	wantReply(t, call(t, "POST", p.url+"/api/setup", setupFor, nil), http.StatusCreated, me)
 	refused := func(body string) reply {
 		got := call(t, "POST", p.url+"/api/login", body, nil)
-		wantReply(t, got, http.StatusUnauthorized, `{"code":"invalid_credentials"}`)
+		wantReply(t, got, http.StatusUnauthorized, refusedLogIn)
 		got.header.Del("Date")
 		return got
 	}
-	wrongPassword := refused(`{"email":"me@example.com","password":"wrong horse battery"}`)
+	known := refused(wrongLogIn)
 	for _, body := range []string{
 		strings.Replace(setupFor, "me@", "nobody@", 1),
 		strings.Replace(setupFor, "me@example.com", "me", 1), // nobody can have this address or these passwords
 		`{"email":"me@example.com","password":"1234567"}`,
 		`{}`,
 	} {
-		if got := refused(body); !reflect.DeepEqual(got.header, wrongPassword.header) {
-			t.Errorf("%s has the headers %v, want %v", got.request, got.header, wrongPassword.header)
+		if got := refused(body); !reflect.DeepEqual(got.header, known.header) {
+			t.Errorf("%s has the headers %v, want %v", got.request, got.header, known.header)
 		}
 	}
+}
+
+func TestTenFailedLogInsLockTheAddress(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	p := startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
+	wantReply(t, call(t, "POST", p.url+"/api/setup", setupFor, nil), http.StatusCreated, me)
+	lock := func(rightPassword string) {
+		wrong := strings.Replace(rightPassword, "correct", "wrong", 1)
+		for range 5 {
+			for _, body := range []string{wrong, strings.Replace(wrong, "@example.com", "@Example.COM ", 1)} {
+				wantReply(t, call(t, "POST", p.url+"/api/login", body, nil), http.StatusUnauthorized, refusedLogIn)
+			}
+		}
+		wantReply(t, call(t, "POST", p.url+"/api/login", rightPassword, nil), http.StatusTooManyRequests, tooManyAttempts)
+	}
+	unknown := strings.Replace(setupFor, "me@", "nobody@", 1)
+	lock(unknown)
+	wantReply(t, call(t, "POST", p.url+"/api/login", setupFor, nil), http.StatusOK, me) // and the other stays locked
+	lock(setupFor)
+
+	p.stop()
+	p = startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
+	for _, rightPassword := range []string{unknown, setupFor} {
+		wantReply(t, call(t, "POST", p.url+"/api/login", rightPassword, nil), http.StatusTooManyRequests, tooManyAttempts)
+	}
+}
+
+func TestLogInResetsTheCountOfFailedOnes(t *testing.T) {
+	t.Parallel()
+	p := startProgram(t, map[string]string{}, fstest.MapFS{})
+	wantReply(t, call(t, "POST", p.url+"/api/setup", setupFor, nil), http.StatusCreated, me)
+	for range 9 {
+		wantReply(t, call(t, "POST", p.url+"/api/login", wrongLogIn, nil), http.StatusUnauthorized, refusedLogIn)
+	}
+	otherSpelling := strings.Replace(setupFor, "me@example.com", " Me@Example.COM ", 1)
+	wantReply(t, call(t, "POST", p.url+"/api/login", otherSpelling, nil), http.StatusOK, me)
+	wantReply(t, call(t, "POST", p.url+"/api/login", wrongLogIn, nil), http.StatusUnauthorized, refusedLogIn)
+}
+
+func TestManyLogInsAtOnceDoNotPassTheLimit(t *testing.T) {
+	t.Parallel()
+	p := startProgram(t, map[string]string{}, fstest.MapFS{})
+	wantReply(t, call(t, "POST", p.url+"/api/setup", setupFor, nil), http.StatusCreated, me)
+	replies := make([]reply, 20)
+	var all sync.WaitGroup
+	for i := range replies {
+		all.Go(func() { replies[i] = call(t, "POST", p.url+"/api/login", wrongLogIn, nil) })
+	}
+	all.Wait()
+	checked := 0
+	for _, got := range replies {
+		if got.status == http.StatusUnauthorized {
+			checked++
+			continue
+		}
+		wantReply(t, got, http.StatusTooManyRequests, tooManyAttempts)
+	}
+	if checked != 10 {
+		t.Errorf("%d passwords were checked, want 10", checked)
+	}
+}
+
+func TestImpossibleLogInsDoNotCount(t *testing.T) {
+	t.Parallel()
+	p := startProgram(t, map[string]string{}, fstest.MapFS{})
+	wantReply(t, call(t, "POST", p.url+"/api/setup", setupFor, nil), http.StatusCreated, me)
+	for _, body := range []string{
+		`{"email":"me@example.com","password":"1234567"}`,
+		strings.Replace(setupFor, "me@example.com", "me", 1),
+	} {
+		for range 11 {
+			wantReply(t, call(t, "POST", p.url+"/api/login", body, nil), http.StatusUnauthorized, refusedLogIn)
+		}
+	}
+	wantReply(t, call(t, "POST", p.url+"/api/login", setupFor, nil), http.StatusOK, me)
+}
+
+func TestLockEnds15MinutesAfterTheFirstFailedLogIn(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		request := startInMemory(t)
+		wantReply(t, request("POST", "/api/setup", setupFor, nil), http.StatusCreated, me)
+		for range 10 {
+			wantReply(t, request("POST", "/api/login", wrongLogIn, nil), http.StatusUnauthorized, refusedLogIn)
+			time.Sleep(time.Minute)
+		}
+		for _, test := range []struct {
+			pause      time.Duration
+			retryAfter string
+		}{
+			{0, "300"},
+			{5*time.Minute - 1001*time.Millisecond, "2"},
+			{time.Second, "1"},
+		} {
+			time.Sleep(test.pause)
+			locked := request("POST", "/api/login", setupFor, nil)
+			wantReply(t, locked, http.StatusTooManyRequests, tooManyAttempts)
+			if got := locked.header.Get("Retry-After"); got != test.retryAfter {
+				t.Errorf("Retry-After is %q, want %q", got, test.retryAfter)
+			}
+		}
+		time.Sleep(time.Millisecond)
+		wantReply(t, request("POST", "/api/login", setupFor, nil), http.StatusOK, me)
+	})
 }
 
 func TestLogOutEndsOnlyTheSessionOfTheCookie(t *testing.T) {

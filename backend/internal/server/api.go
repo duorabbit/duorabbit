@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/duorabbit/duorabbit/backend/internal/account"
@@ -88,6 +90,11 @@ func requestError(w http.ResponseWriter, _ *http.Request, err error) {
 func operationError(w http.ResponseWriter, r *http.Request, err error) {
 	if r.Context().Err() != nil {
 		panic(http.ErrAbortHandler) // the client is gone
+	}
+	if locked, ok := errors.AsType[account.TooManyAttemptsError](err); ok {
+		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(locked.RetryAfter.Seconds()))))
+		writeError(w, http.StatusTooManyRequests, contract.TooManyAttempts)
+		return
 	}
 	switch {
 	case errors.Is(err, account.ErrNoSession):

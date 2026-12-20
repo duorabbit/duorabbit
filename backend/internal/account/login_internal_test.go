@@ -119,3 +119,25 @@ func TestLogInDeletesTheEndedSessionsOfTheUser(t *testing.T) {
 	assertEnded(t, s, idle, start.Add(60*day), "after 30 idle days and a login that deleted it")
 	assertLive(t, s, colleague, start, "after the login of another user")
 }
+
+func TestLogInDeletesTheEndedCountersOfEveryone(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		s, start := newEmptyService(t), signInTime()
+		execute(t, s, `INSERT INTO login_attempts (email, failed_attempts, window_started_at)
+			VALUES ('ended@example.com', 10, ?), ('locked@example.com', 10, ?)`,
+			start.UnixMilli(), start.Add(time.Millisecond).UnixMilli())
+
+		takeEverySlot(t, s) // whoever hashes hangs, and synctest ends the test
+		_, _, err := s.LogIn(t.Context(), "locked@example.com", testPassword, start.Add(15*time.Minute))
+		if _, ok := errors.AsType[TooManyAttemptsError](err); !ok {
+			t.Errorf("LogIn 1 ms before the end of the lock: err = %v, want a TooManyAttemptsError", err)
+		}
+
+		var left string
+		err = s.db.QueryRowContext(t.Context(), "SELECT group_concat(email) FROM login_attempts").Scan(&left)
+		if err != nil || left != "locked@example.com" {
+			t.Errorf("there are counters for %q, %v; want only locked@example.com", left, err)
+		}
+	})
+}
