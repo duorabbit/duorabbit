@@ -1,28 +1,27 @@
 <script setup lang="ts">
-import { AccountScreen, useAccess } from '~/modules/account'
+import { AccountHeader, AccountScreen, useAccess } from '~/modules/account'
 import { ProjectsScreen } from '~/modules/projects'
 import { AppButton } from '~/shared/ui'
 import { t } from '~/shared/i18n'
-const { access, retry } = useAccess()
+const { access, masked, session, endSession, retry } = useAccess()
 </script>
 <template>
-  <main :class="{ pending: !access || access.screen === 'error' }">
-    <p v-if="!access" role="status">{{ t('common.loading') }}</p>
-    <section v-else-if="access.screen === 'error'">
+  <main :class="{ pending: masked || !access || access.screen === 'error' }">
+    <p v-if="!access || masked" role="status">{{ t('common.loading') }}</p>
+    <section v-if="access?.screen === 'error'">
       <p role="alert">{{ t(access.message) }}</p>
       <AppButton @click="retry">{{ t('common.retry') }}</AppButton>
     </section>
-    <template v-else>
+    <div v-else-if="access" v-show="!masked" :key="session">
       <p v-if="'notice' in access && access.notice" role="alert" class="px-16 pt-5 text-center">
         {{ access.notice }}
       </p>
-      <ProjectsScreen
-        v-if="access.screen === 'projects'"
-        :first-visit="access.firstVisit ?? false"
-        @unauthenticated="retry"
-      />
+      <template v-if="access.screen === 'projects'">
+        <AccountHeader :email="access.user.email" @signed-out="endSession" />
+        <ProjectsScreen :first-visit="access.firstVisit ?? false" @unauthenticated="endSession" />
+      </template>
       <AccountScreen v-else :mode="access.screen" />
-    </template>
+    </div>
   </main>
 </template>
 <style scoped>

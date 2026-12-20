@@ -1,4 +1,6 @@
 {
+  "account.signOut": "Sign out",
+  "errors.signOut": "Could not confirm sign-out. Try signing out again.",
   "common.descriptionHint": "Optional",
   "common.email": "Email",
   "common.password": "Password",
