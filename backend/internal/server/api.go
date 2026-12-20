@@ -41,7 +41,7 @@ func addAPI(router *http.ServeMux, operations api) {
 	})
 	ownPages := http.NewCrossOriginProtection()
 	ownPages.SetDenyHandler(http.HandlerFunc(crossOrigin))
-	ownPages.AddInsecureBypassPattern(eventRoute) // it changes nothing that a page of another site could abuse
+	ownPages.AddInsecureBypassPattern(eventRoute) // sites send it, and it has no session that they could borrow
 	contract.HandlerWithOptions(strict, contract.StdHTTPServerOptions{
 		BaseURL:    "",
 		BaseRouter: router,
