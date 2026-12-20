@@ -105,7 +105,7 @@ func New(duckdb, sqlite *sql.DB, projects *project.Service, logger *slog.Logger)
 
 // Accept takes a view of the page at pageURL in the project, seen at now by the client with its User-Agent, after a
 // visit to referrer. It fails with ErrInvalidEvent, then with project.ErrNotFound also when the project waits for its
-// erase, and then with ErrDomainNotAllowed.
+// erase, and then with ErrDomainNotAllowed. It leaves out the views of bots.
 func (s *Service) Accept(
 	ctx context.Context, projectID, pageURL, referrer string, client netip.Addr, userAgent string, now time.Time,
 ) error {
@@ -127,12 +127,15 @@ func (s *Service) Accept(
 	}) {
 		return ErrDomainNotAllowed
 	}
+	agent := useragent.Parse(userAgent)
+	if agent.Bot {
+		return nil // the same answer as for a person, so that a refusal does not tell who passes for a bot
+	}
 	visitor, err := s.visitor(ctx, found, host, client, userAgent, now)
 	if err != nil {
 		return err
 	}
 	tags := page.Query()
-	agent := useragent.Parse(userAgent)
 	viewed := pageview{
 		project:     projectID,
 		time:        now,

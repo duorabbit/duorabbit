@@ -307,6 +307,27 @@ func TestEventKeepsTheNamesOfTheBrowserAndTheSystemAndTheTypeOfTheDevice(t *test
 	wantNoneInFiles(t, dir, append(userAgents, "MyCorpApp", "user-123", "MyReader")...)
 }
 
+func TestEventOfABotIsAcceptedButNotCounted(t *testing.T) {
+	t.Parallel()
+	p := startProgram(t, map[string]string{}, fstest.MapFS{})
+	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
+	id := createShop(t, p.url, session)
+	for _, bot := range []string{
+		"Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+		"Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm) " +
+			"Chrome/116.0.1938.76 Safari/537.36",
+		"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/143.0.0.0 Safari/537.36",
+		"Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.3; +https://openai.com/gptbot)",
+	} {
+		header := asScript()
+		header.Set("User-Agent", bot)
+		wantAccepted(t, call(t, "POST", p.url+"/api/event", pageview(id, "https://example.com/"), header))
+	}
+	// The buffer keeps the order, so a person after the bots is written with them or later.
+	wantAccepted(t, call(t, "POST", p.url+"/api/event", pageview(id, "https://example.com/"), asScript()))
+	waitForToday(t, p.url, session, id, 1)
+}
+
 func TestEventsAreWrittenASecondAfterTheFirstOrAtOnceWhenThereAre500(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
