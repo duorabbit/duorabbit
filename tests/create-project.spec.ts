@@ -45,7 +45,7 @@ test('cancel discards the draft, then confirmation and the refreshed list show s
   await expect(page.getByRole('heading', { name: 'Project created' })).toBeVisible()
   await expect(page.getByText('Saved')).toBeVisible()
   await expect(page.getByText('Server description')).toBeVisible()
-  await expect(page.getByText('example.org')).toBeVisible()
+  await expect(page.getByText('example.org', { exact: true })).toBeVisible()
   await expect(page.getByText('UTC')).toBeVisible()
   await page.getByRole('button', { name: 'View projects' }).click()
   await expect(page.getByRole('listitem')).toContainText('Saved')
