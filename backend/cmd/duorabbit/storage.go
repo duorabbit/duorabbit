@@ -35,6 +35,9 @@ func openStorage(ctx context.Context, dir string) (storage, error) {
 	if err != nil {
 		return storage{}, fmt.Errorf("open %s: %w", duckdbFile, err)
 	}
+	if err = migrations.ApplyDuckDB(ctx, duckdb); err != nil {
+		return storage{}, errors.Join(fmt.Errorf("open %s: %w", duckdbFile, err), closeNamed("DuckDB", duckdb))
+	}
 	sqlite, err := openSQLite(ctx, filepath.Join(dir, "duorabbit.sqlite"))
 	if err != nil {
 		return storage{}, errors.Join(err, closeNamed("DuckDB", duckdb))

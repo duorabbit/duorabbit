@@ -128,6 +128,26 @@ func TestDatabaseWithOnlyAccountsGetsProjects(t *testing.T) {
 	wantReply(t, call(t, "GET", p.url+"/api/projects", "", sessionOf(signedIn)), http.StatusOK, `[]`)
 }
 
+func TestDuckDBWithoutTablesGetsThemAndTheAccountsStay(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	p := startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
+	wantReply(t, call(t, "POST", p.url+"/api/setup", setupFor, nil), http.StatusCreated, me)
+	p.stop()
+	// The program had no tables in DuckDB before it collected events.
+	changeDuckDB(t, dir, "DROP TABLE events; DROP TABLE goose_db_version")
+
+	p = startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
+	signedIn := call(t, "POST", p.url+"/api/login", setupFor, nil)
+	wantReply(t, signedIn, http.StatusOK, me)
+	wantReply(t, call(t, "GET", p.url+"/api/projects", "", sessionOf(signedIn)), http.StatusOK, `[]`)
+	p.stop()
+	const tables = "SELECT string_agg(table_name, ' ' ORDER BY table_name) FROM duckdb_tables()"
+	if got, want := queryDuckDB(t, dir, tables), "events goose_db_version"; got != want {
+		t.Errorf("after the start DuckDB has %q, want %q", got, want)
+	}
+}
+
 func TestProgramDoesNotStartOnANewerDatabase(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -188,4 +208,23 @@ func schemaOf(t *testing.T, dir string) string {
 func querySQLite(t *testing.T, dir, query string) string {
 	t.Helper()
 	return queryString(t, "sqlite", "file:"+filepath.Join(dir, "duorabbit.sqlite")+"?mode=ro", query)
+}
+
+// changeDuckDB runs statements on the DuckDB file in dir while no program uses it.
+func changeDuckDB(t *testing.T, dir, statements string) {
+	t.Helper()
+	db, err := sql.Open("duckdb", filepath.Join(dir, "duorabbit.duckdb"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.ExecContext(t.Context(), statements)
+	if err = errors.Join(err, db.Close()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// queryDuckDB reads the DuckDB file in dir while no program uses it.
+func queryDuckDB(t *testing.T, dir, query string) string {
+	t.Helper()
+	return queryString(t, "duckdb", filepath.Join(dir, "duorabbit.duckdb")+"?access_mode=read_only", query)
 }
