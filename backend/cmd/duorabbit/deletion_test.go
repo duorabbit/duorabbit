@@ -154,8 +154,10 @@ func TestFailedEraseIsRepeatedAfterAnHour(t *testing.T) {
 		wantReply(t, request("GET", "/api/projects/"+id, "", session), http.StatusNotFound, unknownProject)
 		time.Sleep(5 * time.Hour) // nothing is due any more
 		synctest.Wait()
+		// The events go on without the projects, and they need the list of them too.
 		const failed = `level=ERROR msg="could not erase the projects that are due" ` +
-			`error="erase the due projects: SQL logic error: no such table: projects (1)"` + "\n"
+			`error="erase the due projects: SQL logic error: no such table: projects (1)"` + "\n" +
+			`level=ERROR msg="could not erase the events of projects that are gone"` + "\n"
 		if got := withoutRequests(log.String()); got != failed+erasedOne {
 			t.Errorf("the log is\n%s\nwant\n%s", got, failed+erasedOne)
 		}
@@ -164,8 +166,9 @@ func TestFailedEraseIsRepeatedAfterAnHour(t *testing.T) {
 
 func TestStopWaitsForAnErase(t *testing.T) {
 	t.Parallel()
-	// The driver tries again 1028 ms after the erase began to wait, and the stop comes after a second.
-	want := stoppedErase{log: erasedOne, left: "0", took: 28*time.Millisecond + slowLine}
+	// The driver tries again 1028 ms after the erase began to wait, and the stop comes after a second. The events of the
+	// project wait for the next start.
+	want := stoppedErase{log: erasedOne, left: "0", events: "1", took: 28*time.Millisecond + slowLine}
 	for reason, fail := range map[string]bool{"signal": false, "failed server": true} {
 		t.Run(reason, func(t *testing.T) {
 			t.Parallel()
@@ -200,9 +203,10 @@ const dueProject = `projects (id, name, description, time_zone, allowed_domains,
 	VALUES ('due', '', '', 'UTC', '', 0)`
 
 type stoppedErase struct {
-	log  string
-	left string // how many projects
-	took time.Duration
+	log    string
+	left   string // how many projects
+	events string // how many of their events
+	took   time.Duration
 }
 
 // stopDuringErase stops the server, or lets it fail, while the erase of its only project waits for another
@@ -215,6 +219,10 @@ func stopDuringErase(t *testing.T, fail bool) stoppedErase {
 		t.Fatal(err)
 	}
 	if _, err = data.sqlite.ExecContext(t.Context(), "INSERT INTO "+dueProject); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = data.duckdb.ExecContext(t.Context(), `INSERT INTO events (project_id, time, visitor, hostname, path)
+		VALUES ('due', '1999-12-31 00:00:00Z', 0, 'example.com', '/')`); err != nil {
 		t.Fatal(err)
 	}
 	blocking := holdWrites(t, data.sqlite)
@@ -238,7 +246,8 @@ func stopDuringErase(t *testing.T, fail bool) stoppedErase {
 	}
 	took := time.Since(signaled) //nolint:forbidigo // the test is about the time of the stop
 	left := querySQLite(t, dir, "SELECT count(*) FROM projects")
-	return stoppedErase{log: withoutRequests(log.lines), left: left, took: took}
+	events := queryDuckDB(t, dir, "SELECT count(*) FROM events")
+	return stoppedErase{log: withoutRequests(log.lines), left: left, events: events, took: took}
 }
 
 const slowLine = time.Second
@@ -313,6 +322,134 @@ func TestStartErasesTheProjectThatIsDue(t *testing.T) {
 	}
 	if pictures := querySQLite(t, dir, "SELECT count(*) FROM project_pictures"); pictures != "2" {
 		t.Errorf("there are %s pictures, want 2", pictures)
+	}
+}
+
+func TestErasedProjectTakesItsEventsAndTheOthersStay(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	p := startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
+	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
+	erased, other := createShop(t, p.url, session), createShop(t, p.url, session)
+	for _, id := range []string{erased, other} {
+		wantAccepted(t, call(t, "POST", p.url+"/api/event", pageview(id, "https://example.com/"), asScript()))
+		waitForToday(t, p.url, session, id, 1)
+	}
+
+	wantNoContent(t, call(t, "POST", p.url+"/api/projects/"+erased+"/erase", "", session))
+	p.stop()
+	if left := queryDuckDB(t, dir, "SELECT string_agg(project_id, ' ') FROM events"); left != other {
+		t.Errorf("DuckDB has the events of %q, want only %q", left, other)
+	}
+}
+
+func TestEventsLeftByAnEraseGoWithinAnHour(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var log bytes.Buffer
+		request, data := startWithStorage(t, &log)
+		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
+		id := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
+		wantAccepted(t, request("POST", "/api/event", pageview(id, "https://example.com/"), asScript()))
+		waitForTheWrite()
+		changeEvents := func(statement string) {
+			t.Helper()
+			if _, err := data.duckdb.ExecContext(t.Context(), statement); err != nil {
+				t.Fatal(err)
+			}
+		}
+		events := func(want int) {
+			t.Helper()
+			var got int
+			if err := data.duckdb.QueryRowContext(t.Context(), "SELECT count(*) FROM events").Scan(&got); err != nil ||
+				got != want {
+				t.Errorf("DuckDB has %d events, %v, want %d", got, err, want)
+			}
+		}
+
+		changeEvents("ALTER TABLE events RENAME TO away")
+		wantNoContent(t, request("POST", "/api/projects/"+id+"/erase", "", session))
+		changeEvents("ALTER TABLE away RENAME TO events")
+		events(1)
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		events(0)
+		const want = `level=ERROR msg="could not erase the events of an erased project"` + "\n" +
+			`level=INFO msg="erased the events of projects that are gone" count=1` + "\n"
+		if got := withoutRequests(log.String()); got != want {
+			t.Errorf("the log is\n%s\nwant\n%s", got, want)
+		}
+	})
+}
+
+func TestRestoredProjectHasItsEarlierEvents(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		request := startInMemory(t)
+		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
+		id := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
+		wantAccepted(t, request("POST", "/api/event", pageview(id, "https://example.com/"), asScript()))
+		waitForTheWrite()
+
+		request("DELETE", "/api/projects/"+id, "", session)
+		time.Sleep(time.Hour) // the cleanup runs
+		wantReply(t, request("POST", "/api/projects/"+id+"/restore", "", session), http.StatusOK, aShop().json(id))
+		wantReply(t, request("GET", "/api/projects/"+id+"/stats?from=2000-01-01&to=2000-01-01", "", session),
+			http.StatusOK, `[{"date":"2000-01-01","pageviews":1}]`)
+	})
+}
+
+func TestDeletedProjectTakesItsEventsAfter7Days(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		request, data := startWithStorage(t, io.Discard)
+		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
+		gone := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
+		other := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
+		for _, id := range []string{gone, other} {
+			wantAccepted(t, request("POST", "/api/event", pageview(id, "https://example.com/"), asScript()))
+		}
+		waitForTheWrite()
+
+		request("DELETE", "/api/projects/"+gone, "", session)
+		time.Sleep(7*24*time.Hour + time.Hour)
+		synctest.Wait()
+		wantReply(t, request("GET", "/api/projects/"+gone, "", session), http.StatusNotFound, unknownProject)
+		var left string
+		err := data.duckdb.QueryRowContext(t.Context(), "SELECT string_agg(project_id, ' ') FROM events").Scan(&left)
+		if err != nil || left != other {
+			t.Errorf("DuckDB has the events of %q, %v, want only %q", left, err, other)
+		}
+	})
+}
+
+func TestStartErasesTheEarlierEventsOfProjectsThatAreGone(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	p := startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
+	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
+	id := createShop(t, p.url, session)
+	wantAccepted(t, call(t, "POST", p.url+"/api/event", pageview(id, "https://example.com/"), asScript()))
+	waitForToday(t, p.url, session, id, 1)
+	p.stop()
+	changeDuckDB(t, dir, `INSERT INTO events (project_id, time, visitor, hostname, path) VALUES
+		('gone', '2026-01-01 10:00:00Z', 0, 'example.com', '/'), ('gone', '2026-01-02 10:00:00Z', 0, 'example.com', '/'),
+		('gone', '2100-01-01 10:00:00Z', 0, 'example.com', '/')`)
+
+	p = startProgram(t, map[string]string{"DATA_DIR": dir, "LOG_LEVEL": "debug"}, fstest.MapFS{})
+	for tries := 0; queryRunningDuckDB(t, dir, "SELECT count(*) FROM events") != "2"; tries++ {
+		if tries == 100 {
+			t.Fatal("the events are still there")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	const erased = `level=INFO msg="erased the events of projects that are gone" count=2` + "\n"
+	if log := withoutRequests(p.stop()); log != erased {
+		t.Errorf("the log is\n%s\nwant\n%s", log, erased)
+	}
+	// A project may be created after the list was read, and its first events stay.
+	if left := queryDuckDB(t, dir, "SELECT string_agg(project_id, ' ' ORDER BY time) FROM events"); left != id+" gone" {
+		t.Errorf("DuckDB has the events of %q, want %q", left, id+" gone")
 	}
 }
 

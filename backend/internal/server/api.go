@@ -176,6 +176,8 @@ func operationError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusBadRequest, contract.InvalidPicture)
 	case errors.Is(err, event.ErrInvalidEvent):
 		writeError(w, http.StatusBadRequest, contract.InvalidEvent)
+	case errors.Is(err, event.ErrDomainNotAllowed):
+		writeError(w, http.StatusForbidden, contract.DomainNotAllowed)
 	case errors.Is(err, event.ErrInvalidPeriod):
 		writeError(w, http.StatusBadRequest, contract.InvalidPeriod)
 	default:

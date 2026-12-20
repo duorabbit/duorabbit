@@ -88,8 +88,8 @@ func start(ctx context.Context, version string, cfg config, files fs.FS, logger 
 	return serve(ctx, listener, router, data, events, logger)
 }
 
-// serve answers requests, writes their events and erases the projects that are due until ctx is done, lets the
-// running requests finish, writes the last events and then closes data.
+// serve answers requests, writes their events and cleans up until ctx is done, lets the running requests finish,
+// writes the last events and then closes data.
 func serve(
 	ctx context.Context, listener net.Listener, handler http.Handler, data storage, events *event.Service,
 	logger *slog.Logger,
@@ -113,7 +113,7 @@ func serve(
 	server.Supervise(httpServer, logger)
 	erasing, stopErasing := context.WithCancel(ctx)
 	var eraser sync.WaitGroup
-	eraser.Go(func() { eraseDueProjects(erasing, project.New(data.sqlite), logger) })
+	eraser.Go(func() { cleanUp(erasing, project.New(data.sqlite), events, logger) })
 	writing, stopWriting := context.WithCancel(context.WithoutCancel(ctx))
 	var writer sync.WaitGroup
 	writer.Go(func() { events.Write(writing) })
@@ -155,8 +155,9 @@ func serve(
 	}
 }
 
-// eraseDueProjects looks for them at once and then every hour, until ctx is done.
-func eraseDueProjects(ctx context.Context, projects *project.Service, logger *slog.Logger) {
+// cleanUp erases what is left to erase at once and then every hour, until ctx is done. Each step runs whatever
+// happened to the one before.
+func cleanUp(ctx context.Context, projects *project.Service, events *event.Service, logger *slog.Logger) {
 	next := time.NewTimer(0)
 	for {
 		select {
@@ -164,13 +165,32 @@ func eraseDueProjects(ctx context.Context, projects *project.Service, logger *sl
 			return
 		case now := <-next.C:
 			next.Reset(time.Hour)
-			erased, err := projects.EraseDue(ctx, now)
-			if err != nil {
-				logger.ErrorContext(ctx, "could not erase the projects that are due", "error", err)
-			}
-			if erased > 0 {
-				logger.InfoContext(ctx, "erased the projects that were due", "count", erased)
-			}
+			eraseDueProjects(ctx, projects, now, logger)
+			eraseLostEvents(ctx, events, now, logger)
 		}
+	}
+}
+
+// eraseDueProjects goes on when ctx is done.
+func eraseDueProjects(ctx context.Context, projects *project.Service, now time.Time, logger *slog.Logger) {
+	erased, err := projects.EraseDue(ctx, now)
+	if err != nil {
+		logger.ErrorContext(ctx, "could not erase the projects that are due", "error", err)
+	}
+	if erased > 0 {
+		logger.InfoContext(ctx, "erased the projects that were due", "count", erased)
+	}
+}
+
+// eraseLostEvents stops when ctx is done: on a small server a scan of all events can outlast the wait of the container
+// for the stop, and the last write of the buffer would die with it. The next hour tries again.
+func eraseLostEvents(ctx context.Context, events *event.Service, now time.Time, logger *slog.Logger) {
+	erased, err := events.EraseLost(ctx, now)
+	if err != nil && ctx.Err() == nil { // a step that the stop canceled is no failure
+		// The text of an error of DuckDB can quote a row.
+		logger.ErrorContext(ctx, "could not erase the events of projects that are gone")
+	}
+	if erased > 0 {
+		logger.InfoContext(ctx, "erased the events of projects that are gone", "count", erased)
 	}
 }
