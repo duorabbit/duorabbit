@@ -127,6 +127,143 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** All projects, in the order of their creation */
+        get: operations["listProjects"];
+        put?: never;
+        /**
+         * Create a project
+         * @description Bad settings give `invalid_name`, `invalid_description`, `invalid_time_zone`, `invalid_domain` or
+         *     `too_many_domains`: if several are bad, the first of them in this order.
+         */
+        post: operations["createProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier that the server gave the project. */
+                id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        /** One project */
+        get: operations["getProject"];
+        /**
+         * Replace all settings of a project
+         * @description A missing field counts as an empty one here too, so it clears the setting or fails. Bad settings give
+         *     the same errors as in a new project, and they come before `project_not_found`.
+         */
+        put: operations["changeProject"];
+        post?: never;
+        /**
+         * Delete a project in 7 days
+         * @description This can be undone: until the project is gone, `/api/projects/{id}/restore` keeps it. It stays in the
+         *     list with the time in `delete_at`, and its settings and picture can be read and changed. Within an hour
+         *     after that time the server erases it for good. `/api/projects/{id}/erase` does not wait and cannot be
+         *     undone.
+         *
+         *     A project that is already waiting keeps its time.
+         */
+        delete: operations["deleteProject"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier that the server gave the project. */
+                id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep a project that was deleted
+         * @description The settings and the picture are as they were. Succeeds too if the project was not deleted. One that
+         *     is already gone is `project_not_found`.
+         */
+        post: operations["restoreProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{id}/erase": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier that the server gave the project. */
+                id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Erase a project at once and for good
+         * @description This cannot be undone. Traces of the project can stay in the files of the database until other data takes
+         *     their place.
+         */
+        post: operations["eraseProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{id}/picture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier that the server gave the project. */
+                id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The picture of a project
+         * @description Fails with `picture_not_found` if the project has none.
+         */
+        get: operations["getPicture"];
+        /**
+         * Give a project a picture, or replace it
+         * @description The body is the file itself: PNG, JPEG or WebP, up to 1 MiB. The server looks at how the file begins
+         *     and not at `Content-Type`. Anything else is `invalid_picture`, and that comes before
+         *     `project_not_found`.
+         */
+        put: operations["setPicture"];
+        post?: never;
+        /**
+         * Take the picture off a project
+         * @description Succeeds too if the project has none.
+         */
+        delete: operations["deletePicture"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -164,19 +301,61 @@ export interface components {
              */
             email: string;
         };
+        ProjectSettings: {
+            /**
+             * @description Without spaces around it. Two projects may have the same one.
+             * @example Our shop
+             */
+            name: string;
+            /** @description Plain text without spaces around it. A line ends with `\n`, and `\r\n` turns into that. */
+            description: string;
+            /**
+             * @description A name from the IANA database. The days of the project begin at midnight there.
+             * @example Europe/Kyiv
+             */
+            time_zone: string;
+            /**
+             * @description The sites that may send events, each together with its subdomains. An empty list allows every
+             *     site. Spaces around a domain, capital letters and repetitions are removed. A domain in another
+             *     alphabet needs its `xn--` form.
+             * @example [
+             *       "example.com"
+             *     ]
+             */
+            allowed_domains: string[];
+        };
+        Project: {
+            /**
+             * @description 12 characters, small Latin letters and digits from 2 to 7. The server chooses it, and it
+             *     never changes.
+             * @example k3v5x2mq7tbz
+             */
+            id: string;
+            /** @description Whether `/api/projects/{id}/picture` has a file. */
+            has_picture: boolean;
+            /**
+             * Format: date-time
+             * @description Only in a project that was deleted: when its 7 days end, in UTC. It disappears within an hour
+             *     after that.
+             * @example 2026-12-27T09:30:00.123Z
+             */
+            delete_at?: string;
+        } & components["schemas"]["ProjectSettings"];
         Error: {
             /**
              * @description - `route_not_found` (404): there is no such operation.
              *     - `cross_origin` (403): a page of another origin sent a request that can change something.
              *     - `invalid_request` (400): the body did not arrive whole, is not JSON or has a field of
              *       another type.
-             *     - `request_too_large` (413): the body is larger than 64 KiB.
+             *     - `request_too_large` (413): the body is larger than 64 KiB, or than 1 MiB if it is a picture.
              *     - `unauthenticated` (401): there is no session, or it has ended.
              *     - `invalid_credentials` (401): no user has this address and this password.
              *     - `wrong_password` (403): the current password is another one. The session goes on.
              *     - `too_many_attempts` (429): too many wrong passwords for this address. `Retry-After` tells when
              *       to try again.
              *     - `already_set_up` (409): the first user exists.
+             *     - `project_not_found` (404): no project has this identifier.
+             *     - `picture_not_found` (404): the project has no picture.
              *     - `invalid_email` (400): not a plain ASCII address with a dot in its domain, or longer than
              *       254 characters.
              *     - `invalid_password` (400): not 8 to 128 characters, or one of them is not printable ASCII.
@@ -184,10 +363,22 @@ export interface components {
              *     - `same_password` (400): the new password is the current one.
              *     - `weak_password` (400): too easy to guess for someone who knows the address. Only the first 40
              *       characters count.
+             *     - `invalid_name` (400): empty, longer than 100 characters, or with a line break or another control
+             *       character.
+             *     - `invalid_description` (400): longer than 500 characters, or with a control character other than
+             *       a line break or a tab. A `\r` without `\n` is one.
+             *     - `invalid_time_zone` (400): not a name from the IANA database, such as `Europe/Kyiv` or `UTC`. An
+             *       offset such as `+02:00` is none.
+             *     - `invalid_domain` (400): not a bare host name in ASCII of at most 253 characters, 63 in each part
+             *       between the dots. `localhost` and an IPv4 address are fine; a scheme, a port, a path, `*.` and a
+             *       dot at the end are not.
+             *     - `too_many_domains` (400): more than 20 different domains.
+             *     - `invalid_picture` (400): the file does not begin like a PNG, a JPEG or a WebP. An SVG is none of
+             *       them.
              *     - `internal_error` (500): the server failed.
              * @enum {string}
              */
-            code: "route_not_found" | "cross_origin" | "invalid_request" | "request_too_large" | "unauthenticated" | "invalid_credentials" | "wrong_password" | "too_many_attempts" | "already_set_up" | "invalid_email" | "invalid_password" | "same_password" | "weak_password" | "internal_error";
+            code: "route_not_found" | "cross_origin" | "invalid_request" | "request_too_large" | "unauthenticated" | "invalid_credentials" | "wrong_password" | "too_many_attempts" | "already_set_up" | "project_not_found" | "picture_not_found" | "invalid_email" | "invalid_password" | "same_password" | "weak_password" | "invalid_name" | "invalid_description" | "invalid_time_zone" | "invalid_domain" | "too_many_domains" | "invalid_picture" | "internal_error";
         };
     };
     responses: {
@@ -212,7 +403,10 @@ export interface components {
             };
         };
     };
-    parameters: never;
+    parameters: {
+        /** @description The identifier that the server gave the project. */
+        ProjectId: string;
+    };
     requestBodies: never;
     headers: never;
     pathItems: never;
@@ -383,6 +577,248 @@ export interface operations {
                 content?: never;
             };
             429: components["responses"]["AttemptLimit"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listProjects: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The projects; everyone who is signed in sees them all. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectSettings"];
+            };
+        };
+        responses: {
+            /** @description The project with its identifier. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier that the server gave the project. */
+                id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The project. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    changeProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier that the server gave the project. */
+                id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectSettings"];
+            };
+        };
+        responses: {
+            /** @description The project with its new settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier that the server gave the project. */
+                id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The project with `delete_at`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    restoreProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier that the server gave the project. */
+                id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The project without `delete_at`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    eraseProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier that the server gave the project. */
+                id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The project does not exist any more. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getPicture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier that the server gave the project. */
+                id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file, byte for byte as it was uploaded. `Content-Type` is the format of the file. */
+            200: {
+                headers: {
+                    /** @description Always `nosniff`. No browser takes the file for a page or a script. */
+                    "X-Content-Type-Options": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setPicture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier that the server gave the project. */
+                id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/*": string;
+            };
+        };
+        responses: {
+            /** @description The project has this picture. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deletePicture: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier that the server gave the project. */
+                id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The project has no picture. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             default: components["responses"]["Error"];
         };
     };

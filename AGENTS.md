@@ -30,10 +30,13 @@ The licence is AGPL-3.0, except for the tracker: `packages/tracker` is MIT with 
 ```
 api/openapi.yaml        the contract: every address under /api/
 backend/                the Go module
-  cmd/duorabbit/        the program: reads settings, opens the storage, runs the server
+  cmd/duorabbit/        the program: reads settings, opens the storage, runs the server and erases the
+                        projects that are due
   internal/server/      the HTTP layer: the routes, the request log and what happens after a panic
     contract/           the Go code generated from the contract
   internal/account/     users, passwords and sessions: their rules and their rows in SQLite
+    queries/            the SQL for those rows and the Go code generated from it
+  internal/project/     projects, the places that events will go to: their rules and their rows in SQLite
     queries/            the SQL for those rows and the Go code generated from it
   internal/migrations/  the schema of SQLite: numbered SQL files and the function that applies them
   internal/ui/          embeds dist/, where the builds put the dashboard and the tracker
@@ -116,14 +119,27 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
 - The queries of SQLite are in files such as `backend/internal/account/queries/queries.sql`. After a change
   there or in a migration run `make generate`. `sqlc` does not find every mistake, for example a wrong column
   after `ON CONFLICT`, so a test has to run each query. In a transaction use only the queries of `WithTx`.
+  With `RETURNING *` next to a computed column it even generates code that reads the columns in the wrong
+  order: list them there.
 - Change the API in `api/openapi.yaml` first, then run `make generate`: the compilers show the code
   that does not fit any more. An error is a body with the single field `code`, and every code is in the
   contract.
 - An operation is closed until it is opened: without a session it answers 401. `needsNoSession` in
   `backend/internal/server` lists the open ones. `security: []` in the contract only tells the reader
   about it: the generated code does not have it.
+- The body of a request is read before its session is checked, up to 64 KiB. The upload of a picture is the
+  exception: the session comes first and then up to 1 MiB, because otherwise anyone could make the server
+  hold a megabyte for each request. `readBody` in `backend/internal/server` sets both limits.
 - `operationError` in `backend/internal/server` is the one place that gives an expected error of an
   operation its status and code.
+- An erase is a `DELETE` and nothing more. `secure_delete` in the address of the database wipes most of what it
+  deletes, but copies can stay in the file and in the journal next to it, `-wal`. Do not promise that what is erased
+  has left the disk: that takes a `VACUUM`, which writes the whole file anew while other writes wait, and an empty
+  journal.
+- At its start and then every hour `serve` in `backend/cmd/duorabbit` erases the projects whose 7 days are over. A
+  failure is one line in the log, and the next hour tries again. A stop does not cancel this `DELETE` and waits for
+  it, at most the 5 seconds that it waits for a lock: the driver can report one as canceled after it has committed
+  it, and then the log would not tell that projects are gone.
 - A request handler ends soon after the context of its request is done. A stop gives the running requests
   8 seconds, cuts the rest off and waits one more second for their handlers before it closes the
   databases. If a handler is still running then, the program ends without closing them.
@@ -146,9 +162,11 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
   `run`, with their own environment, data directory and dashboard files, and talk to it over real HTTP.
   They do not need a built dashboard.
 - One exception is `startWithTestRoute`: the HTTP server with one more route, for a request that is
-  slower than any real route or that fails. `serveTestRoute` is the same on the real network, with the
-  log. `startInMemory` gives the real routes to a test that needs fake time, such as 30 days without a
-  request. What a real route can show in real time is tested through `run`.
+  slower than any real route or that fails. Two tests need only the server: a stop during an erase and a start
+  that does not wait for one. `serveInMemory` is the same for fake time, and
+  `serveTestRoute` on the real network, with the log. `startInMemory` gives the real routes to a test that needs
+  fake time, such as 30 days without a request, and `startWithStorage` also the databases and the log. What a real
+  route can show in real time is tested through `run`.
 - Another is the tests inside `backend/internal/account`, only for what no answer shows: the
   format of a hash, the queue for hashing and scoring, how a token is stored, the long lists of addresses and
   passwords, which setups, logins and password changes cost a hash or a score, a password that changes during a
@@ -166,9 +184,10 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
 ## Logs
 
 The product promises anonymity, and the logs keep that promise at every level, `debug` included. A log
-line never holds the IP address of a client, the email address of a user, `User-Agent`, `Referer`, the
-path or parameters of a request, its headers, cookies or body. Log the pattern of the route instead of
-the path. The text of an error or a panic can quote a request too, so check it before you log it.
+line never holds the IP address of a client, the email address of a user, the name, description, domains or
+identifier of a project, `User-Agent`, `Referer`, the path or parameters of a request, its headers, cookies
+or body. Log the pattern of the route instead of the path. The text of an error or a panic can quote a
+request too, so check it before you log it.
 
 - `server.Supervise` writes the line of each request: method, route, status, duration. A method that HTTP
   does not know is `OTHER`. `unmatched` is an address that the router does not match and every `CONNECT`.

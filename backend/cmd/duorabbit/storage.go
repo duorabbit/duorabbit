@@ -52,7 +52,9 @@ func closeNamed(name string, resource io.Closer) error {
 func openSQLite(ctx context.Context, file string) (*sql.DB, error) {
 	// In the address they apply to every connection. With _txlock a transaction locks the file when it begins:
 	// one that first reads and then writes would fail at once if another wrote in between, without any waiting.
-	const params = "?_busy_timeout=5000&_foreign_keys=on&_txlock=immediate"
+	// secure_delete wipes most of what is deleted. The driver has no short name for it and is silent about
+	// _secure_delete.
+	const params = "?_busy_timeout=5000&_foreign_keys=on&_txlock=immediate&_pragma=secure_delete(1)"
 	db, err := sql.Open("sqlite", file+params)
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", file, err)

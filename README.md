@@ -3,8 +3,8 @@
 duoRabbit is open-source, anonymous web analytics that you run on your own server.
 
 **It is in early development and does not collect analytics yet.** Today it is one program that opens
-its databases, creates an account for its owner, shows a dashboard page with the version of the server,
-and serves a tracker script that does nothing.
+its databases, creates an account for its owner, keeps a list of projects, shows a dashboard page with the
+version of the server, and serves a tracker script that does nothing.
 
 On Windows, run every command below in WSL.
 

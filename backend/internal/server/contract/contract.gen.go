@@ -9,7 +9,9 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"net/http"
+	"time"
 
 	"github.com/oapi-codegen/runtime"
 )
@@ -20,13 +22,21 @@ const (
 	CrossOrigin        ErrorCode = "cross_origin"
 	InternalError      ErrorCode = "internal_error"
 	InvalidCredentials ErrorCode = "invalid_credentials"
+	InvalidDescription ErrorCode = "invalid_description"
+	InvalidDomain      ErrorCode = "invalid_domain"
 	InvalidEmail       ErrorCode = "invalid_email"
+	InvalidName        ErrorCode = "invalid_name"
 	InvalidPassword    ErrorCode = "invalid_password"
+	InvalidPicture     ErrorCode = "invalid_picture"
 	InvalidRequest     ErrorCode = "invalid_request"
+	InvalidTimeZone    ErrorCode = "invalid_time_zone"
+	PictureNotFound    ErrorCode = "picture_not_found"
+	ProjectNotFound    ErrorCode = "project_not_found"
 	RequestTooLarge    ErrorCode = "request_too_large"
 	RouteNotFound      ErrorCode = "route_not_found"
 	SamePassword       ErrorCode = "same_password"
 	TooManyAttempts    ErrorCode = "too_many_attempts"
+	TooManyDomains     ErrorCode = "too_many_domains"
 	Unauthenticated    ErrorCode = "unauthenticated"
 	WeakPassword       ErrorCode = "weak_password"
 	WrongPassword      ErrorCode = "wrong_password"
@@ -43,11 +53,25 @@ func (e ErrorCode) Valid() bool {
 		return true
 	case InvalidCredentials:
 		return true
+	case InvalidDescription:
+		return true
+	case InvalidDomain:
+		return true
 	case InvalidEmail:
+		return true
+	case InvalidName:
 		return true
 	case InvalidPassword:
 		return true
+	case InvalidPicture:
+		return true
 	case InvalidRequest:
+		return true
+	case InvalidTimeZone:
+		return true
+	case PictureNotFound:
+		return true
+	case ProjectNotFound:
 		return true
 	case RequestTooLarge:
 		return true
@@ -56,6 +80,8 @@ func (e ErrorCode) Valid() bool {
 	case SamePassword:
 		return true
 	case TooManyAttempts:
+		return true
+	case TooManyDomains:
 		return true
 	case Unauthenticated:
 		return true
@@ -85,13 +111,15 @@ type Error struct {
 	// - `cross_origin` (403): a page of another origin sent a request that can change something.
 	// - `invalid_request` (400): the body did not arrive whole, is not JSON or has a field of
 	//   another type.
-	// - `request_too_large` (413): the body is larger than 64 KiB.
+	// - `request_too_large` (413): the body is larger than 64 KiB, or than 1 MiB if it is a picture.
 	// - `unauthenticated` (401): there is no session, or it has ended.
 	// - `invalid_credentials` (401): no user has this address and this password.
 	// - `wrong_password` (403): the current password is another one. The session goes on.
 	// - `too_many_attempts` (429): too many wrong passwords for this address. `Retry-After` tells when
 	//   to try again.
 	// - `already_set_up` (409): the first user exists.
+	// - `project_not_found` (404): no project has this identifier.
+	// - `picture_not_found` (404): the project has no picture.
 	// - `invalid_email` (400): not a plain ASCII address with a dot in its domain, or longer than
 	//   254 characters.
 	// - `invalid_password` (400): not 8 to 128 characters, or one of them is not printable ASCII.
@@ -99,6 +127,18 @@ type Error struct {
 	// - `same_password` (400): the new password is the current one.
 	// - `weak_password` (400): too easy to guess for someone who knows the address. Only the first 40
 	//   characters count.
+	// - `invalid_name` (400): empty, longer than 100 characters, or with a line break or another control
+	//   character.
+	// - `invalid_description` (400): longer than 500 characters, or with a control character other than
+	//   a line break or a tab. A `\r` without `\n` is one.
+	// - `invalid_time_zone` (400): not a name from the IANA database, such as `Europe/Kyiv` or `UTC`. An
+	//   offset such as `+02:00` is none.
+	// - `invalid_domain` (400): not a bare host name in ASCII of at most 253 characters, 63 in each part
+	//   between the dots. `localhost` and an IPv4 address are fine; a scheme, a port, a path, `*.` and a
+	//   dot at the end are not.
+	// - `too_many_domains` (400): more than 20 different domains.
+	// - `invalid_picture` (400): the file does not begin like a PNG, a JPEG or a WebP. An SVG is none of
+	//   them.
 	// - `internal_error` (500): the server failed.
 	Code ErrorCode `json:"code"`
 }
@@ -107,13 +147,15 @@ type Error struct {
 //   - `cross_origin` (403): a page of another origin sent a request that can change something.
 //   - `invalid_request` (400): the body did not arrive whole, is not JSON or has a field of
 //     another type.
-//   - `request_too_large` (413): the body is larger than 64 KiB.
+//   - `request_too_large` (413): the body is larger than 64 KiB, or than 1 MiB if it is a picture.
 //   - `unauthenticated` (401): there is no session, or it has ended.
 //   - `invalid_credentials` (401): no user has this address and this password.
 //   - `wrong_password` (403): the current password is another one. The session goes on.
 //   - `too_many_attempts` (429): too many wrong passwords for this address. `Retry-After` tells when
 //     to try again.
 //   - `already_set_up` (409): the first user exists.
+//   - `project_not_found` (404): no project has this identifier.
+//   - `picture_not_found` (404): the project has no picture.
 //   - `invalid_email` (400): not a plain ASCII address with a dot in its domain, or longer than
 //     254 characters.
 //   - `invalid_password` (400): not 8 to 128 characters, or one of them is not printable ASCII.
@@ -121,6 +163,18 @@ type Error struct {
 //   - `same_password` (400): the new password is the current one.
 //   - `weak_password` (400): too easy to guess for someone who knows the address. Only the first 40
 //     characters count.
+//   - `invalid_name` (400): empty, longer than 100 characters, or with a line break or another control
+//     character.
+//   - `invalid_description` (400): longer than 500 characters, or with a control character other than
+//     a line break or a tab. A `\r` without `\n` is one.
+//   - `invalid_time_zone` (400): not a name from the IANA database, such as `Europe/Kyiv` or `UTC`. An
+//     offset such as `+02:00` is none.
+//   - `invalid_domain` (400): not a bare host name in ASCII of at most 253 characters, 63 in each part
+//     between the dots. `localhost` and an IPv4 address are fine; a scheme, a port, a path, `*.` and a
+//     dot at the end are not.
+//   - `too_many_domains` (400): more than 20 different domains.
+//   - `invalid_picture` (400): the file does not begin like a PNG, a JPEG or a WebP. An SVG is none of
+//     them.
 //   - `internal_error` (500): the server failed.
 type ErrorCode string
 
@@ -131,6 +185,71 @@ type PasswordChange struct {
 
 	// NewPassword Taken exactly as it is, with the spaces around it.
 	NewPassword string `json:"new_password"`
+}
+
+// Project defines model for Project.
+type Project struct {
+	// AllowedDomains The sites that may send events, each together with its subdomains. An empty list allows every
+	// site. Spaces around a domain, capital letters and repetitions are removed. A domain in another
+	// alphabet needs its `xn--` form.
+	//
+	//
+	// Example: ["example.com"]
+	AllowedDomains []string `json:"allowed_domains"`
+
+	// DeleteAt Only in a project that was deleted: when its 7 days end, in UTC. It disappears within an hour
+	// after that.
+	//
+	//
+	// Example: 2026-12-27T09:30:00.123Z
+	DeleteAt *time.Time `json:"delete_at,omitempty"`
+
+	// Description Plain text without spaces around it. A line ends with `\n`, and `\r\n` turns into that.
+	Description string `json:"description"`
+
+	// HasPicture Whether `/api/projects/{id}/picture` has a file.
+	HasPicture bool `json:"has_picture"`
+
+	// Id 12 characters, small Latin letters and digits from 2 to 7. The server chooses it, and it
+	// never changes.
+	//
+	//
+	// Example: k3v5x2mq7tbz
+	Id string `json:"id"`
+
+	// Name Without spaces around it. Two projects may have the same one.
+	//
+	// Example: Our shop
+	Name string `json:"name"`
+
+	// TimeZone A name from the IANA database. The days of the project begin at midnight there.
+	//
+	// Example: Europe/Kyiv
+	TimeZone string `json:"time_zone"`
+}
+
+// ProjectSettings defines model for ProjectSettings.
+type ProjectSettings struct {
+	// AllowedDomains The sites that may send events, each together with its subdomains. An empty list allows every
+	// site. Spaces around a domain, capital letters and repetitions are removed. A domain in another
+	// alphabet needs its `xn--` form.
+	//
+	//
+	// Example: ["example.com"]
+	AllowedDomains []string `json:"allowed_domains"`
+
+	// Description Plain text without spaces around it. A line ends with `\n`, and `\r\n` turns into that.
+	Description string `json:"description"`
+
+	// Name Without spaces around it. Two projects may have the same one.
+	//
+	// Example: Our shop
+	Name string `json:"name"`
+
+	// TimeZone A name from the IANA database. The days of the project begin at midnight there.
+	//
+	// Example: Europe/Kyiv
+	TimeZone string `json:"time_zone"`
 }
 
 // Setup defines model for Setup.
@@ -155,6 +274,9 @@ type Version struct {
 	Version string `json:"version"`
 }
 
+// ProjectId defines model for ProjectId.
+type ProjectId = string
+
 // AttemptLimit defines model for AttemptLimit.
 type AttemptLimit = Error
 
@@ -168,6 +290,12 @@ type LogInJSONRequestBody = Credentials
 
 // ChangePasswordJSONRequestBody defines body for ChangePassword for application/json ContentType.
 type ChangePasswordJSONRequestBody = PasswordChange
+
+// CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
+type CreateProjectJSONRequestBody = ProjectSettings
+
+// ChangeProjectJSONRequestBody defines body for ChangeProject for application/json ContentType.
+type ChangeProjectJSONRequestBody = ProjectSettings
 
 // SetUpJSONRequestBody defines body for SetUp for application/json ContentType.
 type SetUpJSONRequestBody = Credentials
@@ -186,6 +314,36 @@ type ServerInterface interface {
 	// ChangePassword Change the password and end every other session
 	// (POST /api/password)
 	ChangePassword(w http.ResponseWriter, r *http.Request)
+	// ListProjects All projects, in the order of their creation
+	// (GET /api/projects)
+	ListProjects(w http.ResponseWriter, r *http.Request)
+	// CreateProject Create a project
+	// (POST /api/projects)
+	CreateProject(w http.ResponseWriter, r *http.Request)
+	// DeleteProject Delete a project in 7 days
+	// (DELETE /api/projects/{id})
+	DeleteProject(w http.ResponseWriter, r *http.Request, id ProjectId)
+	// GetProject One project
+	// (GET /api/projects/{id})
+	GetProject(w http.ResponseWriter, r *http.Request, id ProjectId)
+	// ChangeProject Replace all settings of a project
+	// (PUT /api/projects/{id})
+	ChangeProject(w http.ResponseWriter, r *http.Request, id ProjectId)
+	// EraseProject Erase a project at once and for good
+	// (POST /api/projects/{id}/erase)
+	EraseProject(w http.ResponseWriter, r *http.Request, id ProjectId)
+	// DeletePicture Take the picture off a project
+	// (DELETE /api/projects/{id}/picture)
+	DeletePicture(w http.ResponseWriter, r *http.Request, id ProjectId)
+	// GetPicture The picture of a project
+	// (GET /api/projects/{id}/picture)
+	GetPicture(w http.ResponseWriter, r *http.Request, id ProjectId)
+	// SetPicture Give a project a picture, or replace it
+	// (PUT /api/projects/{id}/picture)
+	SetPicture(w http.ResponseWriter, r *http.Request, id ProjectId)
+	// RestoreProject Keep a project that was deleted
+	// (POST /api/projects/{id}/restore)
+	RestoreProject(w http.ResponseWriter, r *http.Request, id ProjectId)
 	// GetSetup Whether the server still needs its first user
 	// (GET /api/setup)
 	GetSetup(w http.ResponseWriter, r *http.Request)
@@ -274,6 +432,242 @@ func (siw *ServerInterfaceWrapper) ChangePassword(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ChangePassword(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListProjects operation middleware
+func (siw *ServerInterfaceWrapper) ListProjects(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListProjects(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateProject operation middleware
+func (siw *ServerInterfaceWrapper) CreateProject(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateProject(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteProject operation middleware
+func (siw *ServerInterfaceWrapper) DeleteProject(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ProjectId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteProject(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetProject operation middleware
+func (siw *ServerInterfaceWrapper) GetProject(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ProjectId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetProject(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ChangeProject operation middleware
+func (siw *ServerInterfaceWrapper) ChangeProject(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ProjectId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ChangeProject(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// EraseProject operation middleware
+func (siw *ServerInterfaceWrapper) EraseProject(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ProjectId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.EraseProject(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeletePicture operation middleware
+func (siw *ServerInterfaceWrapper) DeletePicture(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ProjectId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeletePicture(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetPicture operation middleware
+func (siw *ServerInterfaceWrapper) GetPicture(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ProjectId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPicture(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetPicture operation middleware
+func (siw *ServerInterfaceWrapper) SetPicture(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ProjectId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetPicture(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RestoreProject operation middleware
+func (siw *ServerInterfaceWrapper) RestoreProject(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ProjectId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RestoreProject(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -452,6 +846,16 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/logout", wrapper.LogOut)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/me", wrapper.GetMe)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/password", wrapper.ChangePassword)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/projects", wrapper.ListProjects)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/projects", wrapper.CreateProject)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/projects/{id}", wrapper.DeleteProject)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/projects/{id}", wrapper.GetProject)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/projects/{id}", wrapper.ChangeProject)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/projects/{id}/restore", wrapper.RestoreProject)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/projects/{id}/erase", wrapper.EraseProject)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/projects/{id}/picture", wrapper.DeletePicture)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/projects/{id}/picture", wrapper.GetPicture)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/projects/{id}/picture", wrapper.SetPicture)
 
 	return m
 }
@@ -690,6 +1094,399 @@ func (response ChangePassworddefaultJSONResponse) VisitChangePasswordResponse(w 
 	return err
 }
 
+type ListProjectsRequestObject struct {
+}
+
+type ListProjectsResponseObject interface {
+	VisitListProjectsResponse(w http.ResponseWriter) error
+}
+
+type ListProjects200JSONResponse []Project
+
+func (response ListProjects200JSONResponse) VisitListProjectsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListProjectsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListProjectsdefaultJSONResponse) VisitListProjectsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateProjectRequestObject struct {
+	Body *CreateProjectJSONRequestBody
+}
+
+type CreateProjectResponseObject interface {
+	VisitCreateProjectResponse(w http.ResponseWriter) error
+}
+
+type CreateProject201JSONResponse Project
+
+func (response CreateProject201JSONResponse) VisitCreateProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateProjectdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateProjectdefaultJSONResponse) VisitCreateProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteProjectRequestObject struct {
+	Id ProjectId `json:"id"`
+}
+
+type DeleteProjectResponseObject interface {
+	VisitDeleteProjectResponse(w http.ResponseWriter) error
+}
+
+type DeleteProject200JSONResponse Project
+
+func (response DeleteProject200JSONResponse) VisitDeleteProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteProjectdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteProjectdefaultJSONResponse) VisitDeleteProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectRequestObject struct {
+	Id ProjectId `json:"id"`
+}
+
+type GetProjectResponseObject interface {
+	VisitGetProjectResponse(w http.ResponseWriter) error
+}
+
+type GetProject200JSONResponse Project
+
+func (response GetProject200JSONResponse) VisitGetProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetProjectdefaultJSONResponse) VisitGetProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ChangeProjectRequestObject struct {
+	Id   ProjectId `json:"id"`
+	Body *ChangeProjectJSONRequestBody
+}
+
+type ChangeProjectResponseObject interface {
+	VisitChangeProjectResponse(w http.ResponseWriter) error
+}
+
+type ChangeProject200JSONResponse Project
+
+func (response ChangeProject200JSONResponse) VisitChangeProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ChangeProjectdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ChangeProjectdefaultJSONResponse) VisitChangeProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EraseProjectRequestObject struct {
+	Id ProjectId `json:"id"`
+}
+
+type EraseProjectResponseObject interface {
+	VisitEraseProjectResponse(w http.ResponseWriter) error
+}
+
+type EraseProject204Response struct {
+}
+
+func (response EraseProject204Response) VisitEraseProjectResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type EraseProjectdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response EraseProjectdefaultJSONResponse) VisitEraseProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeletePictureRequestObject struct {
+	Id ProjectId `json:"id"`
+}
+
+type DeletePictureResponseObject interface {
+	VisitDeletePictureResponse(w http.ResponseWriter) error
+}
+
+type DeletePicture204Response struct {
+}
+
+func (response DeletePicture204Response) VisitDeletePictureResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeletePicturedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeletePicturedefaultJSONResponse) VisitDeletePictureResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPictureRequestObject struct {
+	Id ProjectId `json:"id"`
+}
+
+type GetPictureResponseObject interface {
+	VisitGetPictureResponse(w http.ResponseWriter) error
+}
+
+type GetPicture200ResponseHeaders struct {
+	XContentTypeOptions string
+}
+
+type GetPicture200ImageResponse struct {
+	Body          io.Reader
+	Headers       GetPicture200ResponseHeaders
+	ContentType   string
+	ContentLength int64
+}
+
+func (response GetPicture200ImageResponse) VisitGetPictureResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", response.ContentType)
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "X-Content-Type-Options", response.Headers.XContentTypeOptions, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header X-Content-Type-Options: %w", err)
+		}
+		w.Header().Set("X-Content-Type-Options", v)
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetPicturedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetPicturedefaultJSONResponse) VisitGetPictureResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPictureRequestObject struct {
+	Id          ProjectId `json:"id"`
+	ContentType string
+	Body        io.Reader
+}
+
+type SetPictureResponseObject interface {
+	VisitSetPictureResponse(w http.ResponseWriter) error
+}
+
+type SetPicture204Response struct {
+}
+
+func (response SetPicture204Response) VisitSetPictureResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SetPicturedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SetPicturedefaultJSONResponse) VisitSetPictureResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreProjectRequestObject struct {
+	Id ProjectId `json:"id"`
+}
+
+type RestoreProjectResponseObject interface {
+	VisitRestoreProjectResponse(w http.ResponseWriter) error
+}
+
+type RestoreProject200JSONResponse Project
+
+func (response RestoreProject200JSONResponse) VisitRestoreProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RestoreProjectdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response RestoreProjectdefaultJSONResponse) VisitRestoreProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetSetupRequestObject struct {
 }
 
@@ -833,6 +1630,36 @@ type StrictServerInterface interface {
 	// ChangePassword Change the password and end every other session
 	// (POST /api/password)
 	ChangePassword(ctx context.Context, request ChangePasswordRequestObject) (ChangePasswordResponseObject, error)
+	// ListProjects All projects, in the order of their creation
+	// (GET /api/projects)
+	ListProjects(ctx context.Context, request ListProjectsRequestObject) (ListProjectsResponseObject, error)
+	// CreateProject Create a project
+	// (POST /api/projects)
+	CreateProject(ctx context.Context, request CreateProjectRequestObject) (CreateProjectResponseObject, error)
+	// DeleteProject Delete a project in 7 days
+	// (DELETE /api/projects/{id})
+	DeleteProject(ctx context.Context, request DeleteProjectRequestObject) (DeleteProjectResponseObject, error)
+	// GetProject One project
+	// (GET /api/projects/{id})
+	GetProject(ctx context.Context, request GetProjectRequestObject) (GetProjectResponseObject, error)
+	// ChangeProject Replace all settings of a project
+	// (PUT /api/projects/{id})
+	ChangeProject(ctx context.Context, request ChangeProjectRequestObject) (ChangeProjectResponseObject, error)
+	// EraseProject Erase a project at once and for good
+	// (POST /api/projects/{id}/erase)
+	EraseProject(ctx context.Context, request EraseProjectRequestObject) (EraseProjectResponseObject, error)
+	// DeletePicture Take the picture off a project
+	// (DELETE /api/projects/{id}/picture)
+	DeletePicture(ctx context.Context, request DeletePictureRequestObject) (DeletePictureResponseObject, error)
+	// GetPicture The picture of a project
+	// (GET /api/projects/{id}/picture)
+	GetPicture(ctx context.Context, request GetPictureRequestObject) (GetPictureResponseObject, error)
+	// SetPicture Give a project a picture, or replace it
+	// (PUT /api/projects/{id}/picture)
+	SetPicture(ctx context.Context, request SetPictureRequestObject) (SetPictureResponseObject, error)
+	// RestoreProject Keep a project that was deleted
+	// (POST /api/projects/{id}/restore)
+	RestoreProject(ctx context.Context, request RestoreProjectRequestObject) (RestoreProjectResponseObject, error)
 	// GetSetup Whether the server still needs its first user
 	// (GET /api/setup)
 	GetSetup(ctx context.Context, request GetSetupRequestObject) (GetSetupResponseObject, error)
@@ -991,6 +1818,279 @@ func (sh *strictHandler) ChangePassword(w http.ResponseWriter, r *http.Request) 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ChangePasswordResponseObject); ok {
 		if err := validResponse.VisitChangePasswordResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListProjects operation middleware
+func (sh *strictHandler) ListProjects(w http.ResponseWriter, r *http.Request) {
+	var request ListProjectsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListProjects(ctx, request.(ListProjectsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListProjects")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListProjectsResponseObject); ok {
+		if err := validResponse.VisitListProjectsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateProject operation middleware
+func (sh *strictHandler) CreateProject(w http.ResponseWriter, r *http.Request) {
+	var request CreateProjectRequestObject
+
+	var body CreateProjectJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateProject(ctx, request.(CreateProjectRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateProject")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateProjectResponseObject); ok {
+		if err := validResponse.VisitCreateProjectResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteProject operation middleware
+func (sh *strictHandler) DeleteProject(w http.ResponseWriter, r *http.Request, id ProjectId) {
+	var request DeleteProjectRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteProject(ctx, request.(DeleteProjectRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteProject")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteProjectResponseObject); ok {
+		if err := validResponse.VisitDeleteProjectResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetProject operation middleware
+func (sh *strictHandler) GetProject(w http.ResponseWriter, r *http.Request, id ProjectId) {
+	var request GetProjectRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetProject(ctx, request.(GetProjectRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetProject")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetProjectResponseObject); ok {
+		if err := validResponse.VisitGetProjectResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ChangeProject operation middleware
+func (sh *strictHandler) ChangeProject(w http.ResponseWriter, r *http.Request, id ProjectId) {
+	var request ChangeProjectRequestObject
+
+	request.Id = id
+
+	var body ChangeProjectJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ChangeProject(ctx, request.(ChangeProjectRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ChangeProject")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ChangeProjectResponseObject); ok {
+		if err := validResponse.VisitChangeProjectResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// EraseProject operation middleware
+func (sh *strictHandler) EraseProject(w http.ResponseWriter, r *http.Request, id ProjectId) {
+	var request EraseProjectRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.EraseProject(ctx, request.(EraseProjectRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "EraseProject")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(EraseProjectResponseObject); ok {
+		if err := validResponse.VisitEraseProjectResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeletePicture operation middleware
+func (sh *strictHandler) DeletePicture(w http.ResponseWriter, r *http.Request, id ProjectId) {
+	var request DeletePictureRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeletePicture(ctx, request.(DeletePictureRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeletePicture")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeletePictureResponseObject); ok {
+		if err := validResponse.VisitDeletePictureResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPicture operation middleware
+func (sh *strictHandler) GetPicture(w http.ResponseWriter, r *http.Request, id ProjectId) {
+	var request GetPictureRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetPicture(ctx, request.(GetPictureRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPicture")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPictureResponseObject); ok {
+		if err := validResponse.VisitGetPictureResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetPicture operation middleware
+func (sh *strictHandler) SetPicture(w http.ResponseWriter, r *http.Request, id ProjectId) {
+	var request SetPictureRequestObject
+
+	request.Id = id
+	request.ContentType = r.Header.Get("Content-Type")
+
+	request.Body = r.Body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetPicture(ctx, request.(SetPictureRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetPicture")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetPictureResponseObject); ok {
+		if err := validResponse.VisitSetPictureResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RestoreProject operation middleware
+func (sh *strictHandler) RestoreProject(w http.ResponseWriter, r *http.Request, id ProjectId) {
+	var request RestoreProjectRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RestoreProject(ctx, request.(RestoreProjectRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RestoreProject")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RestoreProjectResponseObject); ok {
+		if err := validResponse.VisitRestoreProjectResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

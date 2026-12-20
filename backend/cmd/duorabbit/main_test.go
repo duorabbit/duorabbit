@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/duorabbit/duorabbit/backend/internal/account"
+	"github.com/duorabbit/duorabbit/backend/internal/project"
 	"github.com/duorabbit/duorabbit/backend/internal/server"
 )
 
@@ -555,9 +556,7 @@ func stopDuringRequest(t *testing.T, route func(http.ResponseWriter, *http.Reque
 		t.Fatal(err)
 	}
 	ended := make(chan struct{})
-	listener := memoryListener{conns: make(chan net.Conn), closed: make(chan struct{})}
-	client := &http.Client{Transport: &http.Transport{DialContext: listener.dial, DisableKeepAlives: true}}
-	stop, stopped := startWithTestRoute(t, listener, slog.New(slog.DiscardHandler), data, func(w http.ResponseWriter, r *http.Request) {
+	s := serveInMemory(t, data, io.Discard, func(w http.ResponseWriter, r *http.Request) {
 		defer close(ended)
 		route(w, r, data)
 	})
@@ -570,7 +569,7 @@ func stopDuringRequest(t *testing.T, route func(http.ResponseWriter, *http.Reque
 	const url = "http://duorabbit/test"
 	answered := make(chan string)
 	go func() {
-		_, answer, requestErr := fetch(t.Context(), client, url)
+		_, answer, requestErr := fetch(t.Context(), s.client, url)
 		if requestErr != nil {
 			answer = requestErr.Error()
 		}
@@ -579,12 +578,12 @@ func stopDuringRequest(t *testing.T, route func(http.ResponseWriter, *http.Reque
 	synctest.Wait() // until the route is busy
 
 	signaled := time.Now() //nolint:forbidigo // the test is about the time of the stop
-	stop()
+	s.stop()
 	synctest.Wait() // until the server waits for the route
-	if _, _, err = fetch(t.Context(), client, url); err == nil {
+	if _, _, err = fetch(t.Context(), s.client, url); err == nil {
 		t.Error("the server took a new request after the stop signal")
 	}
-	answer, err := <-answered, <-stopped
+	answer, err := <-answered, <-s.stopped
 	took := time.Since(signaled) //nolint:forbidigo // the test is about the time of the stop
 	return stopOutcome{answer: answer, took: took, err: err, data: data}
 }
@@ -593,31 +592,59 @@ func stopDuringRequest(t *testing.T, route func(http.ResponseWriter, *http.Reque
 // inside synctest.Test, for a test in which days pass.
 func startInMemory(t *testing.T) (request func(method, path, body string, header http.Header) reply) {
 	t.Helper()
+	request, _ = startWithStorage(t, io.Discard)
+	return request
+}
+
+// startWithStorage is startInMemory for a test that also needs the databases or the log.
+func startWithStorage(t *testing.T, log io.Writer) (
+	request func(method, path, body string, header http.Header) reply, data storage,
+) {
+	t.Helper()
 	data, err := openStorage(t.Context(), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener := memoryListener{conns: make(chan net.Conn), closed: make(chan struct{})}
-	stop, stopped := startWithTestRoute(t, listener, slog.New(slog.DiscardHandler), data, http.NotFound)
+	s := serveInMemory(t, data, log, http.NotFound)
 	t.Cleanup(func() {
-		stop()
-		if err := <-stopped; err != nil {
+		s.stop()
+		if err := <-s.stopped; err != nil {
 			t.Error(err)
 		}
 	})
-	client := &http.Client{Transport: &http.Transport{DialContext: listener.dial, DisableKeepAlives: true}}
+	// Every hour the server erases the projects that are due. A request at the same moment would wait for that and
+	// move the time by some milliseconds. This way the test is always a nanosecond behind.
+	time.Sleep(time.Nanosecond)
 	return func(method, path, body string, header http.Header) reply {
 		t.Helper()
-		return callWith(t, client, method, "http://duorabbit"+path, body, header)
-	}
+		return callWith(t, s.client, method, "http://duorabbit"+path, body, header)
+	}, data
 }
 
-// startWithTestRoute runs the HTTP server with one more route, /test, because no real one is slow or fails.
+type memoryServer struct {
+	listener memoryListener
+	client   *http.Client
+	stop     context.CancelFunc
+	stopped  <-chan error
+}
+
+// serveInMemory is startWithTestRoute in memory. Call it inside synctest.Test.
+func serveInMemory(t *testing.T, data storage, log io.Writer, route http.HandlerFunc) memoryServer {
+	t.Helper()
+	listener := memoryListener{conns: make(chan net.Conn), closed: make(chan struct{})}
+	client := &http.Client{Transport: &http.Transport{DialContext: listener.dial, DisableKeepAlives: true}}
+	stop, stopped := startWithTestRoute(t, listener, slog.New(slog.NewTextHandler(log, nil)), data, route)
+	return memoryServer{listener: listener, client: client, stop: stop, stopped: stopped}
+}
+
+// startWithTestRoute runs the HTTP server with one more route, /test, because no real one is slow or fails. Two
+// tests need only the server: a stop during an erase and a start that does not wait for one.
 func startWithTestRoute(
 	t *testing.T, listener net.Listener, logger *slog.Logger, data storage, route http.HandlerFunc,
 ) (stop context.CancelFunc, stopped <-chan error) {
 	t.Helper()
-	router, err := server.NewRouter("v1.2.3", account.New(data.sqlite), fstest.MapFS{}, slog.New(slog.DiscardHandler))
+	router, err := server.NewRouter("v1.2.3", account.New(data.sqlite), project.New(data.sqlite), fstest.MapFS{},
+		slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -655,8 +682,13 @@ func (l memoryListener) Accept() (net.Conn, error) {
 }
 
 func (l memoryListener) Close() error {
-	close(l.closed)
-	return nil
+	select {
+	case <-l.closed: // by the test, because the server closes it only once
+		return net.ErrClosed
+	default:
+		close(l.closed)
+		return nil
+	}
 }
 
 func (l memoryListener) Addr() net.Addr { return &net.TCPAddr{} }
