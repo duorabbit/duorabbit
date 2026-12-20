@@ -88,15 +88,19 @@ test('validation and credential errors keep focus and values on the form', async
 })
 
 test('Retry-After prevents attempts until each deadline', async ({ page }) => {
-  await page.clock.install()
-  const limits = ['2', '1']
-  await page.route('/api/login', (route) =>
-    route.fulfill({
+  const start = new Date('2026-01-01T00:00:00Z')
+  await page.clock.install({ time: start })
+  await page.clock.pauseAt(new Date(start.getTime() + 1000))
+  const limits = ['2', new Date(start.getTime() + 4000).toUTCString()]
+  let attempts = 0
+  await page.route('/api/login', (route) => {
+    attempts++
+    return route.fulfill({
       status: 429,
       headers: { 'Retry-After': limits.shift() ?? '0' },
       json: { code: 'too_many_attempts' },
-    }),
-  )
+    })
+  })
   await fill(page)
   const submit = page.getByRole('button', { name: 'Sign in' })
   for (const message of [
@@ -115,6 +119,8 @@ test('Retry-After prevents attempts until each deadline', async ({ page }) => {
     await expect(submit).toBeEnabled()
     await expect(page.getByRole('alert')).toHaveCount(0)
   }
+  await page.clock.fastForward(60000)
+  expect(attempts).toBe(2)
 })
 
 test('a rejected session cookie explains how to sign in again', async ({ page }) => {
@@ -186,4 +192,80 @@ test('warn before typing on remote HTTP only', async ({ page, baseURL }) => {
       origin === 'http://analytics.example' ? 1 : 0,
     )
   }
+})
+
+test('a timed out sign-in checks the session and retries only that read', async ({ page }) => {
+  await page.clock.install()
+  await fill(page)
+  let posts = 0
+  let checks = 0
+  await page.route('/api/login', () => {
+    posts++
+  })
+  await page.route('/api/me', (route) => {
+    checks++
+    return checks === 1 ? route.abort() : route.fulfill({ json: { email } })
+  })
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect.poll(() => posts).toBe(1)
+  await page.clock.fastForward(15000)
+  await expect(page.getByRole('alert')).toBeVisible()
+  await page.clock.fastForward(60000)
+  expect(checks).toBe(1)
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible()
+  expect(checks).toBe(2)
+  expect(posts).toBe(1)
+})
+
+test('losing connectivity during sign-in leaves only a session check on reconnect', async ({
+  page,
+  context,
+}) => {
+  await fill(page)
+  let posts = 0
+  await page.route('/api/login', async (route) => {
+    posts++
+    await context.setOffline(true)
+    await route.abort()
+  })
+  await page.route('/api/me', (route) => route.fulfill({ json: { email } }))
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByRole('alert')).toHaveText('You’re offline.')
+  await context.setOffline(false)
+  const retry = page.getByRole('button', { name: 'Try again' })
+  await expect(retry).toBeEnabled()
+  await retry.click()
+  await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible()
+  expect(posts).toBe(1)
+})
+
+test('a sign-in timeout explains why no session was confirmed', async ({ page }) => {
+  await page.clock.install()
+  await fill(page)
+  let posts = 0
+  await page.route('/api/login', () => {
+    posts++
+  })
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect.poll(() => posts).toBe(1)
+  await page.clock.fastForward(15000)
+  await expect(page.getByRole('alert')).toHaveText('The request timed out.')
+  await expect(page.getByRole('button', { name: 'Sign in' })).toBeEnabled()
+  expect(posts).toBe(1)
+})
+
+test('a non-HTTP date in Retry-After does not lock sign-in', async ({ page }) => {
+  await page.route('/api/login', (route) =>
+    route.fulfill({
+      status: 429,
+      headers: { 'Retry-After': '2099-01-01' },
+      json: { code: 'too_many_attempts' },
+    }),
+  )
+  await fill(page)
+  const submit = page.getByRole('button', { name: 'Sign in' })
+  await submit.click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await expect(submit).toBeEnabled()
 })

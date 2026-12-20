@@ -1,37 +1,11 @@
 <script setup lang="ts">
 import { IconLogout } from '@tabler/icons-vue'
 import { AppBrand, AppButton } from '~/shared/ui'
-import { api } from '~/shared/api'
 import { t } from '~/shared/i18n'
-import { checkSession } from './access'
+import { useLogout } from './useLogout'
 
 defineProps<{ email: string }>()
-const emit = defineEmits<{ signedOut: [] }>()
-const busy = ref(false)
-const message = ref('')
-const controller = new AbortController()
-onBeforeUnmount(() => {
-  controller.abort()
-})
-
-async function signOut() {
-  if (busy.value) return
-  if (!navigator.onLine) {
-    message.value = t('errors.offline')
-    return
-  }
-  busy.value = true
-  message.value = ''
-  const { signal } = controller
-  const result = await api.POST('/api/logout', { signal }).catch(() => undefined)
-  const ended =
-    result?.response.status === 204 ||
-    (await checkSession(signal).catch(() => undefined))?.screen === 'login'
-  if (signal.aborted) return
-  if (ended) emit('signedOut')
-  else message.value = t('errors.signOut')
-  busy.value = false
-}
+const { busy, message, signOut } = useLogout()
 </script>
 <template>
   <header>

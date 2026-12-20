@@ -191,6 +191,22 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
 - An exception from a linter covers one line and names the rule and the reason:
   `//nolint:rule // reason` in Go, `// eslint-disable-next-line rule -- reason` in TypeScript.
 
+## Dashboard API
+
+- Pages import from each module's `index.ts`. Account exposes `useAccess`, `AccountScreen` and
+  `AccountHeader`. Projects exposes `ProjectsScreen`. Keep requests, keys and form logic inside
+  their module. Components call composables and display translated messages. They never interpret
+  HTTP statuses or build query keys.
+- Add a typed operation to the module's `requests.ts`. Pass the cancellation signal to the shared
+  client in `shared/api.ts` and the attempt signal to the HTTP call. Check the status and required
+  response fields before returning data. Never display raw server errors.
+- Use the module's key factory for reads and targeted invalidation. Include all normalized parameters
+  that affect the result. Set freshness and retention in the composable. Only safe reads opt into
+  `safeRead`. Never retry or queue writes automatically. Check an uncertain creation with a fresh read.
+- Use mutations for ordinary writes. Call requests directly from composables handling credentials
+  so passwords and tokens stay out of the cache, keys, URLs, logs and errors.
+- `make check` exercises the ESLint import rules with Vue examples in `tools/api-imports.mjs`.
+
 ## Tests
 
 - Test what is visible from outside: an HTTP answer, an exit, a line of the log. A test should survive
