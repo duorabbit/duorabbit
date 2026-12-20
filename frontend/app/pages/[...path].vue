@@ -3,7 +3,7 @@ import { AccountHeader, AccountScreen, useAccess } from '~/modules/account'
 import { ProjectsScreen } from '~/modules/projects'
 import { AppButton } from '~/shared/ui'
 import { t } from '~/shared/i18n'
-const { access, masked, session, endSession, retry } = useAccess()
+const { access, masked, session, retry } = useAccess()
 </script>
 <template>
   <main :class="{ pending: masked || !access || access.screen === 'error' }">
@@ -17,8 +17,8 @@ const { access, masked, session, endSession, retry } = useAccess()
         {{ access.notice }}
       </p>
       <template v-if="access.screen === 'projects'">
-        <AccountHeader :email="access.user.email" @signed-out="endSession" />
-        <ProjectsScreen :first-visit="access.firstVisit ?? false" @unauthenticated="endSession" />
+        <AccountHeader :email="access.user.email" />
+        <ProjectsScreen :first-visit="access.firstVisit ?? false" />
       </template>
       <AccountScreen v-else :mode="access.screen" />
     </div>

@@ -1,12 +1,10 @@
-import { useQueryClient } from '@tanstack/vue-query'
 import { ApiError, requestErrorKey } from '~/shared/api'
 import { accountError, t } from '~/shared/i18n'
-import { accountKeys } from './keys'
-import { checkAccess, checkSession } from './access'
+import { checkAccess, checkSession, useSessionActions } from './access'
 import { registerOwner } from './requests'
 
 export function useRegistration() {
-  const client = useQueryClient()
+  const { confirm } = useSessionActions()
   const email = ref('')
   const password = ref('')
   const emailField = useTemplateRef<{ focus(): void }>('emailField')
@@ -73,7 +71,7 @@ export function useRegistration() {
       else if (phase.value === 'created' && access.screen === 'login')
         access.notice = t('account.createdWithoutSession')
       else if (access.screen === 'projects') access.firstVisit = true
-      client.setQueryData(accountKeys.access(), access)
+      confirm(access)
     } catch (error) {
       if (!signal.aborted) message.value = t(requestErrorKey(error))
     } finally {

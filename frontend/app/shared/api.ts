@@ -74,9 +74,31 @@ function httpKind(status: number): Kind {
   return 'unknown'
 }
 
+let session: { signal: AbortSignal; expired: () => void } | undefined
+
+export function bindSession(signal: AbortSignal, expired: () => void) {
+  session = { signal, expired }
+}
+
+api.use({
+  onRequest({ request }) {
+    if (session)
+      return new Request(request, { signal: AbortSignal.any([request.signal, session.signal]) })
+  },
+  onResponse({ request, response }) {
+    if (response.status === 401 && !request.signal.aborted) session?.expired()
+  },
+})
+
 const client = createClient<paths>({ mode: 'same-origin' })
 client.use({
-  async onResponse({ response }) {
+  async onResponse({ response, request, schemaPath }) {
+    if (
+      response.status === 401 &&
+      !request.signal.aborted &&
+      !['/api/login', '/api/setup', '/api/me'].includes(schemaPath)
+    )
+      session?.expired()
     if (response.ok) return
     const body: unknown = await response.json().catch(() => undefined)
     throw new ApiError(
@@ -100,6 +122,7 @@ export async function request<T>(
   send: (api: typeof client, signal: AbortSignal) => Promise<T>,
   timeoutMs = 15000,
 ): Promise<T> {
+  if (session) signal = AbortSignal.any([signal, session.signal])
   checkCancellation(signal)
   if (!navigator.onLine) throw new ApiError('offline')
   const timeout = new AbortController()

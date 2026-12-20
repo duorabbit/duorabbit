@@ -1,12 +1,10 @@
-import { useQueryClient } from '@tanstack/vue-query'
 import { ApiError, requestErrorKey } from '~/shared/api'
 import { accountError, t } from '~/shared/i18n'
-import { accountKeys } from './keys'
-import { checkSession } from './access'
+import { checkSession, useSessionActions } from './access'
 import { login } from './requests'
 
 export function useLogin() {
-  const client = useQueryClient()
+  const { confirm } = useSessionActions()
   const email = ref('')
   const password = ref('')
   const busy = ref(false)
@@ -50,7 +48,7 @@ export function useLogin() {
         await showError(missingSessionMessage)
         return
       }
-      client.setQueryData(accountKeys.access(), access)
+      confirm(access)
     } catch (error) {
       if (signal.aborted) return
       retryCheck.value = true

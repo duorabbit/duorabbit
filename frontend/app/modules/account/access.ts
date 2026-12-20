@@ -1,6 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { ApiError, requestErrorKey } from '~/shared/api'
+import { ApiError, requestErrorKey, bindSession } from '~/shared/api'
 import { getSetup, getMe } from './requests'
+import { t } from '~/shared/i18n'
+import { coordinateSession } from './generation'
 import { accountKeys } from './keys'
 
 type Session =
@@ -27,23 +29,59 @@ export async function checkAccess(signal: AbortSignal) {
   return checkSession(signal)
 }
 
+const actions: InjectionKey<{ confirm: (access: Session) => void; logout: () => void }> = Symbol()
+
+export function useSessionActions() {
+  const session = inject(actions)
+  if (!session) throw new Error('Missing session provider')
+  return session
+}
+
 export function useAccess() {
   const client = useQueryClient()
-  const channel = new BroadcastChannel('duorabbit-session')
   const session = ref(0)
-  function endSession() {
-    clearSession()
-    channel.postMessage('signed-out')
+  const channel = coordinateSession(() => {
+    reset()
+    void client.resetQueries({ queryKey: accountKeys.access() })
+  }, clearSession)
+  let controller = new AbortController()
+  bindSession(controller.signal, () => {
+    endSession(true)
+  })
+  function endSession(expired: boolean) {
+    channel.logout(expired)
+    clearSession(expired)
   }
-  channel.onmessage = ({ data }) => {
-    if (data === 'signed-out') clearSession()
+  function clearSession(expired: boolean) {
+    reset()
+    client.setQueryData(accountKeys.access(), {
+      screen: 'login',
+      notice: expired ? t('account.expired') : undefined,
+    })
   }
-  function clearSession() {
+  function reset() {
     void client.cancelQueries({ queryKey: accountKeys.access() })
     clearPrivateData()
-    client.setQueryData(accountKeys.access(), { screen: 'login' })
   }
+  provide(actions, {
+    confirm(access) {
+      if (access.screen === 'projects') {
+        reset()
+        channel.login()
+      }
+      client.setQueryData(accountKeys.access(), access)
+    },
+    logout: () => {
+      endSession(false)
+    },
+  })
   function clearPrivateData() {
+    controller.abort()
+    controller = new AbortController()
+    bindSession(controller.signal, () => {
+      endSession(true)
+    })
+    client.getMutationCache().clear()
     // Remount even an open login form to abort a pending confirmation.
     session.value++
     client.removeQueries({ predicate: (query) => query.queryKey[0] !== accountKeys.all[0] })
@@ -59,9 +97,12 @@ export function useAccess() {
       if (previous?.screen === 'projects') {
         if (current.screen !== 'projects') {
           clearPrivateData()
-          channel.postMessage('signed-out')
-        } else if (current.user.email !== previous.user.email) clearPrivateData()
-        else if (previous.firstVisit) current.firstVisit = true
+          channel.logout(true)
+          if (current.screen === 'login') current.notice = t('account.expired')
+        } else if (current.user.email !== previous.user.email) {
+          clearPrivateData()
+          channel.login()
+        } else if (previous.firstVisit) current.firstVisit = true
       }
       return current
     },
@@ -92,6 +133,7 @@ export function useAccess() {
     if (event.persisted) resume()
   }
   onUnmounted(() => {
+    controller.abort()
     channel.close()
     document.removeEventListener('visibilitychange', visibilityChanged)
     window.removeEventListener('pagehide', suspend)
@@ -105,5 +147,5 @@ export function useAccess() {
     if (!error) return query.data.value
     return { screen: 'error', message: requestErrorKey(error) } as const
   })
-  return { access, masked, session, endSession, retry: resume }
+  return { access, masked, session, retry: resume }
 }

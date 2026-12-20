@@ -34,3 +34,10 @@ export async function registerOwner(body: Credentials, signal: AbortSignal) {
   )
   if (response.status !== 201) throw new ApiError('unknown', response.status)
 }
+
+export async function logout(signal: AbortSignal) {
+  const { response } = await request(signal, (api, attempt) =>
+    api.POST('/api/logout', { signal: attempt, cache: 'no-store' }),
+  )
+  if (response.status !== 204) throw new ApiError('unknown', response.status)
+}

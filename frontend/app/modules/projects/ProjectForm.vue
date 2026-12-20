@@ -7,7 +7,7 @@ import { AppButton, AppField } from '~/shared/ui'
 import SetupSteps from '~/shared/ui/SetupSteps.vue'
 
 defineProps<{ first: boolean; showSteps: boolean }>()
-const emit = defineEmits<{ cancel: []; view: []; created: [Project]; unauthenticated: [] }>()
+const emit = defineEmits<{ cancel: []; view: []; created: [Project] }>()
 const name = ref('')
 const domains = ref('')
 const timeZone = ref(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC')
@@ -78,10 +78,6 @@ async function submit() {
     .catch(() => undefined)
   busy.value = false
   if (signal.aborted) return
-  if (result?.response.status === 401) {
-    emit('unauthenticated')
-    return
-  }
   if (result?.response.status === 201 && isProject(result.data)) {
     emit('created', result.data)
     return

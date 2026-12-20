@@ -154,3 +154,94 @@ test('another tab signing out discards the project draft before the next login',
   await create.click()
   await expect(name).toHaveValue('')
 })
+
+for (const outcome of ['401', 'success']) {
+  test(`a new login with the same email supersedes a pending ${outcome} in another tab`, async ({
+    page,
+    context,
+  }) => {
+    const release = Promise.withResolvers<undefined>()
+    const started = page.waitForRequest('**/api/projects')
+    await page.route(
+      '/api/projects',
+      async (route) => {
+        await release.promise
+        await route.fulfill(
+          outcome === '401'
+            ? expired
+            : {
+                json: [
+                  {
+                    id: 'z3v5x2mq7tbz',
+                    name: 'Private project',
+                    description: '',
+                    allowed_domains: [],
+                    time_zone: 'UTC',
+                    has_picture: false,
+                  },
+                ],
+              },
+        )
+      },
+      { times: 1 },
+    )
+    await page.goto('/')
+    const old = await started
+    const cancelled = page.waitForEvent('requestfailed', (req) => req === old)
+    const other = await context.newPage()
+    await other.route('/api/me', (route) => route.fulfill(expired), { times: 1 })
+    await other.route('/api/login', (route) => route.fulfill({ json: { email: owner } }))
+    await other.goto('/')
+    await other.getByLabel('Email').fill(owner)
+    await other.getByLabel('Password', { exact: true }).fill('example password')
+    await other.getByRole('button', { name: 'Sign in' }).click()
+    await expect(other.getByText(owner)).toBeVisible()
+    await expect(page.getByText('No projects yet')).toBeVisible()
+    release.resolve(undefined)
+    await cancelled
+    await expect(page.getByText('Private project')).toHaveCount(0)
+    await expect(other.getByText(owner)).toBeVisible()
+  })
+}
+
+test('a forbidden sign-out preserves the session and explains the denial', async ({ page }) => {
+  await page.route('/api/logout', (route) => route.fulfill({ status: 403 }))
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await expect(page.getByRole('alert')).toContainText('permission')
+  await expect(page.getByText(owner)).toBeVisible()
+})
+
+test('a delayed sign-out signal cannot end the next session', async ({ page, context }) => {
+  const other = await context.newPage()
+  await other.route('/api/logout', (route) => route.fulfill({ status: 204 }))
+  await page.route('/api/login', (route) => route.fulfill({ json: { email: owner } }))
+  for (const tab of [page, other]) {
+    await tab.goto('/')
+    await expect(tab.getByText('No projects yet')).toBeVisible()
+  }
+  // Replay the real browser message without depending on its format.
+  const replay = await other.evaluateHandle(() => {
+    const original = BroadcastChannel.prototype.postMessage
+    const pending: (() => void)[] = []
+    BroadcastChannel.prototype.postMessage = function (value: unknown) {
+      pending.push(() => {
+        original.call(this, value)
+      })
+      original.call(this, value)
+    }
+    return () => {
+      BroadcastChannel.prototype.postMessage = original
+      for (const send of pending) send()
+      return pending.length
+    }
+  })
+  await other.getByRole('button', { name: 'Sign out' }).click()
+  await page.getByLabel('Email').fill(owner)
+  await page.getByLabel('Password', { exact: true }).fill('example password')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  for (const tab of [page, other]) await expect(tab.getByText('No projects yet')).toBeVisible()
+  expect(await replay.evaluate((send) => send())).toBeGreaterThan(0)
+  await page.getByRole('button', { name: 'New project' }).click()
+  await expect(page.getByLabel('Project name')).toBeVisible()
+})

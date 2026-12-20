@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { IconCheck, IconPlus, IconWorld } from '@tabler/icons-vue'
-import { ApiError, requestErrorKey } from '~/shared/api'
+import { requestErrorKey } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { AppButton } from '~/shared/ui'
 import SetupSteps from '~/shared/ui/SetupSteps.vue'
@@ -25,11 +25,7 @@ function viewProjects() {
 }
 
 defineProps<{ firstVisit?: boolean }>()
-const emit = defineEmits<{ unauthenticated: [] }>()
 const { data: projects, isFetching, error, refetch } = useProjects()
-watch(error, (failure) => {
-  if (failure instanceof ApiError && failure.kind === 'unauthorized') emit('unauthenticated')
-})
 const message = computed(() => t(requestErrorKey(error.value)))
 </script>
 <template>
@@ -40,7 +36,6 @@ const message = computed(() => t(requestErrorKey(error.value)))
     @view="viewProjects"
     @cancel="creating = false"
     @created="confirm"
-    @unauthenticated="emit('unauthenticated')"
   />
   <section v-else class="projects" :class="{ confirmation: saved }">
     <div v-if="saved" class="text-center">
