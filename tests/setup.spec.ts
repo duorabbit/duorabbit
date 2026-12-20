@@ -179,7 +179,7 @@ test('setup warns before typing on remote HTTP only', async ({ page, baseURL }) 
     'http://127.1.2.3',
     'http://[::1]',
   ]) {
-    await page.goto(origin)
+    await page.goto(origin, { waitUntil: 'networkidle' })
     await expect(page.getByLabel('Email')).toBeVisible()
     await expect(page.getByText(/HTTPS.*cookie/i)).toHaveCount(
       origin === 'http://example.test' ? 1 : 0,
