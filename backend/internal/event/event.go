@@ -95,9 +95,8 @@ func New(duckdb, sqlite *sql.DB, projects *project.Service, logger *slog.Logger)
 func (s *Service) Accept(
 	ctx context.Context, projectID, pageURL, referrer string, client netip.Addr, userAgent string, now time.Time,
 ) error {
-	page, err := url.Parse(pageURL) // the scheme comes in small letters
-	if projectID == "" || err != nil || (page.Scheme != "http" && page.Scheme != "https") || page.Hostname() == "" ||
-		len(pageURL) > maxAddress || len(referrer) > maxAddress {
+	page, err := url.Parse(pageURL)
+	if projectID == "" || err != nil || !isWeb(page) || len(pageURL) > maxAddress || len(referrer) > maxAddress {
 		return ErrInvalidEvent
 	}
 	found, err := s.projects.Find(ctx, projectID)
@@ -228,13 +227,18 @@ func (s *Service) DeleteEndedSalts(ctx context.Context, now time.Time) error {
 // cameFrom is the host and the path of the page at referrer, unless it is on host.
 func cameFrom(referrer, host string) string {
 	previous, err := url.Parse(referrer)
-	if err != nil || (previous.Scheme != "http" && previous.Scheme != "https") || previous.Hostname() == "" {
+	if err != nil || !isWeb(previous) {
 		return ""
 	}
 	if from := strings.ToLower(previous.Hostname()); from != host {
 		return from + cmp.Or(previous.Path, "/")
 	}
 	return ""
+}
+
+// isWeb reports whether a parsed address is http or https and has a host. url.Parse gives the scheme in small letters.
+func isWeb(address *url.URL) bool {
+	return (address.Scheme == "http" || address.Scheme == "https") && address.Hostname() != ""
 }
 
 // browserOf is one of the names that the parser of User-Agent has for browsers. For a browser that it does not know it
