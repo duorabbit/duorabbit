@@ -38,20 +38,6 @@ const (
 	maxAddress = 2000        // bytes in the address of a page or of where the visitor came from
 )
 
-// The names of browsers and systems that the parser of User-Agent gives. For a browser that it does not know it gives
-// the whole User-Agent, or a token of it, such as MyCorpApp from MyCorpApp/user-123, and none of those may be kept.
-var (
-	browsers = []string{
-		useragent.Chrome, useragent.Firefox, useragent.Safari, useragent.MobileSafari, useragent.Edge, useragent.Opera,
-		useragent.OperaMini, useragent.OperaTouch, useragent.Vivaldi, useragent.SamsungBrowser,
-		useragent.InternetExplorer, useragent.FacebookApp, useragent.InstagramApp, useragent.TiktokApp,
-	}
-	systems = []string{
-		useragent.Windows, useragent.WindowsPhone, useragent.Android, useragent.MacOS, useragent.IOS, useragent.Linux,
-		useragent.FreeBSD, useragent.ChromeOS, useragent.BlackBerry, useragent.Harmony,
-	}
-)
-
 var (
 	ErrInvalidEvent     = errors.New("the event has no project or no address of a page")
 	ErrDomainNotAllowed = errors.New("the page is not on a domain of the project")
@@ -148,8 +134,8 @@ func (s *Service) Accept(
 		utmCampaign: validUTF8(tags.Get("utm_campaign")),
 		utmContent:  validUTF8(tags.Get("utm_content")),
 		utmTerm:     validUTF8(tags.Get("utm_term")),
-		browser:     known(agent.Name, browsers),
-		os:          known(agent.OS, systems),
+		browser:     browserOf(agent),
+		os:          systemOf(agent),
 		device:      deviceOf(agent),
 	}
 	s.mu.Lock()
@@ -251,12 +237,28 @@ func cameFrom(referrer, host string) string {
 	return ""
 }
 
-// known is name if names have it.
-func known(name string, names []string) string {
-	if slices.Contains(names, name) {
-		return name
+// browserOf is one of the names that the parser of User-Agent has for browsers. For a browser that it does not know it
+// gives the whole User-Agent, or a token of it, such as MyCorpApp from MyCorpApp/user-123, and none of those may be kept.
+func browserOf(agent useragent.UserAgent) string {
+	switch agent.Name {
+	case useragent.Chrome, useragent.Firefox, useragent.Safari, useragent.MobileSafari, useragent.Edge, useragent.Opera,
+		useragent.OperaMini, useragent.OperaTouch, useragent.Vivaldi, useragent.SamsungBrowser,
+		useragent.InternetExplorer, useragent.FacebookApp, useragent.InstagramApp, useragent.TiktokApp:
+		return agent.Name
+	default:
+		return ""
 	}
-	return ""
+}
+
+// systemOf is one of the names that the parser of User-Agent has for systems.
+func systemOf(agent useragent.UserAgent) string {
+	switch agent.OS {
+	case useragent.Windows, useragent.WindowsPhone, useragent.Android, useragent.MacOS, useragent.IOS, useragent.Linux,
+		useragent.FreeBSD, useragent.ChromeOS, useragent.BlackBerry, useragent.Harmony:
+		return agent.OS
+	default:
+		return ""
+	}
 }
 
 func deviceOf(agent useragent.UserAgent) string {
