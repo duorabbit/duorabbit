@@ -398,14 +398,35 @@ func TestDuckDBTakesNoExtensionsFromTheNetwork(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
-	// Inside one process this is the database of the program, and DuckDB refuses options that differ.
-	source := filepath.Join(dir, "duorabbit.duckdb") +
-		"?autoinstall_known_extensions=false&autoload_known_extensions=false"
-	settings := queryString(t, "duckdb", source,
+	settings := queryRunningDuckDB(t, dir,
 		"SELECT concat_ws(' ', current_setting('autoinstall_known_extensions'), current_setting('autoload_known_extensions'))")
 	if settings != "false false" {
 		t.Errorf("installing and loading of extensions are %q, want false false", settings)
 	}
+}
+
+func TestDuckDBKeepsToTheMemoryAndThreadsItWasMeasuredWith(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
+	settings := queryRunningDuckDB(t, dir, `SELECT concat_ws(' | ',
+		current_setting('memory_limit'), current_setting('threads'), current_setting('temp_directory'))`)
+	// DuckDB resolves the links in the path of its file, and on macOS the temporary directory is behind one.
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 512MB counts in units of 1000, and DuckDB shows units of 1024.
+	if want := "488.2 MiB | 2 | " + filepath.Join(resolved, "duorabbit.duckdb.tmp"); settings != want {
+		t.Errorf("the memory, the threads and the place for spilled data of DuckDB are %q, want %q", settings, want)
+	}
+}
+
+// queryRunningDuckDB reads from the database of a program that runs in this process. DuckDB opens the file
+// only once in a process and refuses options that differ from those of the program.
+func queryRunningDuckDB(t *testing.T, dir, query string) string {
+	t.Helper()
+	return queryString(t, "duckdb", filepath.Join(dir, "duorabbit.duckdb")+duckdbParams, query)
 }
 
 func TestDataDirectoryMayLookLikeAURL(t *testing.T) {
