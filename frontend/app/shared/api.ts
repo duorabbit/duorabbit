@@ -1,9 +1,6 @@
 import createClient from 'openapi-fetch'
 import type { components, paths } from '~/contract.gen'
 
-// Screens still handling raw HTTP responses use this client until they migrate.
-export const api = createClient<paths>()
-
 type Kind =
   | 'network'
   | 'offline'
@@ -79,16 +76,6 @@ let session: { signal: AbortSignal; expired: () => void } | undefined
 export function bindSession(signal: AbortSignal, expired: () => void) {
   session = { signal, expired }
 }
-
-api.use({
-  onRequest({ request }) {
-    if (session)
-      return new Request(request, { signal: AbortSignal.any([request.signal, session.signal]) })
-  },
-  onResponse({ request, response }) {
-    if (response.status === 401 && !request.signal.aborted) session?.expired()
-  },
-})
 
 const client = createClient<paths>({ mode: 'same-origin' })
 client.use({

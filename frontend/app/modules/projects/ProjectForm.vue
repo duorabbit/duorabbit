@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { IconClock } from '@tabler/icons-vue'
-import { isProject, type Project } from './project'
-import { api } from '~/shared/api'
+import type { Project } from './project'
+import { useCreateProject, UnconfirmedCreation } from './mutations'
+import { ApiError, requestErrorKey } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { AppButton, AppField } from '~/shared/ui'
 import SetupSteps from '~/shared/ui/SetupSteps.vue'
@@ -42,6 +43,7 @@ const uncertain = ref(false)
 const message = ref('')
 const alert = useTemplateRef<HTMLParagraphElement>('alert')
 const controller = new AbortController()
+const create = useCreateProject(controller.signal)
 onBeforeUnmount(() => {
   controller.abort()
 })
@@ -67,39 +69,36 @@ async function submit() {
   if (!hosts.every(validHost)) return invalid('domains', t('projects.invalidDomain'))
   const allowed_domains = [...new Set(hosts.map((host) => host.toLowerCase()))]
   if (allowed_domains.length > 20) return invalid('domains', t('projects.tooManyDomains'))
-  if (!navigator.onLine) return showError(t('errors.offline'))
   busy.value = true
-  const { signal } = controller
-  const result = await api
-    .POST('/api/projects', {
-      signal,
-      body: { name: title, description: notes, time_zone: timeZone.value, allowed_domains },
+  try {
+    const project = await create.mutateAsync({
+      name: title,
+      description: notes,
+      time_zone: timeZone.value,
+      allowed_domains,
     })
-    .catch(() => undefined)
-  busy.value = false
-  if (signal.aborted) return
-  if (result?.response.status === 201 && isProject(result.data)) {
-    emit('created', result.data)
-    return
-  }
-  // A dropped response can hide a committed write. Only a fresh list is safe to request.
-  if (!result || result.response.ok || result.response.status >= 500) {
-    uncertain.value = true
-    return showError(t('projects.uncertain'))
-  }
-  switch (result.error?.code) {
-    case 'invalid_description':
-      return invalid('description', t('projects.invalidDescription'))
-    case 'invalid_name':
-      return invalid('name', t('projects.invalidName'))
-    case 'invalid_time_zone':
-      return invalid('timeZone', t('projects.invalidZone'))
-    case 'invalid_domain':
-      return invalid('domains', t('projects.invalidDomain'))
-    case 'too_many_domains':
-      return invalid('domains', t('projects.tooManyDomains'))
-    default:
-      return showError(t('errors.server'))
+    if (!controller.signal.aborted) emit('created', project)
+  } catch (failure) {
+    busy.value = false
+    if (controller.signal.aborted) return
+    if (failure instanceof UnconfirmedCreation) {
+      uncertain.value = true
+      return showError(t('projects.uncertain'))
+    }
+    switch (failure instanceof ApiError ? failure.code : undefined) {
+      case 'invalid_description':
+        return invalid('description', t('projects.invalidDescription'))
+      case 'invalid_name':
+        return invalid('name', t('projects.invalidName'))
+      case 'invalid_time_zone':
+        return invalid('timeZone', t('projects.invalidZone'))
+      case 'invalid_domain':
+        return invalid('domains', t('projects.invalidDomain'))
+      case 'too_many_domains':
+        return invalid('domains', t('projects.tooManyDomains'))
+      default:
+        return showError(t(requestErrorKey(failure)))
+    }
   }
 }
 </script>

@@ -1,3 +1,4 @@
+import type { components } from '~/contract.gen'
 import { ApiError, request } from '../../shared/api'
 import { isProject, type Project } from './project'
 
@@ -8,4 +9,15 @@ export async function listProjects(signal: AbortSignal): Promise<Project[]> {
   if (response.status !== 200 || !Array.isArray(data) || !data.every(isProject))
     throw new ApiError('unknown', response.status)
   return data.filter((project) => project.delete_at === undefined)
+}
+
+export async function createProject(
+  body: components['schemas']['ProjectSettings'],
+  signal: AbortSignal,
+) {
+  const { data, response } = await request(signal, (api, attempt) =>
+    api.POST('/api/projects', { body, signal: attempt }),
+  )
+  if (response.status !== 201 || !isProject(data)) throw new ApiError('unknown', response.status)
+  return data
 }

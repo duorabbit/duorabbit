@@ -18,10 +18,13 @@ function confirm(project: Project) {
   creating.value = false
 }
 
-function viewProjects() {
+const checking = ref(false)
+async function checkProjects() {
   creating.value = false
-  saved.value = undefined
-  void refetch()
+  checking.value = true
+  // Cancel any list read started before the write, even with fresh cached data.
+  const result = await refetch({ cancelRefetch: true })
+  checking.value = !result.isSuccess
 }
 
 defineProps<{ firstVisit?: boolean }>()
@@ -33,7 +36,7 @@ const message = computed(() => t(requestErrorKey(error.value)))
     v-if="creating"
     :first="projects?.length === 0"
     :show-steps="!!firstVisit && !completed && projects?.length === 0"
-    @view="viewProjects"
+    @view="checkProjects"
     @cancel="creating = false"
     @created="confirm"
   />
@@ -46,7 +49,7 @@ const message = computed(() => t(requestErrorKey(error.value)))
     <template v-else>
       <div class="heading">
         <h1>{{ t('projects.title') }}</h1>
-        <AppButton v-if="projects?.length" @click="creating = true"
+        <AppButton v-if="projects?.length && !checking" @click="creating = true"
           ><IconPlus aria-hidden="true" />{{ t('projects.new') }}</AppButton
         >
       </div>
@@ -55,9 +58,11 @@ const message = computed(() => t(requestErrorKey(error.value)))
         <p role="alert">
           {{ message }} <span v-if="projects?.length">{{ t('projects.stale') }}</span>
         </p>
-        <AppButton class="mt-4" @click="refetch()">{{ t('common.retry') }}</AppButton>
+        <AppButton class="mt-4" @click="checking ? checkProjects() : refetch()">{{
+          t('common.retry')
+        }}</AppButton>
       </div>
-      <div v-else-if="projects?.length === 0" class="empty">
+      <div v-else-if="!checking && projects?.length === 0" class="empty">
         <SetupSteps v-if="firstVisit && !completed" class="justify-center" step="project" />
         <span v-else class="mark"><IconWorld aria-hidden="true" /></span>
         <h2>{{ t('projects.empty') }}</h2>
@@ -78,7 +83,7 @@ const message = computed(() => t(requestErrorKey(error.value)))
         <small>{{ project.time_zone }}</small>
       </li>
     </ul>
-    <AppButton v-if="saved" class="w-full" @click="viewProjects">{{
+    <AppButton v-if="saved" class="w-full" @click="saved = undefined">{{
       t('projects.view')
     }}</AppButton>
   </section>
