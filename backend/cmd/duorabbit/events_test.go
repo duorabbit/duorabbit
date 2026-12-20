@@ -248,7 +248,7 @@ func TestEventThatDuckDBRefusesLeavesTheRestOfTheBatch(t *testing.T) {
 		}
 		waitForTheWrite()
 		wantReply(t, request("GET", "/api/projects/"+id+"/stats?from=2000-01-01&to=2000-01-01", "", session),
-			http.StatusOK, `[{"date":"2000-01-01","pageviews":2}]`)
+			http.StatusOK, `[{"date":"2000-01-01","pageviews":2,"visitors":1}]`)
 		const refused = `level=ERROR msg="could not write every event" ` +
 			`type="*fmt.wrapError: *fmt.wrapError: *fmt.wrapErrors: *errors.errorString: *fmt.wrapError: *fmt.wrapError: *errors.errorString" ` +
 			"refused=1 discarded=0 waiting=0\n"
@@ -304,7 +304,7 @@ func TestEventsWaitWhileDuckDBRefusesThemUpTo10000(t *testing.T) {
 		waitForTheWrite()
 		wantLog(second)
 		wantReply(t, request("GET", "/api/projects/"+id+"/stats?from=2000-01-01&to=2000-01-01", "", session),
-			http.StatusOK, `[{"date":"2000-01-01","pageviews":10000}]`)
+			http.StatusOK, `[{"date":"2000-01-01","pageviews":10000,"visitors":1}]`)
 	})
 }
 
