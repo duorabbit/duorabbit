@@ -6,6 +6,9 @@ test('the root shows the dashboard and talks to its own server alone', async ({
 }) => {
   const errors: string[] = []
   page.on('console', (message) => {
+    // Chromium reports the expected response for a visitor without a session.
+    if (baseURL && message.location().url === baseURL + '/api/me' && message.text().includes('401'))
+      return
     if (message.type() === 'error') errors.push(message.text())
   })
   page.on('pageerror', (error) => errors.push(error.message))
@@ -14,7 +17,9 @@ test('the root shows the dashboard and talks to its own server alone', async ({
 
   await page.goto('/', { waitUntil: 'networkidle' })
 
-  await expect(page.getByRole('heading', { name: 'duoRabbit' })).toBeVisible()
+  await expect(
+    page.getByRole('heading', { name: /Create your account|Welcome back/ }),
+  ).toBeVisible()
   expect(errors).toEqual([])
   expect(requested.filter((url) => new URL(url).origin !== baseURL)).toEqual([])
 })
@@ -22,7 +27,9 @@ test('the root shows the dashboard and talks to its own server alone', async ({
 test('any address of the dashboard opens the application directly', async ({ page }) => {
   const response = await page.goto('/sites/example.com/settings')
   expect(response?.status()).toBe(200)
-  await expect(page.getByRole('heading', { name: 'duoRabbit' })).toBeVisible()
+  await expect(
+    page.getByRole('heading', { name: /Create your account|Welcome back/ }),
+  ).toBeVisible()
 })
 
 for (const path of ['/_nuxt/missing.js', '/_nuxt/', '/_nuxt', '/_nuxt/builds', '/_nuxt/builds/']) {

@@ -1,0 +1,11 @@
+{
+  "common.retry": "Try again",
+  "errors.offline": "You’re offline.",
+  "errors.connection": "Could not reach the server.",
+  "errors.server": "The server could not complete the request.",
+  "common.product": "duoRabbit",
+  "common.loading": "Loading…",
+  "projects.title": "Projects",
+  "account.login": "Welcome back",
+  "account.setup": "Create your account"
+}

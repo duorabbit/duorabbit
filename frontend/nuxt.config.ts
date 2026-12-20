@@ -1,11 +1,14 @@
+import en from './app/shared/en.json'
 export default defineNuxtConfig({
   compatibilityDate: '2026-12-19',
   telemetry: false,
   ssr: false,
+  imports: { scan: false },
+  components: false,
   modules: ['@nuxt/eslint'],
   // ESLint has its configuration at the root of the repository, so the generated patterns start there.
   eslint: { config: { autoInit: false, rootDir: '..' } },
-  app: { head: { title: 'duoRabbit', htmlAttrs: { lang: 'en' } } },
+  app: { head: { title: en['common.product'], htmlAttrs: { lang: 'en' } } },
   typescript: { appTsConfig: { vueCompilerOptions: { strictTemplates: true } } },
   nitro: {
     // Go embeds the build from here, so there is no copy step to forget.
