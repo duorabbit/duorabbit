@@ -209,6 +209,8 @@ func TestLogSaysNothingOfAProject(t *testing.T) {
 	request("PUT", "/"+id+"/picture", png+"secret", http.StatusNoContent)
 	request("PUT", "/"+id+"/picture", "secret", http.StatusBadRequest)
 	request("PUT", "/secret/picture", png+"secret", http.StatusNotFound)
+	request("POST", "/secret/erase", "", http.StatusNotFound)
+	request("POST", "/"+idOf(t, request("POST", "", settings, http.StatusCreated))+"/erase", "", http.StatusNoContent)
 	for _, refused := range []string{
 		strings.TrimSuffix(settings, "}"),
 		strings.Replace(settings, `"name":"secret"`, `"name":{"secret":"secret"}`, 1),
@@ -228,6 +230,7 @@ func TestLogSaysNothingOfAProject(t *testing.T) {
 	request("GET", "/"+id+"/picture", "", http.StatusInternalServerError)
 	request("PUT", "/"+id+"/picture", png+"secret", http.StatusInternalServerError)
 	request("DELETE", "/"+id+"/picture", "", http.StatusInternalServerError)
+	request("POST", "/"+id+"/erase", "", http.StatusInternalServerError)
 
 	log := p.stop()
 	wantAll(t, log, "route=/api/projects status=201", "route=/api/projects/{id} status=404",

@@ -67,6 +67,18 @@ func (q *Queries) DeletePicture(ctx context.Context, projectID string) error {
 	return err
 }
 
+const eraseProject = `-- name: EraseProject :execrows
+DELETE FROM projects WHERE id = ?
+`
+
+func (q *Queries) EraseProject(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, eraseProject, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const findPicture = `-- name: FindPicture :one
 SELECT content FROM projects LEFT JOIN project_pictures ON project_id = id WHERE id = ?
 `

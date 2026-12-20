@@ -1,14 +1,22 @@
 package main
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
+	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
+	"testing/synctest"
+	"time"
 )
 
 const unknownProject = `{"code":"project_not_found"}`
@@ -219,6 +227,167 @@ func TestChangeReplacesAllSettingsOfOneProject(t *testing.T) {
 	want(aShop())
 }
 
+func TestErasedProjectIsGoneAndTheOthersStay(t *testing.T) {
+	t.Parallel()
+	p := startProgram(t, map[string]string{}, fstest.MapFS{})
+	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
+	var ids []string
+	for range 3 {
+		id := idOf(t, call(t, "POST", p.url+"/api/projects", aShop().json(""), session))
+		wantNoContent(t, call(t, "PUT", p.url+"/api/projects/"+id+"/picture", png+id, session))
+		ids = append(ids, id)
+	}
+	erased := p.url + "/api/projects/" + ids[1]
+	wantNoContent(t, call(t, "POST", erased+"/erase", "", session))
+
+	wantReply(t, call(t, "GET", erased, "", session), http.StatusNotFound, unknownProject)
+	wantReply(t, call(t, "GET", erased+"/picture", "", session), http.StatusNotFound, unknownProject)
+	wantReply(t, call(t, "POST", erased+"/erase", "", session), http.StatusNotFound, unknownProject)
+	others := "[" + withPicture(aShop().json(ids[0])) + "," + withPicture(aShop().json(ids[2])) + "]"
+	wantReply(t, call(t, "GET", p.url+"/api/projects", "", session), http.StatusOK, others)
+	for _, id := range []string{ids[0], ids[2]} {
+		wantPicture(t, call(t, "GET", p.url+"/api/projects/"+id+"/picture", "", session), png+id, "image/png")
+	}
+}
+
+func TestErasedProjectLeavesNothingInTheFiles(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	p := startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
+	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
+	create := func(project testProject) (address, id string) {
+		id = idOf(t, call(t, "POST", p.url+"/api/projects", project.json(""), session))
+		address = p.url + "/api/projects/" + id
+		wantNoContent(t, call(t, "PUT", address+"/picture", png+strings.Repeat(project.name, 10_000), session))
+		return address, id
+	}
+	create(aShop())
+	address, id := create(testProject{
+		name: `"old name"`, description: `"old description"`, timeZone: `"UTC"`, domains: `["old.example.com"]`,
+	})
+	create(aShop())
+	changed := testProject{
+		name: `"new name"`, description: `"new description"`, timeZone: `"UTC"`, domains: `["new.example.com"]`,
+	}
+	wantReply(t, call(t, "PUT", address, changed.json(""), session), http.StatusOK, withPicture(changed.json(id)))
+	wantNoContent(t, call(t, "PUT", address+"/picture", jpeg+strings.Repeat("new picture", 10_000), session))
+
+	texts := []string{
+		id, "old name", "old description", "old.example.com", "new name", "new description", "new.example.com", "new picture",
+	}
+	for _, text := range texts {
+		if len(filesWith(t, dir, text)) == 0 {
+			t.Errorf("before the project is erased no file has %q", text)
+		}
+	}
+	wantNoContent(t, call(t, "POST", address+"/erase", "", session))
+	for _, text := range texts {
+		if files := filesWith(t, dir, text); len(files) != 0 {
+			t.Errorf("after the project is erased %q is in %v", text, files)
+		}
+	}
+}
+
+// It takes 5 seconds, the time that an erase waits for whoever reads the journal.
+func TestEraseSucceedsWhileSomeoneReadsTheJournal(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	p := startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
+	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
+	first := idOf(t, call(t, "POST", p.url+"/api/projects", aShop().json(""), session))
+	second := idOf(t, call(t, "POST", p.url+"/api/projects", aShop().json(""), session))
+	db, err := sql.Open("sqlite", filepath.Join(dir, "duorabbit.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reading, err := db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var projects int
+	if err = reading.QueryRowContext(t.Context(), "SELECT count(*) FROM projects").Scan(&projects); err != nil {
+		t.Fatal(err)
+	}
+
+	wantNoContent(t, call(t, "POST", p.url+"/api/projects/"+first+"/erase", "", session))
+	wantReply(t, call(t, "GET", p.url+"/api/projects", "", session), http.StatusOK, "["+aShop().json(second)+"]")
+	if len(filesWith(t, dir, first)) == 0 {
+		t.Error("the journal is empty, so nobody was reading it")
+	}
+	if err = errors.Join(reading.Rollback(), db.Close()); err != nil {
+		t.Fatal(err)
+	}
+	wantNoContent(t, call(t, "POST", p.url+"/api/projects/"+second+"/erase", "", session))
+	if files := filesWith(t, dir, first); len(files) != 0 {
+		t.Errorf("after the next erase the first project is still in %v", files)
+	}
+}
+
+func TestEraseGoesOnWithoutItsClient(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		data, err := openStorage(t.Context(), dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		listener := memoryListener{conns: make(chan net.Conn), closed: make(chan struct{})}
+		stop, stopped := startWithTestRoute(t, listener, slog.New(slog.DiscardHandler), data, http.NotFound)
+		client := &http.Client{Transport: &http.Transport{DialContext: listener.dial, DisableKeepAlives: true}}
+		session := sessionOf(callWith(t, client, "POST", "http://duorabbit/api/setup", setupFor, nil))
+		id := idOf(t, callWith(t, client, "POST", "http://duorabbit/api/projects", aShop().json(""), session))
+
+		blocking, err := data.sqlite.BeginTx(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn, err := listener.dial(t.Context(), "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = fmt.Fprintf(conn, "POST /api/projects/%s/erase HTTP/1.1\r\nHost: duorabbit\r\nCookie: %s\r\n\r\n",
+			id, session.Get("Cookie"))
+		synctest.Wait() // until the erase waits for the transaction
+		if err = errors.Join(err, conn.Close()); err != nil {
+			t.Error(err)
+		}
+		synctest.Wait() // until the server knows that the client is gone
+		if err = blocking.Rollback(); err != nil {
+			t.Error(err)
+		}
+		time.Sleep(time.Second) // the erase tries again after 100 ms at most
+
+		if files := filesWith(t, dir, id); len(files) != 0 {
+			t.Errorf("the project of the client that left is still in %v", files)
+		}
+		stop()
+		if err = <-stopped; err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+// Whoever erases a project must not believe that it is off the disk when it is not.
+func TestEraseThatCannotEmptyTheJournalFails(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	p := startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
+	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
+	large := idOf(t, call(t, "POST", p.url+"/api/projects", aShop().json(""), session))
+	wantNoContent(t, call(t, "PUT", p.url+"/api/projects/"+large+"/picture", sized(png, maxPicture), session))
+	project := p.url + "/api/projects/" + idOf(t, call(t, "POST", p.url+"/api/projects", aShop().json(""), session))
+	// SQLite does not write the journal to a file that has lost its end. Here that is most of the large picture.
+	changeSQLite(t, dir, "PRAGMA wal_checkpoint(TRUNCATE)")
+	if err := os.Truncate(filepath.Join(dir, "duorabbit.sqlite"), maxPicture/2); err != nil {
+		t.Fatal(err)
+	}
+
+	failed := call(t, "POST", project+"/erase", "", session)
+	wantReply(t, failed, http.StatusInternalServerError, `{"code":"internal_error"}`)
+	wantReply(t, call(t, "GET", project, "", session), http.StatusNotFound, unknownProject)
+	wantAll(t, p.stop(), `level=ERROR msg="request failed"`, "*sqlite.Error")
+}
+
 func TestUnknownProjectIsNotFound(t *testing.T) {
 	t.Parallel()
 	p := startProgram(t, map[string]string{}, fstest.MapFS{})
@@ -229,6 +398,7 @@ func TestUnknownProjectIsNotFound(t *testing.T) {
 		wantReply(t, call(t, "GET", url, "", session), http.StatusNotFound, unknownProject)
 		wantReply(t, call(t, "PUT", url, aShop().json(id), session), http.StatusNotFound, unknownProject)
 		wantReply(t, call(t, "PUT", url, `{}`, session), http.StatusBadRequest, `{"code":"invalid_name"}`)
+		wantReply(t, call(t, "POST", url+"/erase", "", session), http.StatusNotFound, unknownProject)
 		wantReply(t, call(t, "GET", url+"/picture", "", session), http.StatusNotFound, unknownProject)
 		wantReply(t, call(t, "PUT", url+"/picture", png, session), http.StatusNotFound, unknownProject)
 		wantReply(t, call(t, "PUT", url+"/picture", "", session), http.StatusBadRequest, `{"code":"invalid_picture"}`)
@@ -249,6 +419,7 @@ func TestProjectsNeedALiveSession(t *testing.T) {
 			{"POST", "/api/projects", other},
 			{"GET", "/api/projects/" + id, ""},
 			{"PUT", "/api/projects/" + id, other},
+			{"POST", "/api/projects/" + id + "/erase", ""},
 			{"GET", "/api/projects/" + id + "/picture", ""},
 			{"DELETE", "/api/projects/" + id + "/picture", ""},
 		} {
@@ -267,7 +438,9 @@ func TestPageOfAnotherOriginCannotChangeProjects(t *testing.T) {
 	other := strings.Replace(aShop().json(id), "Shop", "Other", 1)
 	for _, header := range []http.Header{{"Sec-Fetch-Site": {"cross-site"}}, {"Origin": {"https://other.example.com"}}} {
 		maps.Copy(header, session)
-		for method, path := range map[string]string{"POST": "/api/projects", "PUT": "/api/projects/" + id} {
+		for path, method := range map[string]string{
+			"/api/projects": "POST", "/api/projects/" + id: "PUT", "/api/projects/" + id + "/erase": "POST",
+		} {
 			wantReply(t, call(t, method, p.url+path, other, header), http.StatusForbidden, `{"code":"cross_origin"}`)
 		}
 	}

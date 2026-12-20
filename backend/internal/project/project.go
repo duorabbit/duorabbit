@@ -19,12 +19,13 @@ var ErrNotFound = errors.New("no such project")
 
 // Service keeps the projects in SQLite.
 type Service struct {
+	db      *sql.DB // for what sqlc does not take
 	queries *queries.Queries
 }
 
 // New needs a database with the schema of the package migrations.
 func New(db *sql.DB) *Service {
-	return &Service{queries: queries.New(db)}
+	return &Service{db: db, queries: queries.New(db)}
 }
 
 type Project struct {
@@ -96,6 +97,27 @@ func (s *Service) Change(ctx context.Context, id string, settings Settings) (Pro
 		return Project{}, fmt.Errorf("change the project: %w", err)
 	}
 	return s.Find(ctx, id)
+}
+
+// Erase removes the project and its picture for good, also from the files of the database. It fails with
+// ErrNotFound. With any other error the project can be gone and still be in those files.
+func (s *Service) Erase(ctx context.Context, id string) error {
+	// An erase goes on to its end without its client. The driver can report a DELETE as canceled after it has
+	// committed it, and then the project would stay in the journal.
+	ctx = context.WithoutCancel(ctx)
+	erased, err := s.queries.EraseProject(ctx, id)
+	if err != nil {
+		return fmt.Errorf("erase the project: %w", err)
+	}
+	if erased == 0 {
+		return ErrNotFound
+	}
+	// secure_delete wipes only the file of the database, and the journal still has all that was written. If
+	// someone reads it for 5 seconds, it stays without an error, and the next call empties it.
+	if _, err = s.db.ExecContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
+		return fmt.Errorf("empty the journal: %w", err)
+	}
+	return nil
 }
 
 func fromRow(row queries.FindProjectRow) Project {

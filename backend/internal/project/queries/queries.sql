@@ -17,6 +17,9 @@ UPDATE projects
 SET name = @name, description = @description, time_zone = @time_zone, allowed_domains = @allowed_domains
 WHERE id = @id;
 
+-- name: EraseProject :execrows
+DELETE FROM projects WHERE id = ?;
+
 -- name: SetPicture :execrows
 INSERT INTO project_pictures (project_id, content) SELECT id, @content FROM projects WHERE id = @id
 ON CONFLICT (project_id) DO UPDATE SET content = excluded.content;

@@ -131,8 +131,13 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
   hold a megabyte for each request. `readBody` in `backend/internal/server` sets both limits.
 - `operationError` in `backend/internal/server` is the one place that gives an expected error of an
   operation its status and code.
-- A request handler ends soon after the context of its request is done. A stop gives the running requests
-  8 seconds, cuts the rest off and waits one more second for their handlers before it closes the
+- An erased project must not stay on the disk. `secure_delete` in the address of the database wipes the place of
+  a deleted row, but only in the file itself. The journal next to it, `-wal`, keeps everything that was written
+  until it is emptied, so an erase ends with `PRAGMA wal_checkpoint(TRUNCATE)`. `sqlc` does not take a `PRAGMA`.
+  The call does not fail when someone reads the journal for 5 seconds: the next one empties it.
+- A request handler ends soon after the context of its request is done. The exception is an erase: it goes on
+  without its client, because half of it would leave the project in the journal. A stop gives the running
+  requests 8 seconds, cuts the rest off and waits one more second for their handlers before it closes the
   databases. If a handler is still running then, the program ends without closing them.
 - Wrap an error with what was being done: `open <file>: <cause>`. Return it up to `run`, which
   reports it once.

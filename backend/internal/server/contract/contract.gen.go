@@ -318,6 +318,9 @@ type ServerInterface interface {
 	// ChangeProject Replace all settings of a project
 	// (PUT /api/projects/{id})
 	ChangeProject(w http.ResponseWriter, r *http.Request, id ProjectId)
+	// EraseProject Erase a project at once and for good
+	// (POST /api/projects/{id}/erase)
+	EraseProject(w http.ResponseWriter, r *http.Request, id ProjectId)
 	// DeletePicture Take the picture off a project
 	// (DELETE /api/projects/{id}/picture)
 	DeletePicture(w http.ResponseWriter, r *http.Request, id ProjectId)
@@ -495,6 +498,32 @@ func (siw *ServerInterfaceWrapper) ChangeProject(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ChangeProject(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// EraseProject operation middleware
+func (siw *ServerInterfaceWrapper) EraseProject(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ProjectId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.EraseProject(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -755,6 +784,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/projects", wrapper.CreateProject)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/projects/{id}", wrapper.GetProject)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/projects/{id}", wrapper.ChangeProject)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/projects/{id}/erase", wrapper.EraseProject)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/projects/{id}/picture", wrapper.DeletePicture)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/projects/{id}/picture", wrapper.GetPicture)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/projects/{id}/picture", wrapper.SetPicture)
@@ -1152,6 +1182,39 @@ func (response ChangeProjectdefaultJSONResponse) VisitChangeProjectResponse(w ht
 	return err
 }
 
+type EraseProjectRequestObject struct {
+	Id ProjectId `json:"id"`
+}
+
+type EraseProjectResponseObject interface {
+	VisitEraseProjectResponse(w http.ResponseWriter) error
+}
+
+type EraseProject204Response struct {
+}
+
+func (response EraseProject204Response) VisitEraseProjectResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type EraseProjectdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response EraseProjectdefaultJSONResponse) VisitEraseProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type DeletePictureRequestObject struct {
 	Id ProjectId `json:"id"`
 }
@@ -1433,6 +1496,9 @@ type StrictServerInterface interface {
 	// ChangeProject Replace all settings of a project
 	// (PUT /api/projects/{id})
 	ChangeProject(ctx context.Context, request ChangeProjectRequestObject) (ChangeProjectResponseObject, error)
+	// EraseProject Erase a project at once and for good
+	// (POST /api/projects/{id}/erase)
+	EraseProject(ctx context.Context, request EraseProjectRequestObject) (EraseProjectResponseObject, error)
 	// DeletePicture Take the picture off a project
 	// (DELETE /api/projects/{id}/picture)
 	DeletePicture(ctx context.Context, request DeletePictureRequestObject) (DeletePictureResponseObject, error)
@@ -1714,6 +1780,32 @@ func (sh *strictHandler) ChangeProject(w http.ResponseWriter, r *http.Request, i
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ChangeProjectResponseObject); ok {
 		if err := validResponse.VisitChangeProjectResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// EraseProject operation middleware
+func (sh *strictHandler) EraseProject(w http.ResponseWriter, r *http.Request, id ProjectId) {
+	var request EraseProjectRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.EraseProject(ctx, request.(EraseProjectRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "EraseProject")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(EraseProjectResponseObject); ok {
+		if err := validResponse.VisitEraseProjectResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

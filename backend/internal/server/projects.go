@@ -52,6 +52,15 @@ func (a api) ChangeProject(
 	return contract.ChangeProject200JSONResponse(asContract(changed)), nil
 }
 
+func (a api) EraseProject(
+	ctx context.Context, request contract.EraseProjectRequestObject,
+) (contract.EraseProjectResponseObject, error) {
+	if err := a.projects.Erase(ctx, request.Id); err != nil {
+		return nil, fmt.Errorf("erase a project: %w", err)
+	}
+	return contract.EraseProject204Response{}, nil
+}
+
 func asContract(p project.Project) contract.Project {
 	return contract.Project{
 		Id:             p.ID,

@@ -4,7 +4,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -176,6 +178,22 @@ func changeSQLite(t *testing.T, dir, statements string) {
 	if err = errors.Join(err, db.Close()); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// filesWith names the files of SQLite in dir, the database and its journal, that have the text. Call it while the
+// program runs: a stop removes the journal.
+func filesWith(t *testing.T, dir, text string) (names []string) {
+	t.Helper()
+	for _, name := range []string{"duorabbit.sqlite", "duorabbit.sqlite-wal"} {
+		content, err := fs.ReadFile(os.DirFS(dir), name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(content), text) {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 // schemaOf lists the tables and indexes, but not those that SQLite makes for itself.

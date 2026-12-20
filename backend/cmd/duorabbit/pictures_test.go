@@ -125,9 +125,6 @@ func TestProjectTellsWhetherItHasAPicture(t *testing.T) {
 	id := idOf(t, call(t, "POST", p.url+"/api/projects", aShop().json(""), session))
 	picture := "/api/projects/" + id + "/picture"
 
-	withPicture := func(project string) string {
-		return strings.Replace(project, `"has_picture":false`, `"has_picture":true`, 1)
-	}
 	want := func(project string) {
 		t.Helper()
 		address := p.url + "/api/projects/" + id
@@ -189,6 +186,11 @@ func TestOnlyAnUploadMayBeLargeAndWaitsForTheSession(t *testing.T) {
 			wantReply(t, refused, http.StatusRequestEntityTooLarge, `{"code":"request_too_large"}`)
 		}
 	}
+}
+
+// withPicture turns the JSON of a project without a picture into that of one with a picture.
+func withPicture(project string) string {
+	return strings.Replace(project, `"has_picture":false`, `"has_picture":true`, 1)
 }
 
 // sized is a picture of that many bytes.

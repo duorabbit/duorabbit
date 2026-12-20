@@ -215,6 +215,19 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Project' }
         default: { $ref: '#/components/responses/Error' }
+  /api/projects/{id}/erase:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    post:
+      operationId: eraseProject
+      summary: Erase a project at once and for good
+      description: |
+        This cannot be undone. The settings and the picture also disappear from the files of the database.
+        After `internal_error` the project can be gone and still be in those files.
+      responses:
+        '204':
+          description: The project does not exist any more.
+        default: { $ref: '#/components/responses/Error' }
   /api/projects/{id}/picture:
     parameters:
       - $ref: '#/components/parameters/ProjectId'
