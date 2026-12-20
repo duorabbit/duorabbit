@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { IconCheck, IconPlus, IconWorld } from '@tabler/icons-vue'
-import { useQuery } from '@tanstack/vue-query'
-import { api, requestErrorKey } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import { AppButton } from '~/shared/ui'
 import SetupSteps from '~/shared/ui/SetupSteps.vue'
 
 import ProjectForm from './ProjectForm.vue'
-import { isProject, type Project } from './project'
+import { useProjects } from './queries'
+import type { Project } from './project'
 
 const creating = ref(false)
 const completed = ref(false)
@@ -18,45 +17,26 @@ function confirm(project: Project) {
   creating.value = false
 }
 
-function viewProjects() {
+const checking = ref(false)
+async function checkProjects() {
   creating.value = false
-  saved.value = undefined
-  void refetch()
+  checking.value = true
+  // Cancel any list read started before the write, even with fresh cached data.
+  const result = await refetch({ cancelRefetch: true })
+  checking.value = !result.isSuccess
 }
 
 defineProps<{ firstVisit?: boolean }>()
-const emit = defineEmits<{ unauthenticated: [] }>()
-const {
-  data: projects,
-  isFetching,
-  error,
-  refetch,
-} = useQuery({
-  queryKey: ['projects'],
-  queryFn: async ({ signal }) => {
-    if (!navigator.onLine) throw new Error('offline')
-    const { data, response } = await api.GET('/api/projects', { signal })
-    if (response.status === 401 && !signal.aborted) emit('unauthenticated')
-    if (!Array.isArray(data) || !data.every(isProject)) throw new Error()
-    return data.filter((project) => project.delete_at === undefined)
-  },
-  gcTime: 0,
-  retry: false,
-  networkMode: 'always',
-  refetchOnReconnect: false,
-  refetchOnWindowFocus: false,
-})
-const message = computed(() => t(requestErrorKey(error.value)))
+const { data: projects, isFetching, isPaused, errorKey, refetch } = useProjects()
 </script>
 <template>
   <ProjectForm
     v-if="creating"
     :first="projects?.length === 0"
     :show-steps="!!firstVisit && !completed && projects?.length === 0"
-    @view="viewProjects"
+    @view="checkProjects"
     @cancel="creating = false"
     @created="confirm"
-    @unauthenticated="emit('unauthenticated')"
   />
   <section v-else class="projects" :class="{ confirmation: saved }">
     <div v-if="saved" class="text-center">
@@ -67,16 +47,20 @@ const message = computed(() => t(requestErrorKey(error.value)))
     <template v-else>
       <div class="heading">
         <h1>{{ t('projects.title') }}</h1>
-        <AppButton v-if="projects?.length" @click="creating = true"
+        <AppButton v-if="projects?.length && !checking" @click="creating = true"
           ><IconPlus aria-hidden="true" />{{ t('projects.new') }}</AppButton
         >
       </div>
-      <p v-if="isFetching" role="status">{{ t('common.loading') }}</p>
-      <div v-else-if="error">
-        <p role="alert">{{ message }}</p>
-        <AppButton class="mt-4" @click="refetch()">{{ t('common.retry') }}</AppButton>
+      <p v-if="isFetching || isPaused" role="status">{{ t('common.loading') }}</p>
+      <div v-else-if="errorKey">
+        <p role="alert">
+          {{ t(errorKey) }} <span v-if="projects?.length">{{ t('projects.stale') }}</span>
+        </p>
+        <AppButton class="mt-4" @click="checking ? checkProjects() : refetch()">{{
+          t('common.retry')
+        }}</AppButton>
       </div>
-      <div v-else-if="projects?.length === 0" class="empty">
+      <div v-else-if="!checking && projects?.length === 0" class="empty">
         <SetupSteps v-if="firstVisit && !completed" class="justify-center" step="project" />
         <span v-else class="mark"><IconWorld aria-hidden="true" /></span>
         <h2>{{ t('projects.empty') }}</h2>
@@ -86,7 +70,7 @@ const message = computed(() => t(requestErrorKey(error.value)))
         >
       </div>
     </template>
-    <ul v-if="saved || (!isFetching && !error && projects?.length)">
+    <ul v-if="saved || projects?.length">
       <li v-for="project in saved ? [saved] : projects" :key="project.id">
         <span class="mark"><IconWorld aria-hidden="true" /></span>
         <div>
@@ -97,7 +81,7 @@ const message = computed(() => t(requestErrorKey(error.value)))
         <small>{{ project.time_zone }}</small>
       </li>
     </ul>
-    <AppButton v-if="saved" class="w-full" @click="viewProjects">{{
+    <AppButton v-if="saved" class="w-full" @click="saved = undefined">{{
       t('projects.view')
     }}</AppButton>
   </section>

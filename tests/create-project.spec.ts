@@ -11,13 +11,17 @@ const project = {
   has_picture: false,
 }
 
-async function openForm(page: Page, post: (route: Route) => Promise<void>) {
+async function openForm(
+  page: Page,
+  post: (route: Route) => Promise<void>,
+  initial: (typeof project)[] = [],
+) {
   await page.route('/api/setup', (route) => route.fulfill({ json: { needed: false } }))
   await page.route('/api/me', (route) => route.fulfill({ json: { email: 'owner@example.org' } }))
   let reads = 0
   await page.route('/api/projects', (route) =>
     route.request().method() === 'GET'
-      ? route.fulfill({ json: reads++ ? [project] : [] })
+      ? route.fulfill({ json: reads++ ? [project] : initial })
       : post(route),
   )
   await page.goto('/')
@@ -193,3 +197,123 @@ test.describe('small touch screen', () => {
     await expect(page.getByText('No projects yet')).toBeVisible()
   })
 })
+
+test('going offline between submit and the mutation leaves no write to resume', async ({
+  page,
+}) => {
+  let writes = 0
+  await openForm(page, async (route) => {
+    writes++
+    await route.abort()
+  })
+  await page.getByLabel('Project name').fill('Draft')
+  await page.locator('form').evaluate((form: HTMLFormElement) => {
+    form.requestSubmit()
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false })
+    window.dispatchEvent(new Event('offline'))
+  })
+  await expect(page.getByRole('alert')).toHaveText('You’re offline.')
+  await page.evaluate(() => {
+    Reflect.deleteProperty(navigator, 'onLine')
+    window.dispatchEvent(new Event('online'))
+  })
+  await expect(page.getByLabel('Project name')).toHaveValue('Draft')
+  await expect(page.getByRole('button', { name: 'Create project' })).toBeEnabled()
+  expect(writes).toBe(0)
+})
+
+test('confirmation starts one refresh shared with the list', async ({ page }) => {
+  await openForm(page, (route) => route.fulfill({ status: 201, json: project }))
+  let reads = 0
+  const release = Promise.withResolvers<undefined>()
+  await page.route('/api/projects', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback()
+    reads++
+    await release.promise
+    await route.fulfill({ json: [{ ...project, name: 'Updated' }] })
+  })
+  await page.getByLabel('Project name').fill('Draft')
+  await page.getByRole('button', { name: 'Create project' }).click()
+  await expect(page.getByText('Project created')).toBeVisible()
+  await expect.poll(() => reads).toBe(1)
+  await page.getByRole('button', { name: 'View projects' }).click()
+  await expect(page.getByText('No projects yet')).toHaveCount(0)
+  release.resolve(undefined)
+  await expect(page.getByRole('listitem')).toContainText('Updated')
+  expect(reads).toBe(1)
+})
+
+test('a failed check after a lost confirmation allows only a new read and ignores older reads', async ({
+  page,
+}) => {
+  const requests: string[] = []
+  const old = Promise.withResolvers<undefined>()
+  const finished = Promise.withResolvers<undefined>()
+  await openForm(
+    page,
+    async (route) => {
+      requests.push('POST')
+      if (requests.length === 1) await route.fulfill({ status: 201, json: project })
+      else await route.fulfill({ status: 201, json: { name: 'Saved' } })
+    },
+    [project],
+  )
+  await page.route('/api/projects', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback()
+    requests.push('GET')
+    if (requests.length === 2) {
+      await old.promise
+      await route.fulfill({ json: [] })
+      finished.resolve(undefined)
+    } else if (requests.length === 4) await route.fulfill({ status: 500, json: {} })
+    else await route.fulfill({ json: [{ ...project, description: 'Fresh' }] })
+  })
+  const submit = page.getByRole('button', { name: 'Create project' })
+  const view = page.getByRole('button', { name: 'View projects' })
+  const add = page.getByRole('button', { name: 'New project' })
+  await page.getByLabel('Project name').fill('First')
+  await submit.click()
+  await expect.poll(() => requests).toEqual(['POST', 'GET'])
+  await view.click()
+  await add.click()
+  await page.getByLabel('Project name').fill('Saved')
+  await submit.click()
+  await expect(page.getByRole('alert')).toContainText('Check')
+  await view.click()
+  const retry = page.getByRole('button', { name: 'Try again' })
+  await expect(retry).toBeVisible()
+  await expect(add).toHaveCount(0)
+  await retry.click()
+  await expect(page.getByText('Fresh')).toBeVisible()
+  old.resolve(undefined)
+  await finished.promise
+  await expect(add).toBeVisible()
+  await expect(page.getByText('Fresh')).toBeVisible()
+  await expect(page.getByText('Project created')).toHaveCount(0)
+  expect(requests).toEqual(['POST', 'GET', 'POST', 'GET', 'GET'])
+})
+
+for (const failure of ['timeout', 'server error'] as const) {
+  test(`a ${failure} on create requires a fresh list even with a cached empty result`, async ({
+    page,
+  }) => {
+    await page.clock.install()
+    let writes = 0
+    const release = Promise.withResolvers<undefined>()
+    await openForm(page, async (route) => {
+      writes++
+      if (failure === 'timeout') await release.promise
+      await route.fulfill({ status: 503, json: { code: 'internal_error' } })
+    })
+    await page.getByLabel('Project name').fill('Saved')
+    await page.getByRole('button', { name: 'Create project' }).click()
+    await expect.poll(() => writes).toBe(1)
+    await page.clock.fastForward(15000)
+    await expect(page.getByRole('alert')).toContainText('Check')
+    release.resolve(undefined)
+    await page.getByRole('button', { name: 'View projects' }).click()
+    await expect(page.getByRole('listitem')).toContainText('Saved')
+    await expect(page.getByText('Project created')).toHaveCount(0)
+    expect(writes).toBe(1)
+  })
+}

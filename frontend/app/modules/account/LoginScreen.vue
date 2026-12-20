@@ -1,114 +1,12 @@
 <script setup lang="ts">
-import { useQueryClient } from '@tanstack/vue-query'
-import { api, requestErrorKey } from '~/shared/api'
-import { accountError, retryAfter, t } from '~/shared/i18n'
 import { AppBrand, AppButton, AppField } from '~/shared/ui'
-import { checkSession } from './access'
 import { needsHttpsWarning } from './transport'
 import PasswordField from './PasswordField.vue'
+import { retryAfter, t } from '~/shared/i18n'
+import { useLogin } from './useLogin'
 
-const client = useQueryClient()
-const email = ref('')
-const password = ref('')
-const busy = ref(false)
-const address = useTemplateRef<{ focus(): void }>('address')
-const secret = useTemplateRef<{ focus(): void }>('secret')
-const emailError = ref('')
-const passwordError = ref('')
-const message = ref('')
-const alert = useTemplateRef<{ focus(): void }>('alert')
-async function showError(text: string) {
-  message.value = text
-  await nextTick()
-  alert.value?.focus()
-}
-const remaining = ref(0)
-let timer: number | undefined
-function startCountdown(seconds: number) {
-  const until = Date.now() + seconds * 1000
-  function tick() {
-    remaining.value = Math.max(0, Math.ceil((until - Date.now()) / 1000))
-    if (remaining.value) timer = window.setTimeout(tick, 1000)
-  }
-  tick()
-}
-const controller = new AbortController()
-const { signal } = controller
-onUnmounted(() => {
-  controller.abort()
-  window.clearTimeout(timer)
-  password.value = ''
-})
-
-const retryCheck = ref(false)
-let accepted = false
-async function confirmSession() {
-  try {
-    const access = await checkSession(signal)
-    if (signal.aborted) return
-    if (access.screen === 'login') {
-      retryCheck.value = false
-      await showError(accepted ? t('errors.sessionCookie') : t('errors.connection'))
-      return
-    }
-    client.setQueryData(['access'], access)
-  } catch (error) {
-    if (signal.aborted) return
-    retryCheck.value = true
-    return showError(t(requestErrorKey(error)))
-  }
-}
-async function submitCredentials() {
-  const login = await api
-    .POST('/api/login', {
-      body: { email: email.value, password: password.value },
-      cache: 'no-store',
-      signal,
-    })
-    .catch(() => undefined)
-  if (signal.aborted) return
-  accepted = login?.response.status === 200
-  if (!login || accepted) return confirmSession()
-  if (login.response.status === 429 && login.error?.code === 'too_many_attempts') {
-    const seconds = Number(login.response.headers.get('Retry-After'))
-    if (Number.isSafeInteger(seconds) && seconds > 0) {
-      startCountdown(seconds)
-      return
-    }
-  }
-  if (login.response.status === 401 && login.error?.code === 'invalid_credentials') {
-    passwordError.value = accountError(login.error.code)
-    return
-  }
-  return showError(t('errors.server'))
-}
-
-async function signIn() {
-  if (busy.value || remaining.value) return
-  message.value = ''
-  emailError.value = ''
-  passwordError.value = ''
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value)) {
-    emailError.value = t('errors.invalidEmail')
-    address.value?.focus()
-    return
-  }
-  if (!password.value) {
-    secret.value?.focus()
-    passwordError.value = t('errors.passwordRequired')
-    return
-  }
-  if (!navigator.onLine) return showError(t('errors.offline'))
-  busy.value = true
-  try {
-    if (retryCheck.value) await confirmSession()
-    else await submitCredentials()
-  } finally {
-    busy.value = false
-    await nextTick()
-    if (passwordError.value || remaining.value) secret.value?.focus()
-  }
-}
+const { email, password, emailError, passwordError, message, busy, remaining, retryCheck, signIn } =
+  useLogin()
 </script>
 <template>
   <div class="flex min-h-dvh">

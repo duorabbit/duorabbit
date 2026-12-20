@@ -136,10 +136,24 @@ test('a second tab learns that setup already finished and checks the shared sess
   await context.route('/api/projects', (route) => route.fulfill({ json: [] }))
   await fill(page)
   await fill(other)
-  for (const tab of [page, other]) {
-    await tab.getByRole('button', { name: 'Create account' }).click()
+  // Submit before the first tab can announce the confirmed session.
+  const release = Promise.withResolvers<undefined>()
+  await page.route(
+    '/api/me',
+    async (route) => {
+      await release.promise
+      await route.fulfill({ json: { email } })
+    },
+    { times: 1 },
+  )
+  const checking = page.waitForRequest('**/api/me')
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await checking
+  await other.getByRole('button', { name: 'Create account' }).click()
+  for (const tab of [other, page]) {
     await expect(tab.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible()
   }
+  release.resolve(undefined)
   await expect(other.getByRole('alert')).toContainText('already set up')
   expect(posts).toBe(2)
 })
@@ -263,4 +277,46 @@ test('an interrupted confirmation explains what succeeded and offers only a sess
   await expect(page.getByRole('heading', { name: 'Account created' })).toBeVisible()
   await expect(page.getByRole('alert')).toBeFocused()
   await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
+})
+
+test('a setup timeout recovers through fresh access checks without resubmitting', async ({
+  page,
+}) => {
+  await page.clock.install()
+  const methods: string[] = []
+  await page.route('/api/setup', (route) => {
+    const method = route.request().method()
+    methods.push(method)
+    if (method === 'POST') return
+    if (methods.length === 3) return route.abort()
+    return route.fulfill({ json: { needed: methods.length === 1 } })
+  })
+  await page.route('/api/me', (route) => route.fulfill({ json: { email } }))
+  await page.route('/api/projects', (route) => route.fulfill({ json: [] }))
+  await fill(page)
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect.poll(() => methods).toEqual(['GET', 'POST'])
+  await page.clock.fastForward(15000)
+  await expect(page.getByRole('alert')).toBeFocused()
+  await page.clock.fastForward(60000)
+  expect(methods).toEqual(['GET', 'POST', 'GET'])
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible()
+  expect(methods).toEqual(['GET', 'POST', 'GET', 'GET'])
+})
+
+test('a setup timeout keeps the draft when the server still needs an owner', async ({ page }) => {
+  await page.clock.install()
+  let posts = 0
+  await page.route('/api/setup', (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { needed: true } })
+    posts++
+  })
+  await fill(page)
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect.poll(() => posts).toBe(1)
+  await page.clock.fastForward(15000)
+  await expect(page.getByRole('alert')).toHaveText('The request timed out.')
+  await expect(page.getByLabel('Password', { exact: true })).toHaveValue(password)
+  expect(posts).toBe(1)
 })

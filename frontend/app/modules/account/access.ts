@@ -1,87 +1,165 @@
-import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { api, requestErrorKey } from '~/shared/api'
+import { onlineManager, useQuery, useQueryClient } from '@tanstack/vue-query'
+import { ApiError, requestErrorKey, bindSession } from '~/shared/api'
+import { getSetup, getMe } from './requests'
+import { t } from '~/shared/i18n'
+import { coordinateSession } from './generation'
+import { accountKeys } from './keys'
 
-export async function checkSession(signal: AbortSignal) {
-  const me = await api.GET('/api/me', { signal, cache: 'no-store' })
-  if (me.response.status === 401) return { screen: 'login' } as { screen: 'login'; notice?: string }
-  if (me.response.status !== 200 || typeof me.data?.email !== 'string' || !me.data.email)
-    throw new Error()
-  const projects: {
-    screen: 'projects'
-    user: NonNullable<typeof me.data>
-    firstVisit?: boolean
-    notice?: string
-  } = { screen: 'projects', user: me.data }
-  return projects
+type Session =
+  | { screen: 'login'; notice?: string }
+  | {
+      screen: 'projects'
+      user: Awaited<ReturnType<typeof getMe>>
+      firstVisit?: boolean
+      notice?: string
+    }
+
+export async function checkSession(signal: AbortSignal): Promise<Session> {
+  try {
+    return { screen: 'projects', user: await getMe(signal) }
+  } catch (error) {
+    if (error instanceof ApiError && error.kind === 'unauthorized') return { screen: 'login' }
+    throw error
+  }
 }
 
 export async function checkAccess(signal: AbortSignal) {
-  if (!navigator.onLine) throw new Error('offline')
-  const setup = await api.GET('/api/setup', { signal })
-  if (setup.data?.needed === true) return { screen: 'setup' } as const
-  if (setup.data?.needed !== false) throw new Error()
+  const setup = await getSetup(signal)
+  if (setup.needed) return { screen: 'setup' } as const
   return checkSession(signal)
+}
+
+const actions: InjectionKey<{ confirm: (access: Session) => void; logout: () => void }> = Symbol()
+
+export function useSessionActions() {
+  const session = inject(actions)
+  if (!session) throw new Error('Missing session provider')
+  return session
 }
 
 export function useAccess() {
   const client = useQueryClient()
-  const channel = new BroadcastChannel('duorabbit-session')
   const session = ref(0)
-  function endSession() {
-    clearSession()
-    channel.postMessage('signed-out')
+  const channel = coordinateSession(() => {
+    reset()
+    void client.resetQueries({ queryKey: accountKeys.access() })
+  }, clearSession)
+  let controller = createSessionController()
+  function createSessionController() {
+    const next = new AbortController()
+    bindSession(next.signal, () => {
+      endSession(true)
+    })
+    return next
   }
-  channel.onmessage = ({ data }) => {
-    if (data === 'signed-out') clearSession()
+  function endSession(expired: boolean) {
+    channel.logout(expired)
+    clearSession(expired)
   }
-  function clearSession() {
-    void client.cancelQueries({ queryKey: ['access'] })
+  function clearSession(expired: boolean) {
+    reset()
+    client.setQueryData(accountKeys.access(), {
+      screen: 'login',
+      notice: expired ? t('account.expired') : undefined,
+    })
+  }
+  function reset() {
+    waiting.value = false
+    void client.cancelQueries({ queryKey: accountKeys.access() })
     clearPrivateData()
-    client.setQueryData(['access'], { screen: 'login' })
   }
+  provide(actions, {
+    confirm(access) {
+      if (access.screen === 'projects') {
+        reset()
+        channel.login()
+      }
+      client.setQueryData(accountKeys.access(), access)
+    },
+    logout: () => {
+      endSession(false)
+    },
+  })
   function clearPrivateData() {
+    controller.abort()
+    controller = createSessionController()
+    client.getMutationCache().clear()
     // Remount even an open login form to abort a pending confirmation.
     session.value++
-    client.removeQueries({ predicate: (query) => query.queryKey[0] !== 'access' })
+    client.removeQueries({ predicate: (query) => query.queryKey[0] !== accountKeys.all[0] })
   }
   const query = useQuery({
-    queryKey: ['access'],
-    queryFn: async ({ signal }) => {
-      const previous = client.getQueryData<Awaited<ReturnType<typeof checkAccess>>>(['access'])
-      const current = await checkAccess(signal)
-      signal.throwIfAborted()
-      if (previous?.screen === 'projects') {
-        if (current.screen !== 'projects') {
-          clearPrivateData()
-          channel.postMessage('signed-out')
-        } else if (current.user.email !== previous.user.email) clearPrivateData()
-        else if (previous.firstVisit) current.firstVisit = true
-      }
-      return current
-    },
+    queryKey: accountKeys.access(),
+    staleTime: 0,
     gcTime: 0,
     networkMode: 'always',
     retry: false,
     refetchOnReconnect: false,
     refetchOnWindowFocus: false,
+    queryFn: async ({ signal }) => {
+      const previous = client.getQueryData<Awaited<ReturnType<typeof checkAccess>>>(
+        accountKeys.access(),
+      )
+      const current = await checkAccess(signal)
+      signal.throwIfAborted()
+      if (previous?.screen === 'projects') {
+        if (current.screen !== 'projects') {
+          clearPrivateData()
+          channel.logout(true)
+          if (current.screen === 'login') current.notice = t('account.expired')
+        } else if (current.user.email !== previous.user.email) {
+          clearPrivateData()
+          channel.login()
+        } else if (previous.firstVisit) current.firstVisit = true
+      }
+      return current
+    },
   })
+  const online = ref(navigator.onLine)
   const hidden = ref(document.hidden)
   const suspended = ref(false)
+  const waiting = ref(false)
+  // Keep forms mounted across history checks so drafts and countdowns survive.
   const masked = computed(
-    () => query.data.value?.screen === 'projects' && (hidden.value || query.isFetching.value),
+    () =>
+      !!query.data.value &&
+      (suspended.value ||
+        query.isFetching.value ||
+        query.isError.value ||
+        (query.data.value.screen === 'projects' && (hidden.value || waiting.value))),
   )
+  // Reconnecting must not resume stale reads or paused retries before access is verified.
+  onlineManager.setEventListener((setOnline) =>
+    watchEffect(() => {
+      setOnline(online.value && !masked.value && query.data.value?.screen === 'projects')
+    }),
+  )
+  function connectivityChanged() {
+    online.value = navigator.onLine
+    if (online.value && waiting.value) resume()
+  }
   function visibilityChanged() {
     hidden.value = document.hidden
-    if (!hidden.value && query.data.value?.screen === 'projects') resume()
+    if (query.data.value?.screen !== 'projects') return
+    // A pending check belongs to the previous visit and cannot authorize the next one.
+    if (hidden.value) void client.cancelQueries({ queryKey: accountKeys.access() })
+    else resume()
   }
   function suspend() {
     suspended.value = true
   }
   function resume() {
-    void query.refetch()
     suspended.value = false
+    if (hidden.value || query.isError.value || query.isFetching.value) return
+    waiting.value = !navigator.onLine
+    if (!waiting.value) retry()
+  }
+  function retry() {
+    void query.refetch({ cancelRefetch: false })
   }
   onMounted(() => {
+    window.addEventListener('online', connectivityChanged)
+    window.addEventListener('offline', connectivityChanged)
     document.addEventListener('visibilitychange', visibilityChanged)
     window.addEventListener('pagehide', suspend)
     window.addEventListener('popstate', resume)
@@ -91,18 +169,18 @@ export function useAccess() {
     if (event.persisted) resume()
   }
   onUnmounted(() => {
+    controller.abort()
     channel.close()
+    window.removeEventListener('online', connectivityChanged)
+    window.removeEventListener('offline', connectivityChanged)
     document.removeEventListener('visibilitychange', visibilityChanged)
     window.removeEventListener('pagehide', suspend)
     window.removeEventListener('popstate', resume)
     window.removeEventListener('pageshow', restore)
   })
 
-  const access = computed(() => {
-    if (suspended.value || (query.isFetching.value && !masked.value)) return
-    const error = query.error.value
-    if (!error) return query.data.value
-    return { screen: 'error', message: requestErrorKey(error) } as const
-  })
-  return { access, masked, session, endSession, retry: resume }
+  const error = computed(() =>
+    query.isError.value && !query.isFetching.value ? requestErrorKey(query.error.value) : undefined,
+  )
+  return { access: query.data, masked, session, retry, online, error }
 }
