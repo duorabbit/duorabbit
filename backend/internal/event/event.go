@@ -57,9 +57,9 @@ type pageview struct {
 // New needs DuckDB with the schema of the package migrations. Write has to run for the events to reach it.
 func New(duckdb *sql.DB, projects *project.Service, logger *slog.Logger) *Service {
 	return &Service{
-		duckdb:   duckdb,
-		projects: projects,
-		logger:   logger,
+		duckdb:    duckdb,
+		projects:  projects,
+		logger:    logger,
 		mu:        sync.Mutex{},
 		buffer:    nil,
 		writing:   0,
@@ -183,15 +183,18 @@ func (s *Service) write(ctx context.Context, last bool) (failed bool) {
 	if err == nil && refused+discarded+waiting == 0 {
 		return false
 	}
-	message, fields := "could not write every event", []any{"refused", refused, "discarded", discarded, "waiting", waiting}
-	if last {
-		message, fields = "lost the events that DuckDB did not take", []any{"count", refused + discarded + waiting}
-	}
+	var fields []any
 	if cause := cmp.Or(err, refusal); cause != nil {
 		// The text of an error of DuckDB can quote a row.
-		fields = append([]any{"type", errtype.Of(cause)}, fields...)
+		fields = []any{"type", errtype.Of(cause)}
 	}
-	s.logger.ErrorContext(ctx, message, fields...)
+	if last {
+		s.logger.ErrorContext(ctx, "lost the events that DuckDB did not take",
+			append(fields, "count", refused+discarded+waiting)...)
+	} else {
+		s.logger.ErrorContext(ctx, "could not write every event",
+			append(fields, "refused", refused, "discarded", discarded, "waiting", waiting)...)
+	}
 	return err != nil
 }
 
@@ -209,24 +212,24 @@ func (s *Service) append(ctx context.Context, batch []pageview) (kept []pageview
 		if !ok {
 			return fmt.Errorf("the connection is a %T", raw)
 		}
-		appender, err := duckdb.NewAppenderFromConn(connection, "", "events")
-		if err != nil {
-			return fmt.Errorf("begin to append events: %w", err)
+		appender, beginErr := duckdb.NewAppenderFromConn(connection, "", "events")
+		if beginErr != nil {
+			return fmt.Errorf("begin to append events: %w", beginErr)
 		}
 		kept = make([]pageview, 0, len(batch))
 		for _, e := range batch {
 			// The visitor is not counted yet, and the rest of the columns is unknown.
-			err = appender.AppendRow(e.project, e.time, uint64(0), e.hostname, e.path,
+			rowErr := appender.AppendRow(e.project, e.time, uint64(0), e.hostname, e.path,
 				nil, nil, nil, nil, nil, nil, nil, nil, nil)
-			if err != nil {
+			if rowErr != nil {
 				// The Appender leaves out only this row and goes on.
-				refusal = cmp.Or(refusal, fmt.Errorf("append an event: %w", err))
+				refusal = cmp.Or(refusal, fmt.Errorf("append an event: %w", rowErr))
 				continue
 			}
 			kept = append(kept, e)
 		}
-		if err = appender.CloseWithCancel(ctx); err != nil {
-			return fmt.Errorf("write the events: %w", err)
+		if closeErr := appender.CloseWithCancel(ctx); closeErr != nil {
+			return fmt.Errorf("write the events: %w", closeErr)
 		}
 		return nil
 	})

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 	"testing/synctest"
@@ -220,7 +221,7 @@ func TestEventThatDuckDBRefusesLeavesTheRestOfTheBatch(t *testing.T) {
 func TestEventsWaitWhileDuckDBRefusesThemUpTo10000(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		var log bytes.Buffer
+		var log sharedLog
 		request, data := startWithStorage(t, &log)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		id := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
@@ -265,6 +266,24 @@ func TestEventsWaitWhileDuckDBRefusesThemUpTo10000(t *testing.T) {
 		wantReply(t, request("GET", "/api/projects/"+id+"/stats?from=2000-01-01&to=2000-01-01", "", session),
 			http.StatusOK, `[{"date":"2000-01-01","pageviews":10000}]`)
 	})
+}
+
+// sharedLog is a log that the test reads while the server can still write to it.
+type sharedLog struct {
+	mu    sync.Mutex
+	lines bytes.Buffer
+}
+
+func (l *sharedLog) Write(line []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.lines.Write(line) //nolint:wrapcheck // passes on the result of what it wraps
+}
+
+func (l *sharedLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.lines.String()
 }
 
 func TestStopLogsTheEventsThatDuckDBDidNotTake(t *testing.T) {
