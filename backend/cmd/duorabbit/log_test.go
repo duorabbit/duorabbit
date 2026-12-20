@@ -186,6 +186,48 @@ func TestLogSaysNothingOfAnAccount(t *testing.T) {
 	}
 }
 
+func TestLogSaysNothingOfAProject(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	p := startProgram(t, map[string]string{"DATA_DIR": dir, "LOG_LEVEL": "debug"}, fstest.MapFS{})
+	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
+	request := func(method, path, body string, want int) reply {
+		got := call(t, method, p.url+"/api/projects"+path, body, session)
+		if got.status != want {
+			t.Errorf("%s = %d %s, want %d", got.request, got.status, got.body, want)
+		}
+		return got
+	}
+	const settings = `{"name":"secret","description":"secret","time_zone":"UTC","allowed_domains":["secret.example.com"]}`
+	id := idOf(t, request("POST", "", settings, http.StatusCreated))
+	request("GET", "", "", http.StatusOK)
+	request("GET", "/"+id, "", http.StatusOK)
+	request("PUT", "/"+id, settings, http.StatusOK)
+	request("GET", "/secret", "", http.StatusNotFound)
+	request("PUT", "/secret", settings, http.StatusNotFound)
+	for _, refused := range []string{
+		strings.TrimSuffix(settings, "}"),
+		strings.Replace(settings, `"name":"secret"`, `"name":{"secret":"secret"}`, 1),
+		strings.Replace(settings, `"name":"secret"`, `"name":"secret\n"`, 1),
+		strings.Replace(settings, `"description":"secret"`, `"description":"secret\r"`, 1),
+		strings.Replace(settings, "UTC", "secret", 1),
+		strings.Replace(settings, "secret.example.com", "https://secret.example.com", 1),
+	} {
+		request("POST", "", refused, http.StatusBadRequest)
+		request("PUT", "/"+id, refused, http.StatusBadRequest)
+	}
+	changeSQLite(t, dir, "DROP TABLE project_pictures; DROP TABLE projects")
+	request("GET", "", "", http.StatusInternalServerError)
+	request("POST", "", settings, http.StatusInternalServerError)
+	request("GET", "/"+id, "", http.StatusInternalServerError)
+	request("PUT", "/"+id, settings, http.StatusInternalServerError)
+
+	log := p.stop()
+	wantAll(t, log, "route=/api/projects status=201", "route=/api/projects/{id} status=404",
+		"route=/api/projects/{id} status=500", "*sqlite.Error")
+	wantNone(t, log, "secret", id)
+}
+
 func TestPanicFailsOnlyItsOwnRequest(t *testing.T) {
 	t.Parallel()
 	for name, test := range map[string]struct {

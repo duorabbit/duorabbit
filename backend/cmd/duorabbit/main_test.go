@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/duorabbit/duorabbit/backend/internal/account"
+	"github.com/duorabbit/duorabbit/backend/internal/project"
 	"github.com/duorabbit/duorabbit/backend/internal/server"
 )
 
@@ -617,7 +618,8 @@ func startWithTestRoute(
 	t *testing.T, listener net.Listener, logger *slog.Logger, data storage, route http.HandlerFunc,
 ) (stop context.CancelFunc, stopped <-chan error) {
 	t.Helper()
-	router, err := server.NewRouter("v1.2.3", account.New(data.sqlite), fstest.MapFS{}, slog.New(slog.DiscardHandler))
+	router, err := server.NewRouter("v1.2.3", account.New(data.sqlite), project.New(data.sqlite), fstest.MapFS{},
+		slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -12,12 +12,14 @@ import (
 	"time"
 
 	"github.com/duorabbit/duorabbit/backend/internal/account"
+	"github.com/duorabbit/duorabbit/backend/internal/project"
 	"github.com/duorabbit/duorabbit/backend/internal/server/contract"
 )
 
 type api struct {
 	version  string
 	accounts *account.Service
+	projects *project.Service
 }
 
 // now is the only clock of the API: everything below it takes the time as a parameter.
@@ -122,6 +124,18 @@ func operationError(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusBadRequest, contract.SamePassword)
 	case errors.Is(err, account.ErrWeakPassword):
 		writeError(w, http.StatusBadRequest, contract.WeakPassword)
+	case errors.Is(err, project.ErrNotFound):
+		writeError(w, http.StatusNotFound, contract.ProjectNotFound)
+	case errors.Is(err, project.ErrInvalidName):
+		writeError(w, http.StatusBadRequest, contract.InvalidName)
+	case errors.Is(err, project.ErrInvalidDescription):
+		writeError(w, http.StatusBadRequest, contract.InvalidDescription)
+	case errors.Is(err, project.ErrInvalidTimeZone):
+		writeError(w, http.StatusBadRequest, contract.InvalidTimeZone)
+	case errors.Is(err, project.ErrInvalidDomain):
+		writeError(w, http.StatusBadRequest, contract.InvalidDomain)
+	case errors.Is(err, project.ErrTooManyDomains):
+		writeError(w, http.StatusBadRequest, contract.TooManyDomains)
 	default:
 		panic(err)
 	}

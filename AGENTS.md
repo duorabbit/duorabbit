@@ -35,6 +35,8 @@ backend/                the Go module
     contract/           the Go code generated from the contract
   internal/account/     users, passwords and sessions: their rules and their rows in SQLite
     queries/            the SQL for those rows and the Go code generated from it
+  internal/project/     projects, the places that events will go to: their rules and their rows in SQLite
+    queries/            the SQL for those rows and the Go code generated from it
   internal/migrations/  the schema of SQLite: numbered SQL files and the function that applies them
   internal/ui/          embeds dist/, where the builds put the dashboard and the tracker
 frontend/               the dashboard, a workspace of the root package.json
@@ -116,6 +118,8 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
 - The queries of SQLite are in files such as `backend/internal/account/queries/queries.sql`. After a change
   there or in a migration run `make generate`. `sqlc` does not find every mistake, for example a wrong column
   after `ON CONFLICT`, so a test has to run each query. In a transaction use only the queries of `WithTx`.
+  With `RETURNING *` next to a computed column it even generates code that reads the columns in the wrong
+  order: list them there.
 - Change the API in `api/openapi.yaml` first, then run `make generate`: the compilers show the code
   that does not fit any more. An error is a body with the single field `code`, and every code is in the
   contract.
@@ -166,9 +170,10 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
 ## Logs
 
 The product promises anonymity, and the logs keep that promise at every level, `debug` included. A log
-line never holds the IP address of a client, the email address of a user, `User-Agent`, `Referer`, the
-path or parameters of a request, its headers, cookies or body. Log the pattern of the route instead of
-the path. The text of an error or a panic can quote a request too, so check it before you log it.
+line never holds the IP address of a client, the email address of a user, the name, description, domains or
+identifier of a project, `User-Agent`, `Referer`, the path or parameters of a request, its headers, cookies
+or body. Log the pattern of the route instead of the path. The text of an error or a panic can quote a
+request too, so check it before you log it.
 
 - `server.Supervise` writes the line of each request: method, route, status, duration. A method that HTTP
   does not know is `OTHER`. `unmatched` is an address that the router does not match and every `CONNECT`.

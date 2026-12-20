@@ -20,13 +20,19 @@ const (
 	CrossOrigin        ErrorCode = "cross_origin"
 	InternalError      ErrorCode = "internal_error"
 	InvalidCredentials ErrorCode = "invalid_credentials"
+	InvalidDescription ErrorCode = "invalid_description"
+	InvalidDomain      ErrorCode = "invalid_domain"
 	InvalidEmail       ErrorCode = "invalid_email"
+	InvalidName        ErrorCode = "invalid_name"
 	InvalidPassword    ErrorCode = "invalid_password"
 	InvalidRequest     ErrorCode = "invalid_request"
+	InvalidTimeZone    ErrorCode = "invalid_time_zone"
+	ProjectNotFound    ErrorCode = "project_not_found"
 	RequestTooLarge    ErrorCode = "request_too_large"
 	RouteNotFound      ErrorCode = "route_not_found"
 	SamePassword       ErrorCode = "same_password"
 	TooManyAttempts    ErrorCode = "too_many_attempts"
+	TooManyDomains     ErrorCode = "too_many_domains"
 	Unauthenticated    ErrorCode = "unauthenticated"
 	WeakPassword       ErrorCode = "weak_password"
 	WrongPassword      ErrorCode = "wrong_password"
@@ -43,11 +49,21 @@ func (e ErrorCode) Valid() bool {
 		return true
 	case InvalidCredentials:
 		return true
+	case InvalidDescription:
+		return true
+	case InvalidDomain:
+		return true
 	case InvalidEmail:
+		return true
+	case InvalidName:
 		return true
 	case InvalidPassword:
 		return true
 	case InvalidRequest:
+		return true
+	case InvalidTimeZone:
+		return true
+	case ProjectNotFound:
 		return true
 	case RequestTooLarge:
 		return true
@@ -56,6 +72,8 @@ func (e ErrorCode) Valid() bool {
 	case SamePassword:
 		return true
 	case TooManyAttempts:
+		return true
+	case TooManyDomains:
 		return true
 	case Unauthenticated:
 		return true
@@ -92,6 +110,7 @@ type Error struct {
 	// - `too_many_attempts` (429): too many wrong passwords for this address. `Retry-After` tells when
 	//   to try again.
 	// - `already_set_up` (409): the first user exists.
+	// - `project_not_found` (404): no project has this identifier.
 	// - `invalid_email` (400): not a plain ASCII address with a dot in its domain, or longer than
 	//   254 characters.
 	// - `invalid_password` (400): not 8 to 128 characters, or one of them is not printable ASCII.
@@ -99,6 +118,16 @@ type Error struct {
 	// - `same_password` (400): the new password is the current one.
 	// - `weak_password` (400): too easy to guess for someone who knows the address. Only the first 40
 	//   characters count.
+	// - `invalid_name` (400): empty, longer than 100 characters, or with a line break or another control
+	//   character.
+	// - `invalid_description` (400): longer than 500 characters, or with a control character other than
+	//   a line break or a tab. A `\r` without `\n` is one.
+	// - `invalid_time_zone` (400): not a name from the IANA database, such as `Europe/Kyiv` or `UTC`. An
+	//   offset such as `+02:00` is none.
+	// - `invalid_domain` (400): not a bare host name in ASCII of at most 253 characters, 63 in each part
+	//   between the dots. `localhost` and an IPv4 address are fine; a scheme, a port, a path, `*.` and a
+	//   dot at the end are not.
+	// - `too_many_domains` (400): more than 20 different domains.
 	// - `internal_error` (500): the server failed.
 	Code ErrorCode `json:"code"`
 }
@@ -114,6 +143,7 @@ type Error struct {
 //   - `too_many_attempts` (429): too many wrong passwords for this address. `Retry-After` tells when
 //     to try again.
 //   - `already_set_up` (409): the first user exists.
+//   - `project_not_found` (404): no project has this identifier.
 //   - `invalid_email` (400): not a plain ASCII address with a dot in its domain, or longer than
 //     254 characters.
 //   - `invalid_password` (400): not 8 to 128 characters, or one of them is not printable ASCII.
@@ -121,6 +151,16 @@ type Error struct {
 //   - `same_password` (400): the new password is the current one.
 //   - `weak_password` (400): too easy to guess for someone who knows the address. Only the first 40
 //     characters count.
+//   - `invalid_name` (400): empty, longer than 100 characters, or with a line break or another control
+//     character.
+//   - `invalid_description` (400): longer than 500 characters, or with a control character other than
+//     a line break or a tab. A `\r` without `\n` is one.
+//   - `invalid_time_zone` (400): not a name from the IANA database, such as `Europe/Kyiv` or `UTC`. An
+//     offset such as `+02:00` is none.
+//   - `invalid_domain` (400): not a bare host name in ASCII of at most 253 characters, 63 in each part
+//     between the dots. `localhost` and an IPv4 address are fine; a scheme, a port, a path, `*.` and a
+//     dot at the end are not.
+//   - `too_many_domains` (400): more than 20 different domains.
 //   - `internal_error` (500): the server failed.
 type ErrorCode string
 
@@ -131,6 +171,61 @@ type PasswordChange struct {
 
 	// NewPassword Taken exactly as it is, with the spaces around it.
 	NewPassword string `json:"new_password"`
+}
+
+// Project defines model for Project.
+type Project struct {
+	// AllowedDomains The sites that may send events, each together with its subdomains. An empty list allows every
+	// site. Spaces around a domain, capital letters and repetitions are removed. A domain in another
+	// alphabet needs its `xn--` form.
+	//
+	//
+	// Example: ["example.com"]
+	AllowedDomains []string `json:"allowed_domains"`
+
+	// Description Plain text without spaces around it. A line ends with `\n`, and `\r\n` turns into that.
+	Description string `json:"description"`
+
+	// Id 12 characters, small Latin letters and digits from 2 to 7. The server chooses it, and it
+	// never changes.
+	//
+	//
+	// Example: k3v5x2mq7tbz
+	Id string `json:"id"`
+
+	// Name Without spaces around it. Two projects may have the same one.
+	//
+	// Example: Our shop
+	Name string `json:"name"`
+
+	// TimeZone A name from the IANA database. The days of the project begin at midnight there.
+	//
+	// Example: Europe/Kyiv
+	TimeZone string `json:"time_zone"`
+}
+
+// ProjectSettings defines model for ProjectSettings.
+type ProjectSettings struct {
+	// AllowedDomains The sites that may send events, each together with its subdomains. An empty list allows every
+	// site. Spaces around a domain, capital letters and repetitions are removed. A domain in another
+	// alphabet needs its `xn--` form.
+	//
+	//
+	// Example: ["example.com"]
+	AllowedDomains []string `json:"allowed_domains"`
+
+	// Description Plain text without spaces around it. A line ends with `\n`, and `\r\n` turns into that.
+	Description string `json:"description"`
+
+	// Name Without spaces around it. Two projects may have the same one.
+	//
+	// Example: Our shop
+	Name string `json:"name"`
+
+	// TimeZone A name from the IANA database. The days of the project begin at midnight there.
+	//
+	// Example: Europe/Kyiv
+	TimeZone string `json:"time_zone"`
 }
 
 // Setup defines model for Setup.
@@ -169,6 +264,12 @@ type LogInJSONRequestBody = Credentials
 // ChangePasswordJSONRequestBody defines body for ChangePassword for application/json ContentType.
 type ChangePasswordJSONRequestBody = PasswordChange
 
+// CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
+type CreateProjectJSONRequestBody = ProjectSettings
+
+// ChangeProjectJSONRequestBody defines body for ChangeProject for application/json ContentType.
+type ChangeProjectJSONRequestBody = ProjectSettings
+
 // SetUpJSONRequestBody defines body for SetUp for application/json ContentType.
 type SetUpJSONRequestBody = Credentials
 
@@ -186,6 +287,18 @@ type ServerInterface interface {
 	// ChangePassword Change the password and end every other session
 	// (POST /api/password)
 	ChangePassword(w http.ResponseWriter, r *http.Request)
+	// ListProjects All projects, in the order of their creation
+	// (GET /api/projects)
+	ListProjects(w http.ResponseWriter, r *http.Request)
+	// CreateProject Create a project
+	// (POST /api/projects)
+	CreateProject(w http.ResponseWriter, r *http.Request)
+	// GetProject One project
+	// (GET /api/projects/{id})
+	GetProject(w http.ResponseWriter, r *http.Request, id string)
+	// ChangeProject Replace all settings of a project
+	// (PUT /api/projects/{id})
+	ChangeProject(w http.ResponseWriter, r *http.Request, id string)
 	// GetSetup Whether the server still needs its first user
 	// (GET /api/setup)
 	GetSetup(w http.ResponseWriter, r *http.Request)
@@ -274,6 +387,86 @@ func (siw *ServerInterfaceWrapper) ChangePassword(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ChangePassword(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListProjects operation middleware
+func (siw *ServerInterfaceWrapper) ListProjects(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListProjects(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateProject operation middleware
+func (siw *ServerInterfaceWrapper) CreateProject(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateProject(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetProject operation middleware
+func (siw *ServerInterfaceWrapper) GetProject(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetProject(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ChangeProject operation middleware
+func (siw *ServerInterfaceWrapper) ChangeProject(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ChangeProject(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -452,6 +645,10 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/logout", wrapper.LogOut)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/me", wrapper.GetMe)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/password", wrapper.ChangePassword)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/projects", wrapper.ListProjects)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/projects", wrapper.CreateProject)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/projects/{id}", wrapper.GetProject)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/projects/{id}", wrapper.ChangeProject)
 
 	return m
 }
@@ -690,6 +887,162 @@ func (response ChangePassworddefaultJSONResponse) VisitChangePasswordResponse(w 
 	return err
 }
 
+type ListProjectsRequestObject struct {
+}
+
+type ListProjectsResponseObject interface {
+	VisitListProjectsResponse(w http.ResponseWriter) error
+}
+
+type ListProjects200JSONResponse []Project
+
+func (response ListProjects200JSONResponse) VisitListProjectsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListProjectsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListProjectsdefaultJSONResponse) VisitListProjectsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateProjectRequestObject struct {
+	Body *CreateProjectJSONRequestBody
+}
+
+type CreateProjectResponseObject interface {
+	VisitCreateProjectResponse(w http.ResponseWriter) error
+}
+
+type CreateProject201JSONResponse Project
+
+func (response CreateProject201JSONResponse) VisitCreateProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateProjectdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateProjectdefaultJSONResponse) VisitCreateProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectRequestObject struct {
+	Id string `json:"id"`
+}
+
+type GetProjectResponseObject interface {
+	VisitGetProjectResponse(w http.ResponseWriter) error
+}
+
+type GetProject200JSONResponse Project
+
+func (response GetProject200JSONResponse) VisitGetProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetProjectdefaultJSONResponse) VisitGetProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ChangeProjectRequestObject struct {
+	Id   string `json:"id"`
+	Body *ChangeProjectJSONRequestBody
+}
+
+type ChangeProjectResponseObject interface {
+	VisitChangeProjectResponse(w http.ResponseWriter) error
+}
+
+type ChangeProject200JSONResponse Project
+
+func (response ChangeProject200JSONResponse) VisitChangeProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ChangeProjectdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ChangeProjectdefaultJSONResponse) VisitChangeProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetSetupRequestObject struct {
 }
 
@@ -833,6 +1186,18 @@ type StrictServerInterface interface {
 	// ChangePassword Change the password and end every other session
 	// (POST /api/password)
 	ChangePassword(ctx context.Context, request ChangePasswordRequestObject) (ChangePasswordResponseObject, error)
+	// ListProjects All projects, in the order of their creation
+	// (GET /api/projects)
+	ListProjects(ctx context.Context, request ListProjectsRequestObject) (ListProjectsResponseObject, error)
+	// CreateProject Create a project
+	// (POST /api/projects)
+	CreateProject(ctx context.Context, request CreateProjectRequestObject) (CreateProjectResponseObject, error)
+	// GetProject One project
+	// (GET /api/projects/{id})
+	GetProject(ctx context.Context, request GetProjectRequestObject) (GetProjectResponseObject, error)
+	// ChangeProject Replace all settings of a project
+	// (PUT /api/projects/{id})
+	ChangeProject(ctx context.Context, request ChangeProjectRequestObject) (ChangeProjectResponseObject, error)
 	// GetSetup Whether the server still needs its first user
 	// (GET /api/setup)
 	GetSetup(ctx context.Context, request GetSetupRequestObject) (GetSetupResponseObject, error)
@@ -991,6 +1356,120 @@ func (sh *strictHandler) ChangePassword(w http.ResponseWriter, r *http.Request) 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ChangePasswordResponseObject); ok {
 		if err := validResponse.VisitChangePasswordResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListProjects operation middleware
+func (sh *strictHandler) ListProjects(w http.ResponseWriter, r *http.Request) {
+	var request ListProjectsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListProjects(ctx, request.(ListProjectsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListProjects")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListProjectsResponseObject); ok {
+		if err := validResponse.VisitListProjectsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateProject operation middleware
+func (sh *strictHandler) CreateProject(w http.ResponseWriter, r *http.Request) {
+	var request CreateProjectRequestObject
+
+	var body CreateProjectJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateProject(ctx, request.(CreateProjectRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateProject")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateProjectResponseObject); ok {
+		if err := validResponse.VisitCreateProjectResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetProject operation middleware
+func (sh *strictHandler) GetProject(w http.ResponseWriter, r *http.Request, id string) {
+	var request GetProjectRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetProject(ctx, request.(GetProjectRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetProject")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetProjectResponseObject); ok {
+		if err := validResponse.VisitGetProjectResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ChangeProject operation middleware
+func (sh *strictHandler) ChangeProject(w http.ResponseWriter, r *http.Request, id string) {
+	var request ChangeProjectRequestObject
+
+	request.Id = id
+
+	var body ChangeProjectJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ChangeProject(ctx, request.(ChangeProjectRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ChangeProject")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ChangeProjectResponseObject); ok {
+		if err := validResponse.VisitChangeProjectResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
