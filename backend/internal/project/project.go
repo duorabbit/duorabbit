@@ -23,13 +23,12 @@ var ErrNotFound = errors.New("no such project")
 
 // Service keeps the projects in SQLite.
 type Service struct {
-	db      *sql.DB // for what sqlc does not take
 	queries *queries.Queries
 }
 
 // New needs a database with the schema of the package migrations.
 func New(db *sql.DB) *Service {
-	return &Service{db: db, queries: queries.New(db)}
+	return &Service{queries: queries.New(db)}
 }
 
 type Project struct {
@@ -122,13 +121,8 @@ func (s *Service) Restore(ctx context.Context, id string) (Project, error) {
 	return s.Find(ctx, id)
 }
 
-// Erase takes the project and its picture away for good, also from the disk. If the database is busy, they stay
-// there until the next EraseDue. It fails with ErrNotFound. With any other error the project can be gone and wait for
-// the next EraseDue too.
+// Erase takes the project and its picture away for good. It fails with ErrNotFound.
 func (s *Service) Erase(ctx context.Context, id string) error {
-	// An erase goes on to its end without its client. The driver can report a DELETE as canceled after it has
-	// committed it, and then the project would stay on the disk.
-	ctx = context.WithoutCancel(ctx)
 	erased, err := s.queries.EraseProject(ctx, id)
 	if err != nil {
 		return fmt.Errorf("erase the project: %w", err)
@@ -136,29 +130,20 @@ func (s *Service) Erase(ctx context.Context, id string) error {
 	if erased == 0 {
 		return ErrNotFound
 	}
-	return s.finishErase(ctx)
+	return nil
 }
 
-// EraseDue erases, like Erase, the projects whose DeleteAt has come, and returns how many. They are gone even if it
-// also returns an error. It cleans the disk in any case: an erase before it could have been busy, failed or cut off.
+// EraseDue erases the projects whose DeleteAt has come, and returns how many. It goes on when ctx is done.
 func (s *Service) EraseDue(ctx context.Context, now time.Time) (int64, error) {
+	// The driver can report a DELETE as canceled after it has committed it, and then nobody would learn that the
+	// projects are gone.
+	ctx = context.WithoutCancel(ctx)
 	// A single statement, so whoever restores a project at this moment either keeps it or learns that it is gone.
-	// It goes on when ctx is done, for the same reason as in Erase: the caller has to learn that they are gone.
-	erased, err := s.queries.EraseDueProjects(context.WithoutCancel(ctx), sql.NullInt64{Int64: now.UnixMilli(), Valid: true})
+	erased, err := s.queries.EraseDueProjects(ctx, sql.NullInt64{Int64: now.UnixMilli(), Valid: true})
 	if err != nil {
 		return 0, fmt.Errorf("erase the due projects: %w", err)
 	}
-	return erased, s.finishErase(ctx)
-}
-
-// finishErase takes off the disk what was erased. SQLite leaves copies of rows in the pages that it moves them from,
-// and even secure_delete does not wipe those, so VACUUM writes the whole file anew. The journal still has all that was
-// written until it is emptied. If it is busy, it stays as it is without an error.
-func (s *Service) finishErase(ctx context.Context) error {
-	if _, err := s.db.ExecContext(ctx, "VACUUM; PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
-		return fmt.Errorf("finish the erase: %w", err)
-	}
-	return nil
+	return erased, nil
 }
 
 func fromRow(row queries.FindProjectRow) Project {

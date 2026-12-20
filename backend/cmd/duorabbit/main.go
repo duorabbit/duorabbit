@@ -74,11 +74,11 @@ func start(ctx context.Context, version string, cfg config, files fs.FS, logger 
 	}
 	router, err := server.NewRouter(version, account.New(data.sqlite), project.New(data.sqlite), files, logger)
 	if err != nil {
-		return errors.Join(fmt.Errorf("set up the routes: %w", err), data.close(ctx))
+		return errors.Join(fmt.Errorf("set up the routes: %w", err), data.close())
 	}
 	listener, err := new(net.ListenConfig).Listen(starting, "tcp", cfg.HTTPAddr)
 	if err != nil {
-		return errors.Join(fmt.Errorf("listen on HTTP_ADDR: %w", err), data.close(ctx))
+		return errors.Join(fmt.Errorf("listen on HTTP_ADDR: %w", err), data.close())
 	}
 	logger.InfoContext(ctx, "listening", "addr", listener.Addr().String())
 	return serve(ctx, listener, router, data, logger)
@@ -138,7 +138,7 @@ func serve(
 	}()
 	select {
 	case <-ended:
-		return errors.Join(err, data.close(ctx))
+		return errors.Join(err, data.close())
 	case <-time.After(cutOffLimit):
 		// The request may still write. The databases recover from an end of the process without closing.
 		return errors.Join(err, errors.New("a request does not end, so the databases are not closed"))
@@ -155,11 +155,11 @@ func eraseDueProjects(ctx context.Context, projects *project.Service, logger *sl
 		case now := <-next.C:
 			next.Reset(time.Hour)
 			erased, err := projects.EraseDue(ctx, now)
-			if erased > 0 { // also when a stop came right after that: nobody else tells that they are gone
-				logger.InfoContext(ctx, "erased the projects that were due", "count", erased)
-			}
-			if err != nil && ctx.Err() == nil {
+			if err != nil {
 				logger.ErrorContext(ctx, "could not erase the projects that are due", "error", err)
+			}
+			if erased > 0 {
+				logger.InfoContext(ctx, "erased the projects that were due", "count", erased)
 			}
 		}
 	}

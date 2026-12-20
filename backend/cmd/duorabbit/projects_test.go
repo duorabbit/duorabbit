@@ -1,21 +1,16 @@
 package main
 
 import (
-	"database/sql"
-	"errors"
 	"fmt"
-	"io"
+	"io/fs"
 	"maps"
 	"net/http"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
-	"testing/synctest"
-	"time"
 )
 
 const unknownProject = `{"code":"project_not_found"}`
@@ -252,135 +247,26 @@ func TestErasedProjectIsGoneAndTheOthersStay(t *testing.T) {
 	}
 }
 
-func TestErasedProjectLeavesNothingInTheFiles(t *testing.T) {
+// Without secure_delete SQLite leaves the project and its picture in the file. Even with it a copy can stay there after
+// rows have moved, so nothing more than this plain case is promised.
+func TestErasedProjectIsWiped(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	p := startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
 	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
-	shop := func(descriptionLen int) testProject {
-		project := aShop()
-		project.description = `"` + strings.Repeat("a", descriptionLen) + `"`
-		return project
-	}
-	// When rows grow, SQLite moves others to another page and can leave copies of them in the old one. With these
-	// lengths it leaves a copy of the erased project every time.
-	var ids []string
-	for i := range 25 {
-		ids = append(ids, idOf(t, call(t, "POST", p.url+"/api/projects", shop(i%2*480).json(""), session)))
-	}
-	id, neighbour := ids[4], ids[2]
-	address := p.url + "/api/projects/" + id
-	texts := []string{id}
-	for _, version := range []string{"old", "new"} {
-		changed := testProject{
-			name: `"` + version + ` name"`, description: `"` + strings.Repeat(version+" text ", 55) + `"`,
-			timeZone: `"UTC"`, domains: `["` + version + `.example.com"]`,
-		}
-		call(t, "PUT", address, changed.json(""), session)
-		wantNoContent(t, call(t, "PUT", address+"/picture", png+strings.Repeat(version+" picture", 10_000), session))
-		texts = append(texts, version+" name", version+" text", version+".example.com", version+" picture")
-	}
-	call(t, "PUT", p.url+"/api/projects/"+neighbour, shop(500).json(""), session)
-
-	for _, text := range texts {
-		if len(filesWith(t, dir, text)) == 0 {
-			t.Errorf("before the project is erased no file has %q", text)
-		}
-	}
-	wantNoContent(t, call(t, "POST", address+"/erase", "", session))
-	for _, text := range texts {
-		if files := filesWith(t, dir, text); len(files) != 0 {
-			t.Errorf("after the project is erased %q is in %v", text, files)
-		}
-	}
-}
-
-// It takes 5 seconds, the time that an erase waits for whoever reads the journal.
-func TestEraseSucceedsWhileSomeoneReadsTheJournal(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	p := startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
-	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
-	first := createShop(t, p.url, session)
-	second := createShop(t, p.url, session)
-	db, err := sql.Open("sqlite", filepath.Join(dir, "duorabbit.sqlite"))
+	id := createShop(t, p.url, session)
+	wantNoContent(t, call(t, "PUT", p.url+"/api/projects/"+id+"/picture", png+strings.Repeat("pixels", 1000), session))
+	wantNoContent(t, call(t, "POST", p.url+"/api/projects/"+id+"/erase", "", session))
+	p.stop() // it moves everything from the journal to the file
+	file, err := fs.ReadFile(os.DirFS(dir), "duorabbit.sqlite")
 	if err != nil {
 		t.Fatal(err)
 	}
-	reading := readJournal(t, db)
-
-	wantNoContent(t, call(t, "POST", p.url+"/api/projects/"+first+"/erase", "", session))
-	wantReply(t, call(t, "GET", p.url+"/api/projects", "", session), http.StatusOK, "["+aShop().json(second)+"]")
-	if len(filesWith(t, dir, first)) == 0 {
-		t.Error("the journal is empty, so nobody was reading it")
+	for _, text := range []string{id, "pixels"} {
+		if strings.Contains(string(file), text) {
+			t.Errorf("%q is still in the file of the database", text)
+		}
 	}
-	if err = errors.Join(reading.Rollback(), db.Close()); err != nil {
-		t.Fatal(err)
-	}
-	wantNoContent(t, call(t, "POST", p.url+"/api/projects/"+second+"/erase", "", session))
-	if files := filesWith(t, dir, first); len(files) != 0 {
-		t.Errorf("after the next erase the first project is still in %v", files)
-	}
-}
-
-func TestEraseGoesOnWithoutItsClient(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		dir := t.TempDir()
-		data, err := openStorage(t.Context(), dir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		s := serveInMemory(t, data, io.Discard, http.NotFound)
-		session := sessionOf(callWith(t, s.client, "POST", "http://duorabbit/api/setup", setupFor, nil))
-		id := idOf(t, callWith(t, s.client, "POST", "http://duorabbit/api/projects", aShop().json(""), session))
-
-		blocking := holdWrites(t, data.sqlite)
-		conn, err := s.listener.dial(t.Context(), "", "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, err = fmt.Fprintf(conn, "POST /api/projects/%s/erase HTTP/1.1\r\nHost: duorabbit\r\nCookie: %s\r\n\r\n",
-			id, session.Get("Cookie"))
-		synctest.Wait() // until the erase waits for the transaction
-		if err = errors.Join(err, conn.Close()); err != nil {
-			t.Error(err)
-		}
-		synctest.Wait() // until the server knows that the client is gone
-		if err = blocking.Rollback(); err != nil {
-			t.Error(err)
-		}
-		time.Sleep(time.Second) // the erase tries again after 100 ms at most
-
-		if files := filesWith(t, dir, id); len(files) != 0 {
-			t.Errorf("the project of the client that left is still in %v", files)
-		}
-		s.stop()
-		if err = <-s.stopped; err != nil {
-			t.Error(err)
-		}
-	})
-}
-
-// Whoever erases a project must not believe that it is off the disk when it is not.
-func TestEraseThatCannotBeFinishedFails(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	p := startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
-	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
-	large := createShop(t, p.url, session)
-	wantNoContent(t, call(t, "PUT", p.url+"/api/projects/"+large+"/picture", sized(png, maxPicture), session))
-	project := p.url + "/api/projects/" + createShop(t, p.url, session)
-	// VACUUM does not copy a file that has lost its end. Here that is most of the large picture.
-	changeSQLite(t, dir, "PRAGMA wal_checkpoint(TRUNCATE)")
-	if err := os.Truncate(filepath.Join(dir, "duorabbit.sqlite"), maxPicture/2); err != nil {
-		t.Fatal(err)
-	}
-
-	failed := call(t, "POST", project+"/erase", "", session)
-	wantReply(t, failed, http.StatusInternalServerError, `{"code":"internal_error"}`)
-	wantReply(t, call(t, "GET", project, "", session), http.StatusNotFound, unknownProject)
-	wantAll(t, p.stop(), `level=ERROR msg="request failed"`, "*sqlite.Error")
 }
 
 func TestUnknownProjectIsNotFound(t *testing.T) {

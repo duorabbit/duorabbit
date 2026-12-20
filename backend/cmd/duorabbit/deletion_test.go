@@ -5,11 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"io"
-	"io/fs"
 	"net"
 	"net/http"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -106,7 +103,7 @@ func TestProjectRestoredDuringAnEraseStays(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		var log bytes.Buffer
-		request, data := startInDir(t, t.TempDir(), &log)
+		request, data := startWithStorage(t, &log)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		id := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
 		request("DELETE", "/api/projects/"+id, "", session)
@@ -135,9 +132,8 @@ func TestProjectRestoredDuringAnEraseStays(t *testing.T) {
 func TestFailedEraseIsRepeatedAfterAnHour(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		dir := t.TempDir()
 		var log bytes.Buffer
-		request, data := startInDir(t, dir, &log)
+		request, data := startWithStorage(t, &log)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		id := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
 		request("DELETE", "/api/projects/"+id, "", session)
@@ -156,9 +152,6 @@ func TestFailedEraseIsRepeatedAfterAnHour(t *testing.T) {
 			deletedAtOnce(aShop().json(id)))
 		time.Sleep(30 * time.Minute)
 		wantReply(t, request("GET", "/api/projects/"+id, "", session), http.StatusNotFound, unknownProject)
-		if files := filesWith(t, dir, id); len(files) != 0 {
-			t.Errorf("the project is still in %v", files)
-		}
 		time.Sleep(5 * time.Hour) // nothing is due any more
 		synctest.Wait()
 		const failed = `level=ERROR msg="could not erase the projects that are due" ` +
@@ -169,56 +162,19 @@ func TestFailedEraseIsRepeatedAfterAnHour(t *testing.T) {
 	})
 }
 
-func TestUnfinishedEraseIsFinishedWithinAnHour(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		dir := t.TempDir()
-		request, data := startInDir(t, dir, t.Output())
-		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
-		busy := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
-		cutOff := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
-		reading := readJournal(t, data.sqlite)
-		wantNoContent(t, request("POST", "/api/projects/"+busy+"/erase", "", session))
-		// An erase gets only this far when the program dies.
-		_, err := data.sqlite.ExecContext(t.Context(), "DELETE FROM projects WHERE id = ?", cutOff)
-		if err = errors.Join(err, reading.Rollback()); err != nil {
-			t.Fatal(err)
-		}
-		for _, id := range []string{busy, cutOff} {
-			if len(filesWith(t, dir, id)) == 0 {
-				t.Errorf("%s is off the disk already, so nothing is left to finish", id)
-			}
-		}
-		time.Sleep(time.Hour)
-		for _, id := range []string{busy, cutOff} {
-			if files := filesWith(t, dir, id); len(files) != 0 {
-				t.Errorf("an hour later %s is still in %v", id, files)
-			}
-		}
-	})
-}
-
-func TestStopCancelsTheRestOfAnEraseAndWaitsForItsEnd(t *testing.T) {
+func TestStopWaitsForAnErase(t *testing.T) {
 	t.Parallel()
 	// The driver tries again 1028 ms after the erase began to wait, and the stop comes after a second.
-	const nextTry = 28 * time.Millisecond
-	for name, test := range map[string]struct {
-		block func(*testing.T, *sql.DB) *sql.Tx
-		want  stoppedErase
-	}{
-		"before it erases":              {holdWrites, stoppedErase{log: erasedOne, left: "0", took: nextTry + slowLine}},
-		"before it empties the journal": {readJournal, stoppedErase{log: erasedOne, left: "0", took: slowLine}},
-	} {
-		for reason, fail := range map[string]bool{"signal": false, "failed server": true} {
-			t.Run(name+", "+reason, func(t *testing.T) {
-				t.Parallel()
-				synctest.Test(t, func(t *testing.T) {
-					if got := stopDuringErase(t, test.block, fail); got != test.want {
-						t.Errorf("the stop ended with %+v, want %+v", got, test.want)
-					}
-				})
+	want := stoppedErase{log: erasedOne, left: "0", took: 28*time.Millisecond + slowLine}
+	for reason, fail := range map[string]bool{"signal": false, "failed server": true} {
+		t.Run(reason, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				if got := stopDuringErase(t, fail); got != want {
+					t.Errorf("the stop ended with %+v, want %+v", got, want)
+				}
 			})
-		}
+		})
 	}
 }
 
@@ -232,9 +188,6 @@ func TestStopAtAnyPointOfAnErase(t *testing.T) {
 		p := startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
 		time.Sleep(time.Duration(i) * 10 * time.Microsecond)
 		log := withoutRequests(p.stop())
-		if _, err := os.Stat(filepath.Join(dir, "duorabbit.sqlite-wal")); !errors.Is(err, fs.ErrNotExist) {
-			t.Errorf("the state of the journal after stop %d is %v, want no such file", i, err)
-		}
 		left := querySQLite(t, dir, "SELECT count(*) FROM projects")
 		if (log != "" || left != "1") && (log != erasedOne || left != "0") {
 			t.Errorf("stop %d left %s projects and the log %q, want one project and no line or none and the line", i, left, log)
@@ -252,9 +205,9 @@ type stoppedErase struct {
 	took time.Duration
 }
 
-// stopDuringErase stops the server, or lets it fail, while the erase of its only project waits for the
-// transaction of block. Call it inside synctest.Test.
-func stopDuringErase(t *testing.T, block func(*testing.T, *sql.DB) *sql.Tx, fail bool) stoppedErase {
+// stopDuringErase stops the server, or lets it fail, while the erase of its only project waits for another
+// transaction. Call it inside synctest.Test.
+func stopDuringErase(t *testing.T, fail bool) stoppedErase {
 	t.Helper()
 	dir := t.TempDir()
 	data, err := openStorage(t.Context(), dir)
@@ -264,7 +217,7 @@ func stopDuringErase(t *testing.T, block func(*testing.T, *sql.DB) *sql.Tx, fail
 	if _, err = data.sqlite.ExecContext(t.Context(), "INSERT INTO "+dueProject); err != nil {
 		t.Fatal(err)
 	}
-	blocking := block(t, data.sqlite)
+	blocking := holdWrites(t, data.sqlite)
 	log := slowLog{t: t, data: data, lines: ""}
 	s := serveInMemory(t, data, &log, http.NotFound)
 
@@ -284,9 +237,6 @@ func stopDuringErase(t *testing.T, block func(*testing.T, *sql.DB) *sql.Tx, fail
 		t.Errorf("the server ended with %v, want an error: %t", err, fail)
 	}
 	took := time.Since(signaled) //nolint:forbidigo // the test is about the time of the stop
-	if _, err = os.Stat(filepath.Join(dir, "duorabbit.sqlite-wal")); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("the state of the journal after the stop is %v, want no such file", err)
-	}
 	left := querySQLite(t, dir, "SELECT count(*) FROM projects")
 	return stoppedErase{log: withoutRequests(log.lines), left: left, took: took}
 }
@@ -316,7 +266,7 @@ func TestEraseDoesNotDelayTheStart(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		reading := readJournal(t, data.sqlite)
+		blocking := holdWrites(t, data.sqlite)
 		s := serveInMemory(t, data, io.Discard, http.NotFound)
 		asked := time.Now() //nolint:forbidigo // the test is about the time of the start
 		status, _, err := fetch(t.Context(), s.client, "http://duorabbit/livez")
@@ -327,7 +277,7 @@ func TestEraseDoesNotDelayTheStart(t *testing.T) {
 			t.Errorf("the first answer came after %v, want it while the erase waits", took)
 		}
 		s.stop()
-		if err = errors.Join(reading.Rollback(), <-s.stopped); err != nil {
+		if err = errors.Join(blocking.Rollback(), <-s.stopped); err != nil {
 			t.Error(err)
 		}
 	})
@@ -368,7 +318,7 @@ func TestStartErasesTheProjectThatIsDue(t *testing.T) {
 
 // holdWrites lets nobody write until the transaction ends. Whoever writes next waits on a connection that is ready for
 // fake time. On Linux SQLite sleeps where synctest does not see it, so the next one would wait 5 real seconds and fail.
-// The driver replaces that sleep at the first call with a context that can be canceled, and an erase has none.
+// The driver replaces that sleep at the first call with a context that can be canceled, and the erase of what is due has none.
 func holdWrites(t *testing.T, db *sql.DB) *sql.Tx {
 	t.Helper()
 	writing, err := db.BeginTx(t.Context(), nil)
@@ -379,20 +329,6 @@ func holdWrites(t *testing.T, db *sql.DB) *sql.Tx {
 		t.Fatal(err)
 	}
 	return writing
-}
-
-// readJournal keeps the journal from being emptied until the transaction ends.
-func readJournal(t *testing.T, db *sql.DB) *sql.Tx {
-	t.Helper()
-	reading, err := db.BeginTx(t.Context(), &sql.TxOptions{Isolation: sql.LevelDefault, ReadOnly: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var projects int
-	if err = reading.QueryRowContext(t.Context(), "SELECT count(*) FROM projects").Scan(&projects); err != nil {
-		t.Fatal(err)
-	}
-	return reading
 }
 
 // withoutRequests leaves the other lines of the log, without their time.

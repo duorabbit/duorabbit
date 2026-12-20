@@ -132,21 +132,16 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
   hold a megabyte for each request. `readBody` in `backend/internal/server` sets both limits.
 - `operationError` in `backend/internal/server` is the one place that gives an expected error of an
   operation its status and code.
-- An erased project must not stay on the disk. SQLite leaves copies of rows in the pages that it moves them from,
-  and even `secure_delete` does not wipe those, so an erase ends with `VACUUM`, which writes the whole file anew.
-  The journal next to it, `-wal`, keeps everything that was written until `PRAGMA wal_checkpoint(TRUNCATE)` empties
-  it. `sqlc` takes neither of the two. The `PRAGMA` gives up without an error when someone reads the journal for 5
-  seconds, and at once when SQLite is emptying it in another connection. Do not try again there: the hourly work does,
-  so what is erased is off the disk at once or, if the database is busy, within an hour.
-- At its start and then every hour `serve` in `backend/cmd/duorabbit` erases the projects whose 7 days are over, and
-  cleans the disk even when there are none: an erase before it could have been busy, failed or cut off. A failure is
-  one line in the log, and the next hour tries again. A stop waits for the `DELETE`, at most the 5 seconds that it
-  waits for a lock: the driver can report one as canceled after it has committed it, and then the log would not tell
-  that projects are gone. It cancels the rest, waits for its end and then closes the databases. The next start does
-  what is left.
-- A request handler ends soon after the context of its request is done. The exception is an erase: it goes on
-  without its client, because half of it would leave the project on the disk. A stop gives the running
-  requests 8 seconds, cuts the rest off and waits one more second for their handlers before it closes the
+- An erase is a `DELETE` and nothing more. `secure_delete` in the address of the database wipes most of what it
+  deletes, but copies can stay in the file and in the journal next to it, `-wal`. Do not promise that what is erased
+  has left the disk: that takes a `VACUUM`, which writes the whole file anew while other writes wait, and an empty
+  journal.
+- At its start and then every hour `serve` in `backend/cmd/duorabbit` erases the projects whose 7 days are over. A
+  failure is one line in the log, and the next hour tries again. A stop does not cancel this `DELETE` and waits for
+  it, at most the 5 seconds that it waits for a lock: the driver can report one as canceled after it has committed
+  it, and then the log would not tell that projects are gone.
+- A request handler ends soon after the context of its request is done. A stop gives the running requests
+  8 seconds, cuts the rest off and waits one more second for their handlers before it closes the
   databases. If a handler is still running then, the program ends without closing them.
 - Wrap an error with what was being done: `open <file>: <cause>`. Return it up to `run`, which
   reports it once.
@@ -167,10 +162,10 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
   `run`, with their own environment, data directory and dashboard files, and talk to it over real HTTP.
   They do not need a built dashboard.
 - One exception is `startWithTestRoute`: the HTTP server with one more route, for a request that is
-  slower than any real route or that fails. Three tests need only the server: a stop during an erase, a start
-  that does not wait for one, and a client that leaves one. `serveInMemory` is the same for fake time, and
+  slower than any real route or that fails. Two tests need only the server: a stop during an erase and a start
+  that does not wait for one. `serveInMemory` is the same for fake time, and
   `serveTestRoute` on the real network, with the log. `startInMemory` gives the real routes to a test that needs
-  fake time, such as 30 days without a request, and `startInDir` also the databases and the log. What a real
+  fake time, such as 30 days without a request, and `startWithStorage` also the databases and the log. What a real
   route can show in real time is tested through `run`.
 - Another is the tests inside `backend/internal/account`, only for what no answer shows: the
   format of a hash, the queue for hashing and scoring, how a token is stored, the long lists of addresses and

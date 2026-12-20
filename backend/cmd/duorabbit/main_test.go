@@ -562,7 +562,7 @@ func stopDuringRequest(t *testing.T, route func(http.ResponseWriter, *http.Reque
 	})
 	t.Cleanup(func() { // whatever still runs or is open at the end of synctest.Test is a panic
 		<-ended
-		if closeErr := errors.Join(data.sqlite.Close(), data.duckdb.Close()); closeErr != nil {
+		if closeErr := data.close(); closeErr != nil {
 			t.Error(closeErr)
 		}
 	})
@@ -592,16 +592,16 @@ func stopDuringRequest(t *testing.T, route func(http.ResponseWriter, *http.Reque
 // inside synctest.Test, for a test in which days pass.
 func startInMemory(t *testing.T) (request func(method, path, body string, header http.Header) reply) {
 	t.Helper()
-	request, _ = startInDir(t, t.TempDir(), io.Discard)
+	request, _ = startWithStorage(t, io.Discard)
 	return request
 }
 
-// startInDir is startInMemory for a test that also needs the files, the databases or the log.
-func startInDir(t *testing.T, dir string, log io.Writer) (
+// startWithStorage is startInMemory for a test that also needs the databases or the log.
+func startWithStorage(t *testing.T, log io.Writer) (
 	request func(method, path, body string, header http.Header) reply, data storage,
 ) {
 	t.Helper()
-	data, err := openStorage(t.Context(), dir)
+	data, err := openStorage(t.Context(), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -637,8 +637,8 @@ func serveInMemory(t *testing.T, data storage, log io.Writer, route http.Handler
 	return memoryServer{listener: listener, client: client, stop: stop, stopped: stopped}
 }
 
-// startWithTestRoute runs the HTTP server with one more route, /test, because no real one is slow or fails. Three
-// tests need only the server: a stop during an erase, a start that does not wait for one, a client that leaves one.
+// startWithTestRoute runs the HTTP server with one more route, /test, because no real one is slow or fails. Two
+// tests need only the server: a stop during an erase and a start that does not wait for one.
 func startWithTestRoute(
 	t *testing.T, listener net.Listener, logger *slog.Logger, data storage, route http.HandlerFunc,
 ) (stop context.CancelFunc, stopped <-chan error) {

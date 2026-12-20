@@ -26,7 +26,5 @@ FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872
 COPY --from=build /duorabbit /duorabbit
 # A new volume takes the owner of this folder; without it the program could not write there.
 COPY --from=build --chown=65532:65532 /data /data
-# An erase makes SQLite copy the database into a temporary file, and a read-only container has no other place for it.
-ENV SQLITE_TMPDIR=/data
 ENV HTTP_ADDR=:8090 DATA_DIR=/data LOG_FORMAT=json
 ENTRYPOINT ["/duorabbit"]
