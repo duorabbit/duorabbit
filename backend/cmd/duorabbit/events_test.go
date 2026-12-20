@@ -217,6 +217,56 @@ func TestEventThatDuckDBRefusesLeavesTheRestOfTheBatch(t *testing.T) {
 	})
 }
 
+func TestEventsWaitWhileDuckDBRefusesThemUpTo10000(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var log bytes.Buffer
+		request, data := startWithStorage(t, &log)
+		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
+		id := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
+		rename := func(from, to string) {
+			t.Helper()
+			if _, err := data.duckdb.ExecContext(t.Context(), "ALTER TABLE "+from+" RENAME TO "+to); err != nil {
+				t.Fatal(err)
+			}
+		}
+		send := func(count int) {
+			t.Helper()
+			for range count {
+				wantAccepted(t, request("POST", "/api/event", pageview(id, "https://example.com/"), asScript()))
+			}
+		}
+		const failed = `level=ERROR msg="could not write every event" type="*errors.joinError: *fmt.wrapError: ` +
+			`*fmt.wrapError: *fmt.wrapErrors: *errors.errorString: *duckdb.Error" refused=0 `
+		wantLog := func(want string) {
+			t.Helper()
+			synctest.Wait()
+			if got := withoutRequests(log.String()); got != want {
+				t.Errorf("the log is\n%s\nwant\n%s", got, want)
+			}
+		}
+
+		rename("events", "away")
+		send(1)
+		waitForTheWrite()
+		first := failed + "discarded=0 waiting=1\n"
+		wantLog(first)
+		send(10_004) // a batch and more, and the last 5 do not fit
+		wantLog(first)
+		time.Sleep(time.Second - time.Nanosecond)
+		wantLog(first)
+		time.Sleep(time.Nanosecond)
+		second := first + failed + "discarded=5 waiting=10000\n"
+		wantLog(second)
+
+		rename("away", "events")
+		waitForTheWrite()
+		wantLog(second)
+		wantReply(t, request("GET", "/api/projects/"+id+"/stats?from=2000-01-01&to=2000-01-01", "", session),
+			http.StatusOK, `[{"date":"2000-01-01","pageviews":10000}]`)
+	})
+}
+
 func TestStopWritesTheLastEventsAlsoWhenARequestDoesNotEnd(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {

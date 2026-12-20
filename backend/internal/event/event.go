@@ -22,7 +22,8 @@ import (
 
 const (
 	batchSize  = 500         // events that are written at once
-	batchDelay = time.Second // after the first event in the buffer, for the others to join it
+	batchDelay = time.Second // after the first event in the buffer, for the others to join it, and after a failed write
+	maxBuffer  = 10_000      // events that wait for DuckDB: up to 40 MB with the longest addresses
 	maxPeriod  = 366         // days in the statistics
 	maxAddress = 2000        // bytes in the address of a page or of where the visitor came from
 )
@@ -38,10 +39,12 @@ type Service struct {
 	projects *project.Service
 	logger   *slog.Logger
 
-	mu      sync.Mutex
-	buffer  []pageview
-	waiting chan struct{} // the buffer has got its first event
-	full    chan struct{} // the buffer has a batch
+	mu        sync.Mutex
+	buffer    []pageview
+	writing   int           // events taken from the buffer that still count for its limit
+	discarded int           // events that came to a full buffer, since the last line in the log
+	waiting   chan struct{} // the buffer has got its first event
+	full      chan struct{} // the buffer has a batch
 }
 
 type pageview struct {
@@ -57,10 +60,12 @@ func New(duckdb *sql.DB, projects *project.Service, logger *slog.Logger) *Servic
 		duckdb:   duckdb,
 		projects: projects,
 		logger:   logger,
-		mu:       sync.Mutex{},
-		buffer:   nil,
-		waiting:  make(chan struct{}, 1),
-		full:     make(chan struct{}, 1),
+		mu:        sync.Mutex{},
+		buffer:    nil,
+		writing:   0,
+		discarded: 0,
+		waiting:   make(chan struct{}, 1),
+		full:      make(chan struct{}, 1),
 	}
 }
 
@@ -86,6 +91,11 @@ func (s *Service) Accept(ctx context.Context, projectID, pageURL, referrer strin
 		path:     validUTF8(cmp.Or(page.Path, "/")), // as a browser has it in location.pathname, but decoded
 	}
 	s.mu.Lock()
+	if s.writing+len(s.buffer) >= maxBuffer {
+		s.discarded++
+		s.mu.Unlock()
+		return nil // the script could do nothing about it anyway
+	}
 	s.buffer = append(s.buffer, viewed)
 	size := len(s.buffer)
 	s.mu.Unlock()
@@ -113,45 +123,71 @@ func notify(signal chan<- struct{}) {
 }
 
 // Write puts the buffer into DuckDB a second after its first event, or at once when it has a batch, until ctx is
-// done, and then the last time.
+// done, and then the last time. After a failed write it tries again a second later, however many events wait.
 func (s *Service) Write(ctx context.Context) {
+	failed := false
 	for {
-		select {
-		case <-ctx.Done():
-			s.write(ctx)
-			return
-		case <-s.waiting:
+		full := s.full
+		if failed {
+			full = nil
+		} else {
+			select {
+			case <-ctx.Done():
+				s.write(ctx)
+				return
+			case <-s.waiting:
+			}
 		}
 		delay := time.NewTimer(batchDelay)
 		select {
 		case <-ctx.Done():
-		case <-s.full:
+			delay.Stop()
+			s.write(ctx)
+			return
+		case <-full:
 		case <-delay.C:
 		}
 		delay.Stop()
-		s.write(ctx)
+		failed = s.write(ctx)
 	}
 }
 
-func (s *Service) write(ctx context.Context) {
+// write tries to put the buffer into DuckDB and reports whether it failed. Then the events wait in the buffer, except
+// those that DuckDB refused.
+func (s *Service) write(ctx context.Context) (failed bool) {
 	s.mu.Lock()
 	batch := s.buffer
 	s.buffer = nil
+	s.writing = len(batch)
 	s.mu.Unlock()
-	if len(batch) == 0 {
-		return
+	var kept []pageview
+	var refused, err error
+	if len(batch) > 0 {
+		// A canceled context can leave the connection of an Appender broken.
+		kept, refused, err = s.append(context.WithoutCancel(ctx), batch)
 	}
-	// A canceled context can leave the connection of an Appender broken.
-	kept, refused, err := s.append(context.WithoutCancel(ctx), batch)
+	s.mu.Lock()
+	waiting := 0
 	if err != nil {
+		s.buffer = append(kept, s.buffer...)
+		waiting = len(kept)
+	}
+	s.writing = 0
+	discarded := s.discarded
+	s.discarded = 0
+	s.mu.Unlock()
+
+	dropped := len(batch) - len(kept)
+	if err == nil && dropped == 0 && discarded == 0 {
+		return false
+	}
+	fields := []any{"refused", dropped, "discarded", discarded, "waiting", waiting}
+	if cause := cmp.Or(err, refused); cause != nil {
 		// The text of an error of DuckDB can quote a row.
-		s.logger.ErrorContext(ctx, "lost the events that DuckDB did not take", "count", len(batch))
-		return
+		fields = append([]any{"type", errtype.Of(cause)}, fields...)
 	}
-	if refused != nil {
-		s.logger.ErrorContext(ctx, "could not write every event", "type", errtype.Of(refused),
-			"refused", len(batch)-len(kept), "discarded", 0, "waiting", 0)
-	}
+	s.logger.ErrorContext(ctx, "could not write every event", fields...)
+	return err != nil
 }
 
 // append writes the events of batch that DuckDB takes and returns them, also when it fails to write them, with the
