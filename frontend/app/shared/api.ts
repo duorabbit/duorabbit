@@ -57,6 +57,9 @@ const codes = {
   invalid_domain: true,
   too_many_domains: true,
   invalid_picture: true,
+  invalid_period: true,
+  invalid_event: true,
+  domain_not_allowed: true,
   internal_error: true,
 } satisfies Record<Code, true>
 
