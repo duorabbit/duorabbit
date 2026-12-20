@@ -150,18 +150,29 @@ func TestDuckDBWithoutTablesGetsThemAndTheAccountsStay(t *testing.T) {
 
 func TestProgramDoesNotStartOnANewerDatabase(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{}).stop()
-	const version = "SELECT max(version_id) FROM goose_db_version"
-	known := querySQLite(t, dir, version)
-	changeSQLite(t, dir, "INSERT INTO goose_db_version (version_id, is_applied) VALUES (("+version+") + 1, 1)")
-	newer := querySQLite(t, dir, version)
+	for file, database := range map[string]struct {
+		query  func(t *testing.T, dir, query string) string
+		change func(t *testing.T, dir, statements string)
+	}{
+		"duorabbit.sqlite": {querySQLite, changeSQLite},
+		"duorabbit.duckdb": {queryDuckDB, changeDuckDB},
+	} {
+		t.Run(file, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{}).stop()
+			const version = "SELECT max(version_id) FROM goose_db_version"
+			known := database.query(t, dir, version)
+			database.change(t, dir, "INSERT INTO goose_db_version (version_id, is_applied) VALUES (("+version+") + 1, true)")
+			newer := database.query(t, dir, version)
 
-	stdout, _ := failToStart(t, nil, map[string]string{"HTTP_ADDR": "127.0.0.1:0", "DATA_DIR": dir})
-	want := fmt.Sprintf("open %s: the schema has version %s, and this program knows only versions up to %s",
-		filepath.Join(dir, "duorabbit.sqlite"), newer, known)
-	if !strings.Contains(stdout, want) {
-		t.Errorf("the log does not say: %s\n%s", want, stdout)
+			stdout, _ := failToStart(t, nil, map[string]string{"HTTP_ADDR": "127.0.0.1:0", "DATA_DIR": dir})
+			want := fmt.Sprintf("open %s: the schema has version %s, and this program knows only versions up to %s",
+				filepath.Join(dir, file), newer, known)
+			if !strings.Contains(stdout, want) {
+				t.Errorf("the log does not say: %s\n%s", want, stdout)
+			}
+		})
 	}
 }
 
