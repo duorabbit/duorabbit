@@ -33,7 +33,8 @@ export interface paths {
         /**
          * Count a view of a page
          * @description The tracker sends it from the page of a site. Bad fields give `invalid_event`. A project that does not
-         *     exist or is deleted gives `project_not_found`. The time of the event is when the server takes it.
+         *     exist or is deleted gives `project_not_found`. A page outside the domains of the project gives
+         *     `domain_not_allowed`. The time of the event is when the server takes it.
          */
         post: operations["sendEvent"];
         delete?: never;
@@ -457,10 +458,12 @@ export interface components {
              *     - `invalid_period` (400): `from` is later than `to`, or the period has more than 366 days.
              *     - `invalid_event` (400): the event has no project, or its `url` is not an absolute `http` or `https`
              *       address with a host, or `url` or `referrer` is longer than 2000 bytes.
+             *     - `domain_not_allowed` (403): the host of `url` is neither a domain of the project nor a subdomain
+             *       of one, and the project has domains. `localhost` passes only if it is one of them.
              *     - `internal_error` (500): the server failed.
              * @enum {string}
              */
-            code: "route_not_found" | "cross_origin" | "invalid_request" | "request_too_large" | "unauthenticated" | "invalid_credentials" | "wrong_password" | "too_many_attempts" | "already_set_up" | "project_not_found" | "picture_not_found" | "invalid_email" | "invalid_password" | "same_password" | "weak_password" | "invalid_name" | "invalid_description" | "invalid_time_zone" | "invalid_domain" | "too_many_domains" | "invalid_picture" | "invalid_period" | "invalid_event" | "internal_error";
+            code: "route_not_found" | "cross_origin" | "invalid_request" | "request_too_large" | "unauthenticated" | "invalid_credentials" | "wrong_password" | "too_many_attempts" | "already_set_up" | "project_not_found" | "picture_not_found" | "invalid_email" | "invalid_password" | "same_password" | "weak_password" | "invalid_name" | "invalid_description" | "invalid_time_zone" | "invalid_domain" | "too_many_domains" | "invalid_picture" | "invalid_period" | "invalid_event" | "domain_not_allowed" | "internal_error";
         };
     };
     responses: {
