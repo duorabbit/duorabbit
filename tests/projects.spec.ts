@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
 test.beforeEach(async ({ page }) => {
   await page.route('/api/setup', (route) => route.fulfill({ json: { needed: false } }))
@@ -59,35 +59,44 @@ test('active projects keep creation order, including duplicate names and long pl
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
 })
 
-for (const [failure, message] of [
-  ['offline', 'You’re offline.'],
-  ['disconnect', 'Could not reach the server.'],
-  ['server', 'The server could not complete the request.'],
-  ['unexpected', 'The server could not complete the request.'],
-] as const) {
-  test(`project list retries after ${failure} without showing an invitation`, async ({
-    page,
-    context,
-  }) => {
-    await page.route('/api/projects', (route) => route.fulfill({ json: [] }))
-    await page.route(
-      '/api/projects',
-      async (route) => {
-        if (failure === 'offline') await context.setOffline(true)
-        if (failure === 'server') await route.fulfill({ status: 503, body: 'Unavailable' })
-        else if (failure === 'unexpected') await route.fulfill({ json: [{}] })
-        else await route.abort()
-      },
-      { times: 1 },
-    )
-    await page.goto('/')
-    await expect(page.getByRole('alert')).toHaveText(message)
-    await expect(page.getByText('No projects yet')).toHaveCount(0)
-    await context.setOffline(false)
-    await page.getByRole('button', { name: 'Try again' }).click()
-    await expect(page.getByText('No projects yet')).toBeVisible()
-  })
+const now = new Date('2027-01-01T00:00:00Z')
+
+async function pauseClock(page: Page) {
+  await page.clock.install({ time: new Date(now.getTime() - 10000) })
+  await page.clock.pauseAt(now)
 }
+
+test('projects retry twice with increasing delays before offering a manual retry', async ({
+  page,
+}) => {
+  await pauseClock(page)
+  let reads = 0
+  await page.route('/api/projects', (route) => {
+    reads++
+    if (reads === 1) return route.abort()
+    if (reads <= 3) return route.fulfill({ status: reads === 2 ? 502 : 504 })
+    return route.fulfill({ json: [] })
+  })
+  const disconnected = page.waitForEvent('requestfailed', (r) => r.url().endsWith('/api/projects'))
+  await page.goto('/')
+  await disconnected
+  await expect(page.getByRole('status')).toHaveText('Loading…')
+  await page.clock.fastForward(999)
+  expect(reads).toBe(1)
+  const second = page.waitForEvent('requestfinished', (r) => r.url().endsWith('/api/projects'))
+  await page.clock.fastForward(1)
+  await second
+  await page.clock.fastForward(1999)
+  expect(reads).toBe(2)
+  await page.clock.fastForward(1)
+  await expect(page.getByRole('alert')).toHaveText('The server could not complete the request.')
+  await page.clock.fastForward(60000)
+  expect(reads).toBe(3)
+  await expect(page.getByText('No projects yet')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByText('No projects yet')).toBeVisible()
+  expect(reads).toBe(4)
+})
 
 test('a 401 while loading projects returns the owner to sign-in', async ({ page }) => {
   const expired = { status: 401, json: { code: 'unauthenticated' } }
@@ -139,3 +148,124 @@ test('signing in again with the same email never reuses the fresh list', async (
   await expect(page.getByText('No projects yet')).toBeVisible()
   expect(reads).toBe(2)
 })
+
+for (const [value, delay] of [
+  ['5', 5000],
+  ['Fri, 01 Jan 2027 00:00:04 GMT', 4000],
+  ['Thu, 31 Dec 2026 23:59:59 GMT', 1000],
+  ['2030-01-01', 1000],
+  ['0', 1000],
+  ['', 1000],
+] as const) {
+  test(`projects recover automatically after 503 with Retry-After "${value}"`, async ({ page }) => {
+    await pauseClock(page)
+    let reads = 0
+    await page.route('/api/projects', (route) => {
+      reads++
+      if (reads === 1)
+        return route.fulfill({ status: 503, headers: value ? { 'Retry-After': value } : {} })
+      return route.fulfill({ json: [] })
+    })
+    const failed = page.waitForEvent('requestfinished', (r) => r.url().endsWith('/api/projects'))
+    await page.goto('/')
+    await failed
+    await expect(page.getByRole('status')).toHaveText('Loading…')
+    await page.clock.runFor(delay - 1)
+    await expect(page.getByRole('status')).toHaveText('Loading…')
+    expect(reads).toBe(1)
+    await page.clock.fastForward(1)
+    await expect(page.getByText('No projects yet')).toBeVisible()
+    expect(reads).toBe(2)
+  })
+}
+
+test('an interrupted project read waits for the network and recovers automatically', async ({
+  page,
+  context,
+}) => {
+  await pauseClock(page)
+  let reads = 0
+  await page.route('/api/projects', async (route) => {
+    reads++
+    if (reads === 1) {
+      await context.setOffline(true)
+      await route.abort()
+    } else await route.fulfill({ json: [] })
+  })
+  const failed = page.waitForEvent('requestfailed', (r) => r.url().endsWith('/api/projects'))
+  await page.goto('/')
+  await failed
+  await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false)
+  await page.clock.fastForward(60000)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(page.getByText('No projects yet')).toHaveCount(0)
+  expect(reads).toBe(1)
+  await context.setOffline(false)
+  await expect(page.getByText('No projects yet')).toBeVisible()
+  expect(reads).toBe(2)
+})
+
+test('a failed background refresh keeps the previous list marked as out of date', async ({
+  page,
+  context,
+}) => {
+  await pauseClock(page)
+  let reads = 0
+  await page.route('/api/projects', (route) => {
+    reads++
+    if (reads === 2) return route.fulfill({ status: 500 })
+    return route.fulfill({
+      json: [
+        {
+          id: 'k3v5x2mq7tbz',
+          name: reads === 1 ? 'Shop' : 'Store',
+          allowed_domains: [],
+          time_zone: 'UTC',
+          description: '',
+          has_picture: false,
+        },
+      ],
+    })
+  })
+  await page.goto('/')
+  const project = page.getByRole('listitem').getByRole('heading')
+  await expect(project).toHaveText('Shop')
+  await context.setOffline(true)
+  await page.clock.fastForward(61000)
+  await context.setOffline(false)
+  await expect(page.getByRole('alert')).toContainText('This list may be out of date.')
+  await expect(project).toHaveText('Shop')
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(project).toHaveText('Store')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  expect(reads).toBe(3)
+})
+
+for (const failure of ['timeout', 'forbidden', 'invalid data'] as const) {
+  test(`project reads require manual retry after ${failure}`, async ({ page, context }) => {
+    await pauseClock(page)
+    let reads = 0
+    await page.route('/api/projects', (route) => {
+      reads++
+      if (reads > 1) return route.fulfill({ json: [] })
+      if (failure === 'timeout') return
+      if (failure === 'forbidden') return route.fulfill({ status: 403 })
+      return route.fulfill({ json: [{}] })
+    })
+    await page.goto('/')
+    await expect.poll(() => reads).toBe(1)
+    if (failure === 'timeout') {
+      await page.clock.fastForward(15000)
+      await expect(page.getByRole('alert')).toHaveText('The request timed out.')
+    }
+    await expect(page.getByRole('alert')).toBeVisible()
+    await context.setOffline(true)
+    await context.setOffline(false)
+    await page.clock.fastForward(60000)
+    await expect(page.getByText('No projects yet')).toHaveCount(0)
+    expect(reads).toBe(1)
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(page.getByText('No projects yet')).toBeVisible()
+    expect(reads).toBe(2)
+  })
+}

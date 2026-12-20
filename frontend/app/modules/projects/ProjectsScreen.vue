@@ -26,7 +26,7 @@ function viewProjects() {
 
 defineProps<{ firstVisit?: boolean }>()
 const emit = defineEmits<{ unauthenticated: [] }>()
-const { data: projects, isFetching, error, refetch } = useProjects()
+const { data: projects, isFetching, isPaused, error, refetch } = useProjects()
 watch(error, (failure) => {
   if (failure instanceof ApiError && failure.kind === 'unauthorized') emit('unauthenticated')
 })
@@ -55,9 +55,11 @@ const message = computed(() => t(requestErrorKey(error.value)))
           ><IconPlus aria-hidden="true" />{{ t('projects.new') }}</AppButton
         >
       </div>
-      <p v-if="isFetching" role="status">{{ t('common.loading') }}</p>
+      <p v-if="isFetching || isPaused" role="status">{{ t('common.loading') }}</p>
       <div v-else-if="error">
-        <p role="alert">{{ message }}</p>
+        <p role="alert">
+          {{ message }} <span v-if="projects?.length">{{ t('projects.stale') }}</span>
+        </p>
         <AppButton class="mt-4" @click="refetch()">{{ t('common.retry') }}</AppButton>
       </div>
       <div v-else-if="projects?.length === 0" class="empty">
@@ -70,7 +72,7 @@ const message = computed(() => t(requestErrorKey(error.value)))
         >
       </div>
     </template>
-    <ul v-if="saved || (!isFetching && !error && projects?.length)">
+    <ul v-if="saved || projects?.length">
       <li v-for="project in saved ? [saved] : projects" :key="project.id">
         <span class="mark"><IconWorld aria-hidden="true" /></span>
         <div>
