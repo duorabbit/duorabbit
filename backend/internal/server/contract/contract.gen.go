@@ -122,6 +122,13 @@ type Day struct {
 	//
 	// Example: 42
 	Pageviews int `json:"pageviews"`
+
+	// Visitors How many visitors the project had on this day: the same address and browser on the same site count
+	// once. On the day that the time zone of the project changes, one can count twice.
+	//
+	//
+	// Example: 17
+	Visitors int `json:"visitors"`
 }
 
 // Error defines model for Error.
@@ -404,7 +411,7 @@ type ServerInterface interface {
 	// RestoreProject Keep a project that was deleted
 	// (POST /api/projects/{id}/restore)
 	RestoreProject(w http.ResponseWriter, r *http.Request, id ProjectId)
-	// GetStats The views of the pages of a project on each day of a period
+	// GetStats The views and the visitors of a project on each day of a period
 	// (GET /api/projects/{id}/stats)
 	GetStats(w http.ResponseWriter, r *http.Request, id ProjectId, params GetStatsParams)
 	// GetSetup Whether the server still needs its first user
@@ -1870,7 +1877,7 @@ type StrictServerInterface interface {
 	// RestoreProject Keep a project that was deleted
 	// (POST /api/projects/{id}/restore)
 	RestoreProject(ctx context.Context, request RestoreProjectRequestObject) (RestoreProjectResponseObject, error)
-	// GetStats The views of the pages of a project on each day of a period
+	// GetStats The views and the visitors of a project on each day of a period
 	// (GET /api/projects/{id}/stats)
 	GetStats(ctx context.Context, request GetStatsRequestObject) (GetStatsResponseObject, error)
 	// GetSetup Whether the server still needs its first user

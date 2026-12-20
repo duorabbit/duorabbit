@@ -95,7 +95,7 @@ func TestStartCreatesTheTablesOnce(t *testing.T) {
 		wantReply(t, call(t, "GET", p.url+"/api/setup", "", nil), http.StatusOK, `{"needed":true}`)
 		p.stop()
 		const want = "auth_sessions auth_sessions_by_user goose_db_version login_attempts login_attempts_by_window " +
-			"project_pictures projects users"
+			"project_pictures projects salts users"
 		if got := schemaOf(t, dir); got != want {
 			t.Errorf("after the start the database has %q, want %q", got, want)
 		}
@@ -119,7 +119,7 @@ func TestDatabaseWithOnlyAccountsGetsProjects(t *testing.T) {
 	p := startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
 	wantReply(t, call(t, "POST", p.url+"/api/setup", setupFor, nil), http.StatusCreated, me)
 	p.stop()
-	changeSQLite(t, dir, `DROP TABLE project_pictures; DROP TABLE projects;
+	changeSQLite(t, dir, `DROP TABLE salts; DROP TABLE project_pictures; DROP TABLE projects;
 		DELETE FROM goose_db_version WHERE version_id > 1`)
 
 	p = startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})

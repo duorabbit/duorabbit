@@ -264,7 +264,7 @@ func TestLogSaysNothingOfAnEventAndBelow500OnlyInDebug(t *testing.T) {
 	send(pageview(id, "ftp://secret.example.com/secret"), http.StatusBadRequest)
 	send(`{"project":"secret"`, http.StatusBadRequest)
 	send(pageview(id, page)+strings.Repeat(" ", 64<<10), http.StatusRequestEntityTooLarge)
-	waitForPageviewsToday(t, p.url, session, id, 2)
+	waitForToday(t, p.url, session, id, 2)
 	changeSQLite(t, dir, "DROP TABLE project_pictures; DROP TABLE projects")
 	send(pageview(id, page), http.StatusInternalServerError)
 
@@ -482,7 +482,7 @@ func serveTestRoute(t *testing.T, route http.HandlerFunc) (url string, stop func
 		t.Fatal(err)
 	}
 	var log bytes.Buffer
-	logger := newLogger(config{HTTPAddr: "", DataDir: "", LogFormat: "json", LogLevel: "debug"}, &log)
+	logger := newLogger(config{HTTPAddr: "", DataDir: "", LogFormat: "json", LogLevel: "debug", TrustedProxies: nil}, &log)
 	cancel, stopped := startWithTestRoute(t, listener, logger, data, route)
 	stop = sync.OnceValue(func() string {
 		cancel()

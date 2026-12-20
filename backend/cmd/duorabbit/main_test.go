@@ -665,10 +665,14 @@ func startWithTestRoute(
 	t *testing.T, listener net.Listener, logger *slog.Logger, data storage, route http.HandlerFunc,
 ) (stop context.CancelFunc, stopped <-chan error) {
 	t.Helper()
+	trustedProxies, err := parseProxies(defaultProxies)
+	if err != nil {
+		t.Fatal(err)
+	}
 	projects := project.New(data.sqlite)
-	events := event.New(data.duckdb, projects, logger)
-	router, err := server.NewRouter("v1.2.3", account.New(data.sqlite), projects, events, fstest.MapFS{},
-		slog.New(slog.DiscardHandler))
+	events := event.New(data.duckdb, data.sqlite, projects, logger)
+	router, err := server.NewRouter("v1.2.3", trustedProxies, account.New(data.sqlite), projects, events,
+		fstest.MapFS{}, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}

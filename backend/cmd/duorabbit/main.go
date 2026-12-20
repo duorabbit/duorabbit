@@ -74,8 +74,9 @@ func start(ctx context.Context, version string, cfg config, files fs.FS, logger 
 		return err
 	}
 	projects := project.New(data.sqlite)
-	events := event.New(data.duckdb, projects, logger)
-	router, err := server.NewRouter(version, account.New(data.sqlite), projects, events, files, logger)
+	events := event.New(data.duckdb, data.sqlite, projects, logger)
+	router, err := server.NewRouter(
+		version, cfg.TrustedProxies, account.New(data.sqlite), projects, events, files, logger)
 	if err != nil {
 		return errors.Join(fmt.Errorf("set up the routes: %w", err), data.close())
 	}

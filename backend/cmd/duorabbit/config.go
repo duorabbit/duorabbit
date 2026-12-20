@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/netip"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -18,7 +19,12 @@ type config struct {
 	DataDir   string `env:"DATA_DIR"   envDefault:"data"`
 	LogFormat string `env:"LOG_FORMAT" envDefault:"text"`
 	LogLevel  string `env:"LOG_LEVEL"  envDefault:"info"`
+	// env puts its default also in place of an empty value, and that one trusts nobody.
+	TrustedProxies []netip.Prefix `env:"-"`
 }
+
+// defaultProxies are on the same machine or in a private network.
+const defaultProxies = "127.0.0.0/8, ::1/128, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, fc00::/7"
 
 // The settings are strings checked here, because the errors of env name the Go field and not the
 // variable.
@@ -50,10 +56,33 @@ func readConfig(args []string, environ map[string]string) (config, error) {
 	if _, known := logLevels()[cfg.LogLevel]; !known {
 		problems = append(problems, fmt.Errorf("LOG_LEVEL is %q, want debug, info, warn or error", cfg.LogLevel))
 	}
+	if cfg.TrustedProxies, err = parseProxies(defaultProxies); err != nil {
+		problems = append(problems, err)
+	}
 	if len(problems) > 0 {
 		return config{}, fmt.Errorf("bad settings:\n%w", errors.Join(problems...))
 	}
 	return cfg, nil
+}
+
+// parseProxies takes addresses and networks separated by commas.
+func parseProxies(list string) ([]netip.Prefix, error) {
+	var proxies []netip.Prefix
+	for entry := range strings.SplitSeq(list, ",") {
+		entry = strings.TrimSpace(entry)
+		network, err := netip.ParsePrefix(entry)
+		if !strings.Contains(entry, "/") {
+			var addr netip.Addr
+			addr, err = netip.ParseAddr(entry)
+			network = netip.PrefixFrom(addr, addr.BitLen())
+		}
+		if err != nil {
+			return nil, fmt.Errorf("TRUSTED_PROXIES is %q, want IPv4 and IPv6 addresses and networks in CIDR notation, "+
+				"separated by commas", list)
+		}
+		proxies = append(proxies, network.Masked())
+	}
+	return proxies, nil
 }
 
 func isHostPort(addr string) bool {
