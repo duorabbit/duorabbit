@@ -1,13 +1,26 @@
 <script setup lang="ts">
 import { DialogRoot, DialogPortal, DialogOverlay, DialogContent, DialogTitle } from 'reka-ui'
-defineProps<{ title: string; drawer?: boolean }>()
+defineProps<{ title: string; drawer?: boolean; anchor?: DOMRect; returnFocus?: HTMLElement }>()
 const open = defineModel<boolean>({ required: true })
 </script>
 <template>
   <DialogRoot v-model:open="open">
     <DialogPortal>
       <DialogOverlay class="shade" />
-      <DialogContent class="panel" :class="{ drawer }" :aria-describedby="undefined">
+      <DialogContent
+        class="panel"
+        :class="{ drawer, anchored: anchor }"
+        :style="anchor && { '--left': anchor.left + 'px', '--top': anchor.bottom + 6 + 'px' }"
+        :aria-describedby="undefined"
+        @close-auto-focus="
+          (event) => {
+            if (returnFocus?.isConnected) {
+              event.preventDefault()
+              returnFocus.focus()
+            }
+          }
+        "
+      >
         <DialogTitle class="sr-only">{{ title }}</DialogTitle>
         <slot />
       </DialogContent>
@@ -36,6 +49,14 @@ const open = defineModel<boolean>({ required: true })
   transform: translate(-50%, -50%);
   border-radius: 16px;
   box-shadow: 0 12px 50px #0002;
+}
+@media (min-width: 768px) {
+  .anchored {
+    left: min(var(--left), 100% - 348px);
+    top: min(var(--top), 30dvh);
+    max-height: calc(70dvh - 8px);
+    transform: none;
+  }
 }
 .drawer {
   inset: 0 auto 0 0;
