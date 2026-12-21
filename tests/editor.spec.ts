@@ -443,3 +443,31 @@ test('winter offset search supports short UTC notation in dark mode', async ({ p
   await expect(zone).toContainText('UTC-05:00')
   await expect(zone).toBeFocused()
 })
+
+test('the active time zone scrolls above the phone keyboard without changing the draft', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.goto(path)
+  const zone = page.getByLabel('Time zone', { exact: true })
+  await zone.click()
+  const search = page.getByRole('combobox', { name: 'Find a time zone' })
+  await expect(search).toBeFocused()
+  await page.evaluate(() => {
+    const viewport = window.visualViewport
+    if (!viewport) throw new Error('Missing visual viewport')
+    Object.defineProperty(viewport, 'height', { value: 260 })
+    viewport.dispatchEvent(new Event('resize'))
+  })
+  await search.press('ArrowUp')
+  const last = page.getByRole('option').last()
+  await expect(last).toBeInViewport({ ratio: 1 })
+  await expect
+    .poll(() => last.evaluate((el) => el.getBoundingClientRect().bottom))
+    .toBeLessThanOrEqual(260)
+  await expect(search).toBeInViewport({ ratio: 1 })
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(zone).toBeFocused()
+  await expect(zone).toContainText('Europe/Kyiv')
+  await expect(page.getByText('Unsaved changes')).toHaveCount(0)
+})

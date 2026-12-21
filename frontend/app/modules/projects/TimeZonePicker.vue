@@ -143,7 +143,7 @@ function select(name: string) {
         role="listbox"
         :aria-label="t('projects.zone')"
         aria-required="true"
-        class="mt-2 max-h-[min(48dvh,calc(var(--visible-height,100dvh)-8rem))] overflow-y-auto overscroll-contain"
+        class="mt-2 max-h-[min(48dvh,calc(var(--visible-height,100dvh)-8rem))] scroll-py-1 overflow-y-auto overscroll-contain py-1"
       >
         <li
           v-for="(item, index) in options"

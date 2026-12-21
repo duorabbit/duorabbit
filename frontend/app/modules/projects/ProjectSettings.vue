@@ -218,7 +218,6 @@ onActivated(() => {
         <div class="h-20" />
         <div class="h-36" />
         <div class="h-8 w-1/3" />
-        <div class="h-24" />
         <div class="h-32" />
         <div v-if="hasDomains" class="h-52" />
         <div class="h-24" />
