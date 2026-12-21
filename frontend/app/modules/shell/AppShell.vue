@@ -4,6 +4,7 @@ import {
   IconWorld,
   IconSelector,
   IconChevronRight,
+  IconChevronDown,
   IconLayoutSidebar,
   IconMenu2,
   IconX,
@@ -80,10 +81,12 @@ watch(
   },
 )
 onMounted(() => {
-  window.addEventListener('resize', resize)
+  desktop.addEventListener('change', resize)
+  mobile.addEventListener('change', resize)
 })
 onUnmounted(() => {
-  window.removeEventListener('resize', resize)
+  desktop.removeEventListener('change', resize)
+  mobile.removeEventListener('change', resize)
 })
 try {
   saved.value = localStorage.getItem('sidebarCollapsed') === 'true'
@@ -211,7 +214,20 @@ onDeactivated(() => {
         <button v-if="phone" :aria-label="t('shell.expand')" @click="toggle">
           <IconMenu2 aria-hidden="true" />
         </button>
-        <nav :aria-label="t('shell.breadcrumb')">
+        <button
+          v-if="phone && sites?.length && !masked"
+          class="picker flex-1"
+          aria-haspopup="dialog"
+          :aria-expanded="switching"
+          :aria-label="[t('shell.switch'), selected?.name].join(' ').trim()"
+          @click="open"
+        >
+          <IconWorld aria-hidden="true" /><span class="truncate">{{
+            selected?.name || t('shell.switch')
+          }}</span
+          ><IconChevronDown aria-hidden="true" />
+        </button>
+        <nav v-else :aria-label="t('shell.breadcrumb')">
           <span :aria-current="creating || detail || inTrash ? undefined : 'page'">{{
             t('shell.all')
           }}</span>
@@ -243,7 +259,7 @@ onDeactivated(() => {
       </template>
       <template v-else>
         <div class="flex items-center justify-between">
-          <strong>{{ email }}</strong
+          <strong class="wrap-anywhere">{{ email }}</strong
           ><button :aria-label="t('settings.close')" @click="profile = false">
             <IconX aria-hidden="true" />
           </button>
@@ -260,6 +276,12 @@ onDeactivated(() => {
       </template>
     </AppDialog>
     <slot />
+    <SidebarLinks
+      v-if="phone && !firstVisit && !masked"
+      tabs
+      :project="selected?.id"
+      :current="detail && !!selected"
+    />
   </div>
 </template>
 <style scoped>
@@ -310,10 +332,12 @@ header {
 }
 @media (max-width: 767px) {
   .workspace {
-    padding: 0;
+    padding: 0 0 calc(61px + env(safe-area-inset-bottom));
   }
   header {
-    padding: 0 8px;
+    padding: env(safe-area-inset-top) max(8px, env(safe-area-inset-right)) 0
+      max(8px, env(safe-area-inset-left));
+    height: calc(var(--header-height, 64px) + env(safe-area-inset-top));
     gap: 8px;
   }
 }

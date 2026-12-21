@@ -2,6 +2,7 @@
 import {
   IconTrash,
   IconFolders,
+  IconSettings,
   IconLayoutDashboard,
   IconUsers,
   IconFiles,
@@ -9,7 +10,14 @@ import {
 } from '@tabler/icons-vue'
 import { AppTooltip } from '~/shared/ui'
 import { t } from '~/shared/i18n'
-defineProps<{ inTrash?: boolean; trashCount?: number; current: boolean; collapsed?: boolean }>()
+defineProps<{
+  tabs?: boolean
+  project?: string
+  inTrash?: boolean
+  trashCount?: number
+  current: boolean
+  collapsed?: boolean
+}>()
 const emit = defineEmits<{ trash: []; home: [] }>()
 const reports = [
   [IconLayoutDashboard, t('shell.overview')],
@@ -19,7 +27,7 @@ const reports = [
 ] as const
 </script>
 <template>
-  <nav :aria-label="t('shell.navigation')">
+  <nav :class="{ tabs }" :aria-label="t('shell.navigation')">
     <AppTooltip
       v-for="[icon, label] in reports"
       :key="label"
@@ -29,8 +37,16 @@ const reports = [
         <component :is="icon" aria-hidden="true" /><span v-if="!collapsed">{{ label }}</span>
       </button></AppTooltip
     >
+    <button
+      v-if="tabs"
+      :disabled="!project"
+      :aria-current="current ? 'page' : undefined"
+      @click="navigateTo('/projects/' + project + '/settings')"
+    >
+      <IconSettings aria-hidden="true" />{{ t('settings.title') }}
+    </button>
   </nav>
-  <div class="mt-auto">
+  <div v-if="!tabs" class="mt-auto">
     <div v-if="!collapsed" class="live">
       {{ t('account.live') }}
       <div class="text-xl">{{ t('shell.unavailable') }}</div>
@@ -75,5 +91,23 @@ nav button[aria-disabled] {
   border-radius: 12px;
   background: var(--surface);
   margin-bottom: 12px;
+}
+.tabs {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+.tabs button {
+  flex-direction: column;
+  justify-content: center;
+  height: 60px;
+  gap: 3px;
+  padding: 0;
+  font-size: 11px;
 }
 </style>

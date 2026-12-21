@@ -23,6 +23,15 @@ test('General checks controls before trimming and counts Unicode characters', as
   await expect(name).toHaveValue('Orchard')
   await name.fill('Orchard\t')
   const save = page.getByRole('button', { name: 'Save changes' })
+  const tabs = page.getByRole('navigation', { name: 'Navigation' })
+  await expect(tabs).toBeVisible()
+  await expect(save).toBeInViewport({ ratio: 1 })
+  const top = await tabs.evaluate((el) => el.getBoundingClientRect().top)
+  for (const action of [save, page.getByRole('button', { name: 'Discard' })]) {
+    expect(await action.evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(
+      top,
+    )
+  }
   await save.click()
   await expect(name).toBeFocused()
   await expect(name).toHaveAttribute('aria-invalid', 'true')
