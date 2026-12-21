@@ -1,3 +1,4 @@
+import { exerciseDomains } from './domain-controls'
 import { expect, test } from '@playwright/test'
 
 const project = {
@@ -470,4 +471,11 @@ test('the active time zone scrolls above the phone keyboard without changing the
   await expect(zone).toBeFocused()
   await expect(zone).toContainText('Europe/Kyiv')
   await expect(page.getByText('Unsaved changes')).toHaveCount(0)
+})
+
+test('domain controls in editor', async ({ page }) => {
+  await page.goto(path)
+  await page.getByRole('button', { name: 'Remove example.org' }).click()
+  await page.getByText('Allow all domains', { exact: true }).click()
+  await exerciseDomains(page)
 })

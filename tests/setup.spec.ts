@@ -1,3 +1,4 @@
+import { exerciseDomains } from './domain-controls'
 import { serveAccountPage } from './account-page'
 import { expect, test, type Page } from '@playwright/test'
 
@@ -544,6 +545,7 @@ for (const preference of ['system', 'Appearance']) {
     await page.keyboard.press('Tab')
     await expect(page.getByLabel('Project name')).toBeFocused()
     expect(movements).toEqual([])
+    await exerciseDomains(page, true)
   })
 }
 
@@ -694,4 +696,9 @@ test('session loss discards the first draft even when the same owner signs in ag
   await expect(name).toHaveValue('')
   await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible()
   expect(writes).toHaveLength(0)
+})
+
+test('domain controls in setup', async ({ page }) => {
+  await firstProject(page)
+  await exerciseDomains(page)
 })
