@@ -5,7 +5,11 @@ import { AppButton } from '~/shared/ui'
 import { t } from '~/shared/i18n'
 const appearanceStore = useAppearance()
 useHead(() => ({
-  htmlAttrs: { 'data-theme': appearanceStore.choice, class: `accent-${appearanceStore.accent}` },
+  htmlAttrs: {
+    style: appearanceStore.typography,
+    'data-theme': appearanceStore.choice,
+    class: `accent-${appearanceStore.accent}`,
+  },
 }))
 const router = useRouter()
 const route = router.currentRoute
@@ -113,6 +117,14 @@ watchPostEffect(() => {
 <style>
 @import 'tailwindcss';
 @import '@fontsource-variable/geist';
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/manrope';
+@import '@fontsource-variable/plus-jakarta-sans';
+@import '@fontsource-variable/dm-sans';
+@import '@fontsource-variable/geist-mono';
+@import '@fontsource-variable/jetbrains-mono';
+@import '@fontsource-variable/roboto-mono';
+
 :root {
   color-scheme: light dark;
   --surface: light-dark(#fff, #17181c);
