@@ -176,7 +176,7 @@ func TestImpossibleLogInsDoNotCount(t *testing.T) {
 func TestLockEnds15MinutesAfterTheFirstFailedLogIn(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		request := startInMemory(t, 730)
+		request := startInMemory(t, defaultRetention)
 		wantReply(t, request("POST", "/api/setup", setupFor, nil), http.StatusCreated, me)
 		for range 10 {
 			wantReply(t, request("POST", "/api/login", wrongLogIn, nil), http.StatusUnauthorized, refusedLogIn)
@@ -346,7 +346,7 @@ func TestPasswordChangeResetsTheCountOfWrongPasswords(t *testing.T) {
 func TestSessionEndsAfter30DaysWithoutUse(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		request := startInMemory(t, 730)
+		request := startInMemory(t, defaultRetention)
 		idle := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		used := sessionOf(request("POST", "/api/login", setupFor, nil))
 
@@ -361,7 +361,7 @@ func TestSessionEndsAfter30DaysWithoutUse(t *testing.T) {
 func TestUseOfASessionCountsOnceADay(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		request := startInMemory(t, 730)
+		request := startInMemory(t, defaultRetention)
 		early := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		late := sessionOf(request("POST", "/api/login", setupFor, nil))
 
@@ -379,7 +379,7 @@ func TestUseOfASessionCountsOnceADay(t *testing.T) {
 func TestSessionEndsAfter90DaysHoweverActive(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		request := startInMemory(t, 730)
+		request := startInMemory(t, defaultRetention)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		for _, pause := range []time.Duration{29 * day, 29 * day, 29 * day, 3*day - time.Millisecond} {
 			time.Sleep(pause)

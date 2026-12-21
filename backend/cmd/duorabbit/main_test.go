@@ -604,7 +604,7 @@ func stopDuringRequest(t *testing.T, route func(http.ResponseWriter, *http.Reque
 	s := serveInMemory(t, data, io.Discard, func(w http.ResponseWriter, r *http.Request) {
 		defer close(ended)
 		route(w, r, data)
-	}, 730)
+	}, defaultRetention)
 	t.Cleanup(func() { // whatever still runs or is open at the end of synctest.Test is a panic
 		<-ended
 		if closeErr := data.close(); closeErr != nil {
@@ -633,6 +633,9 @@ func stopDuringRequest(t *testing.T, route func(http.ResponseWriter, *http.Reque
 	return stopOutcome{answer: answer, took: took, err: err, data: data}
 }
 
+// defaultRetention is the default of EVENT_RETENTION_DAYS.
+const defaultRetention = 730
+
 // startInMemory runs the server with its real routes and returns what call is for the real network. Call it
 // inside synctest.Test, for a test in which days pass.
 func startInMemory(t *testing.T, retentionDays int) (request func(method, path, body string, header http.Header) reply) {
@@ -642,7 +645,7 @@ func startInMemory(t *testing.T, retentionDays int) (request func(method, path, 
 }
 
 // startWithStorage is startInMemory for a test that also needs the databases or the log, or a retention of other
-// than 730 days.
+// than defaultRetention.
 func startWithStorage(t *testing.T, log io.Writer, retentionDays int) (
 	request func(method, path, body string, header http.Header) reply, data storage,
 ) {

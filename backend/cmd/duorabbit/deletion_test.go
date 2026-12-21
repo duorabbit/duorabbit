@@ -20,7 +20,7 @@ const erasedOne = `level=INFO msg="erased the projects that were due" count=1` +
 func TestDeletedProjectWorksUntilItIsRestored(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		request := startInMemory(t, 730)
+		request := startInMemory(t, defaultRetention)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		other := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
 		id := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
@@ -56,7 +56,7 @@ func TestDeletedProjectWorksUntilItIsRestored(t *testing.T) {
 func TestDeletedProjectIsGoneAfter7DaysUnlessItIsRestored(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		request := startInMemory(t, 730)
+		request := startInMemory(t, defaultRetention)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		create := func() (id, address string) {
 			id = idOf(t, request("POST", "/api/projects", aShop().json(""), session))
@@ -103,7 +103,7 @@ func TestProjectRestoredDuringAnEraseStays(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		var log bytes.Buffer
-		request, data := startWithStorage(t, &log, 730)
+		request, data := startWithStorage(t, &log, defaultRetention)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		id := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
 		request("DELETE", "/api/projects/"+id, "", session)
@@ -133,7 +133,7 @@ func TestFailedEraseIsRepeatedAfterAnHour(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		var log bytes.Buffer
-		request, data := startWithStorage(t, &log, 730)
+		request, data := startWithStorage(t, &log, defaultRetention)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		id := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
 		request("DELETE", "/api/projects/"+id, "", session)
@@ -231,7 +231,7 @@ func stopDuringErase(t *testing.T, fail bool) stoppedErase {
 	}
 	blocking := holdWrites(t, data.sqlite)
 	log := slowLog{t: t, data: data, lines: ""}
-	s := serveInMemory(t, data, &log, http.NotFound, 730)
+	s := serveInMemory(t, data, &log, http.NotFound, defaultRetention)
 
 	time.Sleep(time.Second)             // the erase waits for 5 seconds at most
 	signaled := time.Now()              //nolint:forbidigo // the test is about the time of the stop
@@ -280,7 +280,7 @@ func TestEraseDoesNotDelayTheStart(t *testing.T) {
 			t.Fatal(err)
 		}
 		blocking := holdWrites(t, data.sqlite)
-		s := serveInMemory(t, data, io.Discard, http.NotFound, 730)
+		s := serveInMemory(t, data, io.Discard, http.NotFound, defaultRetention)
 		asked := time.Now() //nolint:forbidigo // the test is about the time of the start
 		status, _, err := fetch(t.Context(), s.client, "http://duorabbit/livez")
 		if status != http.StatusOK || err != nil {
@@ -356,7 +356,7 @@ func TestEventsLeftByAnEraseGoWithinAnHour(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		var log bytes.Buffer
-		request, data := startWithStorage(t, &log, 730)
+		request, data := startWithStorage(t, &log, defaultRetention)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		id := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
 		wantAccepted(t, request("POST", "/api/event", pageview(id, "https://example.com/"), asScript()))
@@ -394,7 +394,7 @@ func TestEventsLeftByAnEraseGoWithinAnHour(t *testing.T) {
 func TestRestoredProjectHasItsEarlierEvents(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		request := startInMemory(t, 730)
+		request := startInMemory(t, defaultRetention)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		id := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
 		wantAccepted(t, request("POST", "/api/event", pageview(id, "https://example.com/"), asScript()))
@@ -411,7 +411,7 @@ func TestRestoredProjectHasItsEarlierEvents(t *testing.T) {
 func TestDeletedProjectTakesItsEventsAfter7Days(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		request, data := startWithStorage(t, io.Discard, 730)
+		request, data := startWithStorage(t, io.Discard, defaultRetention)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		gone := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
 		other := idOf(t, request("POST", "/api/projects", aShop().json(""), session))

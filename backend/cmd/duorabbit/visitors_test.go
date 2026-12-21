@@ -182,7 +182,7 @@ func TestSaltOutlivesARestart(t *testing.T) {
 func TestEventsAtOnceShareOneSalt(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		request, data := startWithStorage(t, io.Discard, 730)
+		request, data := startWithStorage(t, io.Discard, defaultRetention)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		id := createInMemory(t, request, session, "UTC")
 		blocking := holdWrites(t, data.sqlite)
@@ -218,7 +218,7 @@ func sendFrom(
 func TestVisitAroundMidnightCountsOnBothDays(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		request := startInMemory(t, 730)
+		request := startInMemory(t, defaultRetention)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		id := createInMemory(t, request, session, "Europe/Kyiv")
 
@@ -238,7 +238,7 @@ func TestEndedSaltIsGoneAnHourAfterMidnight(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		var log bytes.Buffer
-		request, data := startWithStorage(t, &log, 730)
+		request, data := startWithStorage(t, &log, defaultRetention)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		// Midnight there comes between two cleanups.
 		id := createInMemory(t, request, session, "Asia/Kolkata")
@@ -274,7 +274,7 @@ func TestEndedSaltIsGoneAnHourAfterMidnight(t *testing.T) {
 func TestSaltLastsToMidnightOfTheZoneItWasCreatedIn(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		request := startInMemory(t, 730)
+		request := startInMemory(t, defaultRetention)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		id := createInMemory(t, request, session, "UTC")
 		zone := func(name string) {
@@ -307,7 +307,7 @@ func TestSaltLastsToMidnightOfTheZoneItWasCreatedIn(t *testing.T) {
 func TestSaltEndsWhenTheDayBeginsAlsoWhenTheClockSkipsMidnight(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		request := startInMemory(t, 730)
+		request := startInMemory(t, defaultRetention)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		id := createInMemory(t, request, session, "America/Santiago")
 
