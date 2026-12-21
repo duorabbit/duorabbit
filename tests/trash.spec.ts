@@ -47,8 +47,11 @@ test('deleting the selected project protects drafts, clears history and offers U
   await button('Undo').click()
   await expect(page.getByRole('link', { name: /Shop/ })).toBeVisible()
   expect(
-    await page.evaluate(() => [localStorage.lastProject, localStorage.recentProjects]),
-  ).toEqual([undefined, undefined])
+    await page.evaluate(() => [
+      localStorage.getItem('lastProject'),
+      localStorage.getItem('recentProjects'),
+    ]),
+  ).toEqual([null, null])
 })
 
 test('the list identifies duplicates and Trash supports consecutive restores on a phone', async ({
@@ -158,4 +161,32 @@ test('a project already gone during Restore is removed from Trash with an explan
   await page.getByRole('button', { name: 'Restore' }).click()
   await expect(page.getByText('Trash is empty')).toBeVisible()
   await expect(page.getByText(/no longer exists/)).toBeVisible()
+})
+
+test('another tab moving the project to Trash cancels a stale confirmation', async ({
+  page,
+  context,
+}) => {
+  let current: typeof site & { delete_at?: string } = site
+  let writes = 0
+  await context.route('/api/projects', (route) => route.fulfill({ json: [current] }))
+  await context.route(path, (route) => {
+    if (route.request().method() === 'DELETE') {
+      writes++
+      current = { ...site, delete_at: deadline }
+    }
+    return route.fulfill({ json: current })
+  })
+  const other = await context.newPage()
+  await other.route('/api/setup', (route) => route.fulfill({ json: { needed: false } }))
+  await other.route('/api/me', (route) => route.fulfill({ json: { email: 'owner@example.org' } }))
+  for (const tab of [page, other]) {
+    await tab.goto('/projects/' + site.id + '/settings')
+    await tab.getByRole('button', { name: 'Delete project' }).click()
+  }
+  await other.getByRole('button', { name: 'Move to Trash' }).click()
+  await expect(other).toHaveURL('/projects')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByText('This project is in Trash')).toBeVisible()
+  expect(writes).toBe(1)
 })

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { IconX } from '@tabler/icons-vue'
 import { AppDialog, AppButton } from '~/shared/ui'
 import { t } from '~/shared/i18n'
 import { useTrash } from './trash'
@@ -71,6 +72,6 @@ onBeforeUnmount(pause)
       @click="close"
       >{{ t('projects.open') }}</NuxtLink
     >
-    <button :aria-label="t('settings.close')" @click="close">×</button>
+    <button :aria-label="t('settings.close')" @click="close"><IconX aria-hidden="true" /></button>
   </div>
 </template>

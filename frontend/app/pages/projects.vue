@@ -72,8 +72,8 @@ async function logout() {
     <ProjectsScreen
       v-else
       :key="String(inTrash)"
-      :in-trash="inTrash"
       v-model:creating="creating"
+      :in-trash="inTrash"
       :landing="route.path === '/'"
       :masked="masked"
       :first-visit="firstVisit"

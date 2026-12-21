@@ -22,7 +22,9 @@ watch(
     }
     if (date.getTime() > Date.now()) tick()
     else now.value = Date.now()
-    cleanup(() => window.clearTimeout(timer))
+    cleanup(() => {
+      window.clearTimeout(timer)
+    })
   },
   { immediate: true },
 )
@@ -40,7 +42,7 @@ const remaining = computed(() => {
     <time :datetime="project.delete_at"
       >{{ dateTime(deadline, 'UTC') }} {{ t('projects.utc') }}</time
     >
-    · {{ remaining }}
+    <span class="block">{{ remaining }}</span>
   </p>
   <AppButton
     variant="secondary"

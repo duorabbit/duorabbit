@@ -189,10 +189,10 @@ onDeactivated(() => {
         </button>
         <SidebarLinks
           :in-trash="inTrash"
-          @trash="drawer = false"
           :trash-count="trashCount"
           :current="!creating && !detail && !inTrash"
           :collapsed="collapsed"
+          @trash="drawer = false"
           @home="windowScroll"
         /><ProfileButton :email="email" :compact="collapsed" @click="showProfile" />
       </aside>
@@ -204,9 +204,9 @@ onDeactivated(() => {
         </div>
         <SidebarLinks
           :in-trash="inTrash"
-          @trash="drawer = false"
           :trash-count="trashCount"
           :current="!creating && !detail && !inTrash"
+          @trash="drawer = false"
           @home="windowScroll"
         />
       </AppDialog>

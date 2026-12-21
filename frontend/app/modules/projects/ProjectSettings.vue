@@ -3,11 +3,6 @@ import RestoreProject from './RestoreProject.vue'
 import { t } from '~/shared/i18n'
 import { AppButton, AppField, AppDialog } from '~/shared/ui'
 import { useTrash } from './trash'
-const trash = useTrash()
-async function askDelete() {
-  if ((await leave()) && project.value && !project.value.delete_at && !props.masked)
-    trash.confirm(project.value)
-}
 import { rememberProject } from './selection'
 import { useProject } from './queries'
 import { sameSettings, useUpdateProject } from './update'
@@ -16,6 +11,11 @@ const { update, busy, message, rejected, unavailable, online, uncertain, verify 
   useUpdateProject(props.id, () => props.masked)
 
 const { missing, data: project, isFetching, isPaused, errorKey, refetch } = useProject(props.id)
+const trash = useTrash()
+async function askDelete() {
+  if ((await leave()) && project.value && !project.value.delete_at && !props.masked)
+    trash.confirm(project.value)
+}
 watchEffect(() => {
   if (
     project.value &&

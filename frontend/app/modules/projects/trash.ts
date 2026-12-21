@@ -18,7 +18,9 @@ export function provideTrash(masked: () => boolean) {
   const router = useRouter()
   const controller = new AbortController()
   const { signal } = controller
-  onBeforeUnmount(() => controller.abort())
+  onBeforeUnmount(() => {
+    controller.abort()
+  })
   const online = ref(onlineManager.isOnline())
   onBeforeUnmount(
     onlineManager.subscribe((value) => {
@@ -28,6 +30,18 @@ export function provideTrash(masked: () => boolean) {
   const target = shallowRef<Project>()
   const result = shallowRef<Project>()
   const error = ref('')
+  function dismissStaleActions() {
+    target.value = undefined
+    result.value = undefined
+  }
+  channel?.addEventListener('message', dismissStaleActions, { signal })
+  watch(
+    () => router.currentRoute.value.fullPath,
+    () => {
+      target.value = undefined
+    },
+  )
+  onDeactivated(dismissStaleActions)
   const mutation = useMutation({
     networkMode: 'always',
     retry: false,
@@ -79,8 +93,7 @@ export function provideTrash(masked: () => boolean) {
         }
       }
       uncertain.value = project
-      if (!masked() && navigator.onLine)
-        await publish(await readProject(project.id, signal), project)
+      if (!masked() && online.value) await publish(await readProject(project.id, signal), project)
     } catch (cause) {
       if (signal.aborted) return
       if (cause instanceof ApiError && cause.code === 'project_not_found') {
