@@ -14,6 +14,8 @@ import (
 	"testing/fstest"
 	"testing/synctest"
 	"time"
+
+	"github.com/duckdb/duckdb-go/v2"
 )
 
 // asScript is what the tracker sends: a browser asks nothing before a request of this type.
@@ -419,6 +421,45 @@ func TestEventThatDuckDBRefusesLeavesTheRestOfTheBatch(t *testing.T) {
 		if got := withoutRequests(log.String()); got != refused {
 			t.Errorf("the log is\n%s\nwant\n%s", got, refused)
 		}
+	})
+}
+
+func TestChunkOfABatchThatDuckDBRefusesWaitsAlone(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		request, data := startWithStorage(t, io.Discard, defaultRetention)
+		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
+		id := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
+		alter := func(statement string) {
+			t.Helper()
+			if _, err := data.duckdb.ExecContext(t.Context(), statement); err != nil {
+				t.Fatal(err)
+			}
+		}
+		counted := func(pageviews int) {
+			t.Helper()
+			synctest.Wait()
+			wantReply(t, request("GET", "/api/projects/"+id+"/stats?from=2000-01-01&to=2000-01-01", "", session),
+				http.StatusOK, fmt.Sprintf(`[{"date":"2000-01-01","pageviews":%d,"visitors":1}]`, pageviews))
+		}
+
+		// The events wait while the table is away, so that one write takes more than a chunk of an Appender.
+		alter("ALTER TABLE events RENAME TO away")
+		cameFrom := fmt.Sprintf(`{"project":%q,"url":"https://example.com/","referrer":"https://example.org/"}`, id)
+		for range duckdb.GetDataChunkCapacity() {
+			wantAccepted(t, request("POST", "/api/event", cameFrom, asScript()))
+		}
+		wantAccepted(t, request("POST", "/api/event", pageview(id, "https://example.com/"), asScript()))
+		waitForTheWrite()
+		// DuckDB checks NOT NULL when it writes a chunk, and the last event has no referrer.
+		alter("ALTER TABLE away ALTER referrer SET NOT NULL")
+		alter("ALTER TABLE away RENAME TO events")
+		waitForTheWrite()
+		counted(duckdb.GetDataChunkCapacity())
+
+		alter("ALTER TABLE events ALTER referrer DROP NOT NULL")
+		waitForTheWrite()
+		counted(duckdb.GetDataChunkCapacity() + 1)
 	})
 }
 

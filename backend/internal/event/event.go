@@ -115,7 +115,7 @@ func (s *Service) Accept(
 		return ErrDomainNotAllowed
 	}
 	agent := useragent.Parse(userAgent)
-	if agent.Bot || userAgent == "" || tester(userAgent) { // every browser names itself
+	if agent.Bot || userAgent == "" || isTester(userAgent) { // every browser names itself
 		return nil // the same answer as for a person, so that a refusal does not tell who passes for a bot
 	}
 	visitor, err := s.visitor(ctx, found, host, client, userAgent, now)
@@ -285,9 +285,9 @@ func deviceOf(agent useragent.UserAgent) string {
 	}
 }
 
-// tester is a tool that loads a page in a browser, which useragent takes for a person: Lighthouse, also behind
+// isTester tells a tool that loads a page in a browser, which useragent takes for a person: Lighthouse, also behind
 // PageSpeed Insights, WebPageTest or PhantomJS.
-func tester(userAgent string) bool {
+func isTester(userAgent string) bool {
 	return strings.Contains(userAgent, "Chrome-Lighthouse") || strings.Contains(userAgent, "PTST/") ||
 		strings.Contains(userAgent, "PhantomJS")
 }
@@ -429,11 +429,14 @@ func appendChunk(ctx context.Context, connection driver.Conn, chunk []pageview) 
 			nullIfEmpty(e.referrer), nullIfEmpty(e.utmSource), nullIfEmpty(e.utmMedium), nullIfEmpty(e.utmCampaign),
 			nullIfEmpty(e.utmContent), nullIfEmpty(e.utmTerm), nullIfEmpty(e.browser), nullIfEmpty(e.os),
 			nullIfEmpty(e.device))
-		if rowErr == nil {
-			kept = append(kept, e)
-		} else if refusal == nil { // the Appender leaves out only this row and goes on
-			refusal = fmt.Errorf("append an event: %w", rowErr)
+		if rowErr != nil {
+			// The Appender leaves out only this row and goes on.
+			if refusal == nil {
+				refusal = fmt.Errorf("append an event: %w", rowErr)
+			}
+			continue
 		}
+		kept = append(kept, e)
 	}
 	if err := appender.CloseWithCancel(ctx); err != nil {
 		return kept, refusal, fmt.Errorf("write the events: %w", err)

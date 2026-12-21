@@ -165,7 +165,8 @@ export interface paths {
         /**
          * Create a project
          * @description Bad settings give `invalid_name`, `invalid_description`, `invalid_time_zone`, `invalid_domain` or
-         *     `too_many_domains`: if several are bad, the first of them in this order.
+         *     `too_many_domains`: if several are bad, the first of them in this order. A missing or `null`
+         *     `allowed_domains` gives `invalid_domain` too: an empty list would let every site in.
          */
         post: operations["createProject"];
         delete?: never;
@@ -188,8 +189,9 @@ export interface paths {
         get: operations["getProject"];
         /**
          * Replace all settings of a project
-         * @description A missing field counts as an empty one here too, so it clears the setting or fails. Bad settings give
-         *     the same errors as in a new project, and they come before `project_not_found`.
+         * @description A missing field counts as an empty one here too, so it clears the setting or fails, as a missing
+         *     `allowed_domains` does. Bad settings give the same errors as in a new project, and they come before
+         *     `project_not_found`.
          */
         put: operations["changeProject"];
         post?: never;
@@ -407,9 +409,8 @@ export interface components {
             time_zone: string;
             /**
              * @description The sites that may send events, each together with its subdomains. An empty list allows every
-             *     site, so the list is never taken as empty when it is missing or `null`: that gives
-             *     `invalid_domain`. Spaces around a domain, capital letters and repetitions are removed. A domain in
-             *     another alphabet needs its `xn--` form.
+             *     site. Spaces around a domain, capital letters and repetitions are removed. A domain in another
+             *     alphabet needs its `xn--` form.
              * @example [
              *       "example.com"
              *     ]
@@ -546,8 +547,9 @@ export interface operations {
         responses: {
             /**
              * @description The server holds the event in memory and writes it within a second or so, or as soon as
-             *     DuckDB takes it again. A bot and an event that finds no room in memory get the same answer and
-             *     do not count, so that the answer does not tell them apart.
+             *     DuckDB takes it again. A bot gets the same answer and does not count, so that the answer does
+             *     not tell who passes for one. So does an event that finds no room in memory: the script could do
+             *     nothing about it.
              */
             202: {
                 headers: {
