@@ -4,6 +4,7 @@ import { t } from '~/shared/i18n'
 import { AppButton } from '~/shared/ui'
 import SetupSteps from '~/shared/ui/SetupSteps.vue'
 
+import { landingProject } from './selection'
 import ProjectForm from './ProjectForm.vue'
 import { useProjects } from './queries'
 import type { Project } from './project'
@@ -26,8 +27,36 @@ async function checkProjects() {
   checking.value = !result.isSuccess
 }
 
-defineProps<{ firstVisit?: boolean }>()
-const { data: projects, isFetching, isPaused, errorKey, refetch } = useProjects()
+const props = defineProps<{
+  masked: boolean
+  landing: boolean
+  firstVisit?: boolean
+}>()
+const { active: projects, isFetching, isPaused, errorKey, refetch } = useProjects()
+const router = useRouter()
+watchEffect(() => {
+  if (
+    !props.landing ||
+    props.masked ||
+    !projects.value ||
+    errorKey.value ||
+    isFetching.value ||
+    isPaused.value
+  )
+    return
+  const target = landingProject(projects.value)
+  void router.replace({
+    path: target ? `/projects/${target.id}/settings` : '/projects',
+    force: true,
+  })
+})
+const search = ref('')
+const matches = computed(() => {
+  const term = search.value.trim().toLowerCase()
+  return projects.value?.filter((project) =>
+    [project.name, ...project.allowed_domains].some((value) => value.toLowerCase().includes(term)),
+  )
+})
 </script>
 <template>
   <ProjectForm
@@ -70,11 +99,30 @@ const { data: projects, isFetching, isPaused, errorKey, refetch } = useProjects(
         >
       </div>
     </template>
-    <ul v-if="saved || projects?.length">
-      <li v-for="project in saved ? [saved] : projects" :key="project.id">
+    <template v-if="!landing && !saved && projects?.length">
+      <input
+        v-model="search"
+        type="search"
+        class="mb-4 min-h-11 w-full rounded-lg border border-(--line) bg-(--field) px-4"
+        :aria-label="t('projects.search')"
+        :placeholder="t('projects.searchHint')"
+      />
+      <p v-if="!matches?.length" role="status">{{ t('projects.noMatches') }}</p>
+    </template>
+    <ul v-if="!landing && (saved || projects?.length)">
+      <li v-for="project in saved ? [saved] : matches" :key="project.id">
         <span class="mark"><IconWorld aria-hidden="true" /></span>
         <div>
-          <h2>{{ project.name }}</h2>
+          <h2>
+            <NuxtLink
+              v-if="!saved"
+              :aria-label="project.name + ' ' + project.id"
+              class="after:absolute after:inset-0 hover:underline"
+              :to="`/projects/${project.id}/settings`"
+              >{{ project.name }}</NuxtLink
+            ><template v-else>{{ project.name }}</template>
+          </h2>
+          <code v-if="!saved">{{ project.id }}</code>
           <p>{{ project.allowed_domains.join(', ') || t('projects.allDomains') }}</p>
           <p v-if="project.description" class="description">{{ project.description }}</p>
         </div>
@@ -144,6 +192,7 @@ small {
   margin-top: 4px;
 }
 li {
+  position: relative;
   display: grid;
   grid-template-columns: 50px minmax(0, 1fr) auto;
   align-items: center;

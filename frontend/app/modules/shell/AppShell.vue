@@ -5,6 +5,7 @@ import SidebarLinks from './SidebarLinks.vue'
 import { AppBrand, AppDialog, AppButton } from '~/shared/ui'
 import { t } from '~/shared/i18n'
 const props = defineProps<{
+  detail: boolean
   creating: boolean
   firstVisit: boolean
   email: string
@@ -12,7 +13,7 @@ const props = defineProps<{
   message: string
   masked: boolean
 }>()
-const emit = defineEmits<{ signOut: []; clear: [] }>()
+const emit = defineEmits<{ home: []; signOut: []; clear: [] }>()
 const profile = ref(false)
 const confirm = ref(false)
 const cancel = useTemplateRef<HTMLButtonElement>('cancel')
@@ -58,6 +59,7 @@ try {
 }
 function windowScroll() {
   drawer.value = false
+  emit('home')
   window.scrollTo(0, 0)
 }
 function toggle() {
@@ -105,11 +107,11 @@ onUnmounted(() => {
             <AppBrand v-if="collapsed" compact /><IconLayoutSidebar v-else aria-hidden="true" />
           </button>
         </div>
-        <SidebarLinks :collapsed="collapsed" @home="windowScroll" /><ProfileButton
-          :email="email"
-          :compact="collapsed"
-          @click="showProfile"
-        />
+        <SidebarLinks
+          :current="!creating && !detail"
+          :collapsed="collapsed"
+          @home="windowScroll"
+        /><ProfileButton :email="email" :compact="collapsed" @click="showProfile" />
       </aside>
       <AppDialog v-if="!masked" v-model="drawer" drawer :title="t('shell.navigation')">
         <div class="flex items-center justify-between">
@@ -117,17 +119,17 @@ onUnmounted(() => {
             <IconX aria-hidden="true" />
           </button>
         </div>
-        <SidebarLinks @home="windowScroll" />
+        <SidebarLinks :current="!creating && !detail" @home="windowScroll" />
       </AppDialog>
       <header>
         <button v-if="phone" :aria-label="t('shell.expand')" @click="toggle">
           <IconMenu2 aria-hidden="true" />
         </button>
         <nav :aria-label="t('shell.breadcrumb')">
-          <span :aria-current="creating ? undefined : 'page'">{{ t('shell.all') }}</span>
-          <template v-if="creating"
+          <span :aria-current="creating || detail ? undefined : 'page'">{{ t('shell.all') }}</span>
+          <template v-if="creating || detail"
             ><IconChevronRight aria-hidden="true" /><span aria-current="page">{{
-              t('projects.new')
+              detail ? t('projects.settings') : t('projects.new')
             }}</span></template
           >
         </nav>

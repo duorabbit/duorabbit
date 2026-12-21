@@ -1,15 +1,27 @@
 <script setup lang="ts">
 import { useAccess } from '~/modules/account'
+import { clearProjectSelection } from '~/modules/projects'
 import { ThemePicker } from '~/modules/settings'
 import { AppButton } from '~/shared/ui'
 import { t } from '~/shared/i18n'
 const { access, masked, session, retry, online, error } = useAccess()
+watch(
+  access,
+  (current, previous) => {
+    if (
+      current &&
+      (current.screen !== 'projects' ||
+        (previous &&
+          (previous.screen !== 'projects' || current.user.email !== previous.user.email)))
+    )
+      clearProjectSelection()
+  },
+  { flush: 'sync' },
+)
 const router = useRouter()
 const route = router.currentRoute
 const publicPage = computed(
-  () =>
-    (route.value.name === 'not-found' && route.value.path !== '/') ||
-    route.value.name === 'components',
+  () => route.value.name === 'not-found' || route.value.name === 'components',
 )
 const pageProps = computed(() =>
   access.value?.screen === 'projects'
@@ -27,18 +39,22 @@ watchEffect(() => {
   if (!screen || publicPage.value || masked.value) return
   if (screen === 'projects' && current.name === 'login') {
     const target = current.query.returnTo
-    if (typeof target === 'string' && /^\/projects(?:[?#]|$)/.test(target)) {
+    if (
+      typeof target === 'string' &&
+      /^\/projects(?:\/[a-z0-9]+\/settings)?(?:[?#]|$)/.test(target)
+    ) {
       void router.replace(target)
       return
     }
   }
+  if (screen === 'projects' && current.name === 'projects') return
   if (current.path === '/' + screen) return
   const bookmark =
-    screen === 'login' &&
-    current.name === 'projects' &&
-    current.path === '/projects' &&
-    !session.value
-  void router.replace({ path: '/' + screen, query: bookmark ? { returnTo: current.fullPath } : {} })
+    screen === 'login' && current.name === 'projects' && current.path !== '/' && !session.value
+  void router.replace({
+    path: screen === 'projects' ? '/' : '/' + screen,
+    query: bookmark ? { returnTo: current.fullPath } : {},
+  })
 })
 const failure = useTemplateRef<HTMLElement>('failure')
 watchPostEffect(() => {

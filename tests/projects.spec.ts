@@ -54,6 +54,14 @@ test('active projects keep creation order, including duplicate names and long pl
   await expect(rows.first()).toContainText('Europe/Kyiv')
   await expect(rows.last()).toContainText('All domains')
   await expect(rows.last()).toContainText('UTC')
+  await expect(rows.first()).toContainText(project.id)
+  const search = page.getByRole('searchbox')
+  await search.fill('SHOP.EXAMPLE')
+  await expect(rows).toHaveCount(1)
+  await search.fill('removed')
+  await expect(page.getByText('No matching projects')).toBeVisible()
+  await search.fill('shop')
+  await expect(rows).toHaveCount(2)
   await expect(page.getByText('Removed')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'New project' })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
@@ -231,7 +239,7 @@ for (const width of [320, 1280]) {
         ],
       })
     })
-    await page.goto('/')
+    await page.goto('/projects')
     const project = page.getByRole('listitem').getByRole('heading')
     await expect(project).toHaveText('Shop')
     await context.setOffline(true)
@@ -274,3 +282,155 @@ for (const failure of ['timeout', 'forbidden', 'invalid data'] as const) {
     expect(reads).toBe(2)
   })
 }
+
+const orchard = {
+  id: 'z3v5x2mq7tbz',
+  name: 'Orchard',
+  description: 'Fresh fruit',
+  allowed_domains: ['orchard.example'],
+  time_zone: 'Europe/Kyiv',
+  has_picture: false,
+}
+const settings = '/projects/z3v5x2mq7tbz/settings'
+
+test('a keyboard user opens settings by ID and returns to All projects', async ({ page }) => {
+  await page.route('/api/projects', (route) => route.fulfill({ json: [orchard] }))
+  await page.route('/api/projects/z3v5x2mq7tbz', (route) =>
+    route.fulfill({ json: { ...orchard, name: 'New orchard' } }),
+  )
+  await page.goto('/projects')
+  const link = page.getByRole('link', { name: /Orchard/ })
+  await expect(link).toBeVisible()
+  await link.press('Enter')
+  await expect(page).toHaveURL(settings)
+  await expect(page.getByRole('heading', { name: 'New orchard' })).toBeVisible()
+  await expect(page.getByText('Fresh fruit')).toBeVisible()
+  await page.getByRole('button', { name: 'All projects' }).click()
+  await expect(page).toHaveURL('/projects')
+  await expect(link).toBeVisible()
+})
+
+test('only a confirmed missing project shows not found, and trash shows its deadline', async ({
+  page,
+}) => {
+  await page.route('/api/projects', (route) => route.fulfill({ json: [] }))
+  let reads = 0
+  await page.route('/api/projects/z3v5x2mq7tbz', (route) => {
+    reads++
+    if (reads === 1) return route.fulfill({ status: 500 })
+    if (reads === 2)
+      return route.fulfill({ json: { ...orchard, delete_at: '2028-12-27T09:30:00Z' } })
+    return route.fulfill({ status: 404, json: { code: 'project_not_found' } })
+  })
+  await page.goto(settings)
+  await expect(page.getByRole('alert')).toHaveText('The server could not complete the request.')
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByText('This project is in Trash')).toBeVisible()
+  await expect(page.locator('time')).toHaveAttribute('datetime', '2028-12-27T09:30:00Z')
+  await expect(page.getByText('Fresh fruit')).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByText('Project not found')).toBeVisible()
+  await page.getByRole('link', { name: 'Go to projects' }).click()
+  await expect(page).toHaveURL('/projects')
+})
+
+test('landing opens the only active project, then restores a valid choice across tabs', async ({
+  page,
+  context,
+}) => {
+  const other = { ...orchard, id: 'a3v5x2mq7tbz', name: 'Garden' }
+  let list = [orchard]
+  await context.route('/api/setup', (route) => route.fulfill({ json: { needed: false } }))
+  await context.route('/api/me', (route) => route.fulfill({ json: { email: 'owner@example.org' } }))
+  await context.route('/api/projects', (route) => route.fulfill({ json: list }))
+  await context.route('/api/projects/*', (route) =>
+    route.fulfill({ json: route.request().url().endsWith(other.id) ? other : orchard }),
+  )
+  await page.goto('/')
+  await expect(page).toHaveURL(settings)
+  await expect(page.getByRole('heading', { name: 'Orchard' })).toBeVisible()
+  list = [other, orchard]
+  const tab = await context.newPage()
+  await tab.goto('/')
+  await expect(tab).toHaveURL(settings)
+  await tab.goto('/projects/a3v5x2mq7tbz/settings')
+  await expect(tab.getByRole('heading', { name: 'Garden' })).toBeVisible()
+  await expect(page).toHaveURL(settings)
+  await page.goto('/')
+  await expect(page).toHaveURL('/projects/a3v5x2mq7tbz/settings')
+  list = [orchard, { ...other, id: 'q3v5x2mq7tbz' }]
+  await page.goto('/')
+  await expect(page).toHaveURL('/projects')
+  await expect(page.getByRole('listitem')).toHaveCount(2)
+})
+
+test('a fresh login forgets the last choice but honors a settings bookmark', async ({ page }) => {
+  const email = 'owner@example.org'
+  await page.route('/api/projects', (route) =>
+    route.fulfill({ json: [orchard, { ...orchard, id: 'a3v5x2mq7tbz' }] }),
+  )
+  await page.route('/api/projects/z3v5x2mq7tbz', (route) => route.fulfill({ json: orchard }))
+  await page.route('/api/login', (route) => route.fulfill({ json: { email } }))
+  await page.goto(settings)
+  await expect(page.getByRole('heading', { name: 'Orchard' })).toBeVisible()
+  for (const path of ['/', settings]) {
+    await page.route(
+      '/api/me',
+      (route) => route.fulfill({ status: 401, json: { code: 'unauthenticated' } }),
+      { times: 1 },
+    )
+    await page.goto(path)
+    await page.getByLabel('Email').fill(email)
+    await page.getByLabel('Password', { exact: true }).fill(' keep spaces ')
+    await page.getByRole('button', { name: 'Sign in' }).click()
+    await expect(page).toHaveURL(path === '/' ? '/projects' : settings)
+  }
+})
+
+test('settings stay fresh for five minutes and never show another project or an expired response', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(now)
+  await page.setViewportSize({ width: 320, height: 640 })
+  const garden = { ...orchard, id: 'a3v5x2mq7tbz', name: 'G'.repeat(100) }
+  const release = Promise.withResolvers<undefined>()
+  let reads = 0
+  let lists = 0
+  await page.route('/api/projects', (route) => {
+    lists++
+    return route.fulfill({ json: [orchard, garden] })
+  })
+  await page.route('/api/projects/z3v5x2mq7tbz', async (route) => {
+    reads++
+    if (reads > 1) await release.promise
+    await route.fulfill({ json: reads === 1 ? orchard : { ...orchard, name: 'Updated' } })
+  })
+  await page.route('/api/projects/a3v5x2mq7tbz', (route) => route.fulfill({ json: garden }))
+  await page.goto('/projects')
+  await page.getByRole('link', { name: /Orchard/ }).click()
+  const home = async () => {
+    await page.getByRole('button', { name: 'Expand sidebar' }).click()
+    await page.getByRole('button', { name: 'All projects' }).click()
+    await expect(page).toHaveURL('/projects')
+    await expect(page.getByRole('searchbox')).toBeVisible()
+  }
+  await expect(page.getByText('Orchard', { exact: true })).toBeVisible()
+  await page.clock.setFixedTime(new Date(now.getTime() + 299999))
+  await home()
+  await page.getByRole('link', { name: /Orchard/ }).click()
+  await expect(page.getByText('Orchard', { exact: true })).toBeVisible()
+  expect(reads).toBe(1)
+  await home()
+  await page.getByRole('link', { name: /GGG/ }).click()
+  await expect(page.getByText(garden.name)).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  await page.clock.setFixedTime(new Date(now.getTime() + 300001))
+  await home()
+  await page.getByRole('link', { name: /Orchard/ }).click()
+  await expect(page.getByRole('status')).toHaveText('Loading…')
+  await expect(page.getByText(garden.name)).toHaveCount(0)
+  await expect(page.getByText('Orchard', { exact: true })).toHaveCount(0)
+  release.resolve(undefined)
+  await expect(page.getByText('Updated')).toBeVisible()
+  expect(lists).toBe(2)
+})
