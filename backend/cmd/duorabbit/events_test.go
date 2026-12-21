@@ -70,6 +70,7 @@ func TestEventNeedsAProjectAndAnAddressOfAPage(t *testing.T) {
 		pageview(id, "ftp://example.com/"),
 		pageview(id, "mailto:me@example.com"),
 		pageview(id, "https:///shoes"),
+		pageview(id, "https://./"),
 		pageview(id, "https://example.com/%zz"),
 		pageview(id, longest+"a"),
 		pageview("", page),
@@ -119,6 +120,27 @@ func TestEventComesFromADomainOfTheProject(t *testing.T) {
 
 	call(t, "DELETE", p.url+"/api/projects/"+shop, "", session)
 	wantEventReply(t, send(shop, "https://example.org/", asScript()), http.StatusNotFound, unknownProject)
+}
+
+func TestHostWithADotAtTheEndIsTheSameHost(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	p := startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
+	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
+	shop := aShop()
+	shop.domains = `["example.com"]`
+	id := idOf(t, call(t, "POST", p.url+"/api/projects", shop.json(""), session))
+	for _, page := range []string{"https://example.com./", "https://WWW.Example.COM.:8443/"} {
+		sent := fmt.Sprintf(`{"project":%q,"url":%q,"referrer":"https://example.com./shoes"}`, id, page)
+		wantAccepted(t, call(t, "POST", p.url+"/api/event", sent, asScript()))
+	}
+	p.stop()
+
+	kept := queryDuckDB(t, dir, `SELECT string_agg(concat_ws(' ', hostname, coalesce(referrer, 'none')), chr(10)
+		ORDER BY hostname) FROM events`)
+	if want := "example.com none\nwww.example.com example.com/shoes"; kept != want {
+		t.Errorf("DuckDB has the events\n%s\nwant\n%s", kept, want)
+	}
 }
 
 func TestEventMayComeFromAPageOfAnySite(t *testing.T) {

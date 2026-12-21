@@ -106,7 +106,7 @@ func (s *Service) Accept(
 	if found.DeleteAt != nil {
 		return project.ErrNotFound
 	}
-	host := strings.ToLower(page.Hostname())
+	host := hostOf(page)
 	if len(found.AllowedDomains) > 0 && !slices.ContainsFunc(found.AllowedDomains, func(domain string) bool {
 		return host == domain || strings.HasSuffix(host, "."+domain)
 	}) {
@@ -230,15 +230,20 @@ func cameFrom(referrer, host string) string {
 	if err != nil || !isWeb(previous) || len(referrer) > maxAddress {
 		return ""
 	}
-	if from := strings.ToLower(previous.Hostname()); from != host {
+	if from := hostOf(previous); from != host {
 		return from + cmp.Or(previous.Path, "/")
 	}
 	return ""
 }
 
+// hostOf is the host of a parsed address in small letters, without the dot that may end it: example.com. is example.com.
+func hostOf(address *url.URL) string {
+	return strings.TrimSuffix(strings.ToLower(address.Hostname()), ".")
+}
+
 // isWeb reports whether a parsed address is http or https and has a host. url.Parse gives the scheme in small letters.
 func isWeb(address *url.URL) bool {
-	return (address.Scheme == "http" || address.Scheme == "https") && address.Hostname() != ""
+	return (address.Scheme == "http" || address.Scheme == "https") && hostOf(address) != ""
 }
 
 // browserOf is one of the names that the parser of User-Agent has for browsers. For a browser that it does not know it
