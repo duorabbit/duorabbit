@@ -168,8 +168,8 @@ func TestFailedEraseIsRepeatedAfterAnHour(t *testing.T) {
 func TestStopWaitsForAnErase(t *testing.T) {
 	t.Parallel()
 	// The driver tries again 1028 ms after the erase began to wait, and the stop comes after a second. The events of the
-	// project wait for the next start.
-	want := stoppedErase{log: erasedOne, left: "0", events: "1", took: 28*time.Millisecond + slowLine}
+	// project that is gone and the outlived one of the project that stays wait for the next start.
+	want := stoppedErase{log: erasedOne, left: "1", events: "2", took: 28*time.Millisecond + slowLine}
 	for reason, fail := range map[string]bool{"signal": false, "failed server": true} {
 		t.Run(reason, func(t *testing.T) {
 			t.Parallel()
@@ -210,8 +210,8 @@ type stoppedErase struct {
 	took   time.Duration
 }
 
-// stopDuringErase stops the server, or lets it fail, while the erase of its only project waits for another
-// transaction. Call it inside synctest.Test.
+// stopDuringErase stops the server, or lets it fail, while the erase of its due project waits for another
+// transaction. Another project stays with an event that outlived the retention. Call it inside synctest.Test.
 func stopDuringErase(t *testing.T, fail bool) stoppedErase {
 	t.Helper()
 	dir := t.TempDir()
@@ -219,11 +219,14 @@ func stopDuringErase(t *testing.T, fail bool) stoppedErase {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = data.sqlite.ExecContext(t.Context(), "INSERT INTO "+dueProject); err != nil {
+	if _, err = data.sqlite.ExecContext(t.Context(), "INSERT INTO "+dueProject+`;
+		INSERT INTO projects (id, name, description, time_zone, allowed_domains) VALUES ('kept', '', '', 'UTC', '')`,
+	); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = data.duckdb.ExecContext(t.Context(), `INSERT INTO events (project_id, time, visitor, hostname, path)
-		VALUES ('due', '1999-12-31 00:00:00Z', 0, 'example.com', '/')`); err != nil {
+		VALUES ('due', '1999-12-31 00:00:00Z', 0, 'example.com', '/'), ('kept', '1990-01-01 00:00:00Z', 0, 'example.com', '/')`,
+	); err != nil {
 		t.Fatal(err)
 	}
 	blocking := holdWrites(t, data.sqlite)
