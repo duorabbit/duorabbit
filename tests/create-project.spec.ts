@@ -1,3 +1,5 @@
+import { setHidden } from './visibility'
+import { exerciseDomains } from './domain-controls'
 import { expect, test, type Page, type Route } from '@playwright/test'
 
 test.use({ locale: 'uk-UA', timezoneId: 'Europe/Paris' })
@@ -29,12 +31,17 @@ async function openForm(
   await expect(page.getByLabel('Project name')).toBeVisible()
 }
 
-test('a guarded departure can cancel, discard, or create before continuing', async ({ page }) => {
+async function captureCreation(page: Page) {
   const writes: unknown[] = []
   await openForm(page, async (route) => {
     writes.push(route.request().postDataJSON())
     await route.fulfill({ status: 201, json: project })
   })
+  return writes
+}
+
+test('a guarded departure can cancel, discard, or create before continuing', async ({ page }) => {
+  const writes = await captureCreation(page)
   const name = page.getByLabel('Project name')
   const dialog = page.getByRole('dialog')
   await name.fill('Discard')
@@ -45,9 +52,9 @@ test('a guarded departure can cancel, discard, or create before continuing', asy
   await dialog.getByRole('button', { name: 'Discard' }).click()
   await page.getByRole('button', { name: 'New project' }).click()
   await expect(name).toHaveValue('')
-  await expect(page.getByLabel('Time zone', { exact: true })).toHaveValue('Europe/Paris')
+  await expect(page.getByLabel('Time zone', { exact: true })).toContainText('Europe/Paris')
   await name.fill('Shop')
-  await page.getByLabel('Allow all domains').check()
+  await expect(page.getByLabel('Allow all domains')).toBeChecked()
   await page.getByRole('button', { name: 'All projects' }).click()
   await dialog.getByRole('button', { name: 'Create project' }).click()
   await expect(page).toHaveURL('/projects')
@@ -60,11 +67,7 @@ test('a guarded departure can cancel, discard, or create before continuing', asy
 test('limits count Unicode code points and distinct host names before submitting', async ({
   page,
 }) => {
-  const writes: unknown[] = []
-  await openForm(page, async (route) => {
-    writes.push(route.request().postDataJSON())
-    await route.fulfill({ status: 201, json: project })
-  })
+  const writes = await captureCreation(page)
   const submit = page.getByRole('button', { name: 'Create project' })
   const name = page.getByLabel('Project name')
   const domains = page.getByLabel('Add domains')
@@ -73,16 +76,16 @@ test('limits count Unicode code points and distinct host names before submitting
   await submit.click()
   await expect(name).toBeFocused()
   await name.fill('🐇'.repeat(100))
-  const description = page.getByLabel('Description')
-  await description.fill('🐇'.repeat(501))
-  await submit.click()
-  await expect(description).toBeFocused()
-  await description.fill('🐇'.repeat(500))
+  await expect(page.getByLabel('Description')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: /^(General|Tracking)$/ })).toHaveCount(0)
+  await page.getByLabel('Restrict to specific domains').check()
   for (const value of ['*.site.org', 'site.org:80', 'site.org.', hosts.join(',') + ',extra.org']) {
     await domains.fill(value)
-    await submit.click()
+    await expect(submit).toBeDisabled()
     await expect(domains).toBeFocused()
-    await expect(page.getByRole('alert')).toContainText(value.includes('extra') ? '20' : 'host')
+    await expect(domains).toHaveAccessibleDescription(
+      value.includes('extra') ? /20 distinct/ : /valid host/,
+    )
   }
   await domains.fill(hosts.join(', ') + ', SHOP0.ORG')
   await submit.click()
@@ -90,22 +93,34 @@ test('limits count Unicode code points and distinct host names before submitting
   expect(writes).toEqual([
     {
       name: '🐇'.repeat(100),
-      description: '🐇'.repeat(500),
+      description: '',
       allowed_domains: hosts,
       time_zone: 'Europe/Paris',
     },
   ])
 })
 
-test('each server validation error reveals and focuses its field without clearing the draft', async ({
+test('a rejected description focuses the form error and keeps the draft', async ({ page }) => {
+  await openForm(page, (route) =>
+    route.fulfill({ status: 400, json: { code: 'invalid_description' } }),
+  )
+  await page.getByLabel('Project name').fill('Draft')
+  await page.getByLabel('Allow all domains').check()
+  await page.getByRole('button', { name: 'Create project' }).press('Enter')
+  await expect(page.getByRole('alert')).toHaveText('The server could not complete the request.')
+  await expect(page.getByRole('alert')).toBeFocused()
+  await expect(page.getByLabel('Project name')).toHaveValue('Draft')
+})
+
+test('each visible field validation error reveals and focuses its field without clearing the draft', async ({
   page,
 }) => {
   let code = ''
   await openForm(page, (route) => route.fulfill({ status: 400, json: { code } }))
   await page.getByLabel('Project name').fill('Draft')
+  await page.getByLabel('Restrict to specific domains').check()
   await page.getByLabel('Add domains').fill('site.org')
   for (const [failure, label, message] of [
-    ['invalid_description', 'Description', '500'],
     ['invalid_name', 'Project name', '100'],
     ['invalid_time_zone', 'Time zone', 'time zone'],
     ['invalid_domain', 'Add domains', 'host'],
@@ -115,6 +130,10 @@ test('each server validation error reveals and focuses its field without clearin
     await page.getByRole('button', { name: 'Create project' }).click()
     await expect(page.getByLabel(label, { exact: label === 'Time zone' })).toBeFocused()
     await expect(page.getByRole('alert')).toContainText(message)
+    const submit = page.getByRole('button', { name: 'Create project' })
+    await expect(submit).toBeEnabled()
+    await expect(submit).toHaveAttribute('aria-busy', 'false')
+    await expect(page.getByText('Project created')).toHaveCount(0)
     await expect(page.getByLabel('Project name')).toHaveValue('Draft')
   }
 })
@@ -141,7 +160,10 @@ test('offline submission is never queued and a lost response offers only a list 
   await expect(submit).toBeEnabled()
   expect(writes).toBe(0)
   await submit.dblclick()
-  await expect(submit).toBeDisabled()
+  const creating = page.getByRole('button', { name: 'Creating…', exact: true })
+  await expect(creating).toBeDisabled()
+  await expect(creating).toHaveAttribute('aria-busy', 'true')
+  await expect(creating.locator('[aria-hidden="true"]')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Cancel' })).toBeDisabled()
   release.resolve(undefined)
   await expect(page.getByRole('alert')).toContainText('Check')
@@ -166,10 +188,10 @@ test('an expired session on create returns to login', async ({ page }) => {
 
 test.describe('small touch screen', () => {
   test.use({ hasTouch: true, viewport: { width: 320, height: 568 }, colorScheme: 'dark' })
-  test('the expanded form fits and controls have room for touch', async ({ page }) => {
+  test('the creation form fits and controls have room for touch', async ({ page }) => {
     await openForm(page, (route) => route.abort())
-    await page.getByLabel('Description').fill('x'.repeat(500))
-    await expect(page.getByLabel('Description')).toBeVisible()
+    await page.getByLabel('Project name').fill('x'.repeat(100))
+    await expect(page.getByLabel('Description')).toHaveCount(0)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
     for (const target of await page
       .locator('form :is(input:not([type=radio]),select,textarea,button)')
@@ -312,6 +334,68 @@ for (const failure of ['timeout', 'server error'] as const) {
   })
 }
 
+for (const motion of ['normal', 'system', 'Appearance']) {
+  test(`creation feedback respects ${motion} motion and survives a session check`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({
+      colorScheme: motion === 'system' ? 'dark' : 'light',
+      reducedMotion: motion === 'system' ? 'reduce' : 'no-preference',
+    })
+    if (motion === 'Appearance') {
+      await page.route('/api/setup', (route) => route.fulfill({ json: { needed: false } }))
+      await page.route('/api/me', (route) =>
+        route.fulfill({ json: { email: 'owner@example.org' } }),
+      )
+      await page.goto('/settings/appearance')
+      await page.getByRole('radio', { name: 'On', exact: true }).press('Space')
+    }
+    const release = Promise.withResolvers<undefined>()
+    let posts = 0
+    await openForm(page, async (route) => {
+      posts++
+      await release.promise
+      await route.fulfill({ status: 201, json: project })
+    })
+    await page.getByLabel('Project name').fill('Saved')
+    await page.getByRole('button', { name: 'Create project' }).click()
+    const spinner = page.getByRole('button', { name: 'Creating…' }).locator('[aria-hidden="true"]')
+    await expect(spinner).toBeVisible()
+    expect(await spinner.evaluate((icon) => icon.getAnimations().length)).toBe(
+      motion === 'normal' ? 1 : 0,
+    )
+    const status = page.getByRole('status').filter({ hasText: 'Project created' })
+    await expect(status).toHaveCount(0)
+    let starts = 0
+    await page.exposeFunction('recordCheck', () => starts++)
+    await page.evaluate(() => {
+      document.addEventListener('animationstart', (event) => {
+        const icons = document.querySelectorAll('[role="status"] [aria-hidden="true"]')
+        if (Array.from(icons).some((icon) => event.composedPath().includes(icon)))
+          (window as Window & typeof globalThis & { recordCheck(): void }).recordCheck()
+      })
+    })
+    release.resolve(undefined)
+    await expect(page).toHaveURL('/projects/' + project.id + '/settings')
+    await expect(status).toHaveText('Project created')
+    const check = status.locator('[aria-hidden="true"]')
+    await expect(check).toBeVisible()
+    const expected = motion === 'normal' ? 1 : 0
+    await expect.poll(() => starts).toBe(expected)
+    await check.evaluate(async (icon) => {
+      await Promise.all(icon.getAnimations().map((animation) => animation.finished))
+    })
+    for (const hidden of [true, false]) {
+      await setHidden(page, hidden)
+      await expect(status).toBeVisible({ visible: !hidden })
+    }
+    await expect(check).toBeVisible()
+    expect(await check.evaluate((icon) => icon.getAnimations().length)).toBe(0)
+    expect(starts).toBe(expected)
+    expect(posts).toBe(1)
+  })
+}
+
 test('simultaneous submissions only create one project', async ({ page }) => {
   let posts = 0
   await openForm(page, async (route) => {
@@ -319,6 +403,7 @@ test('simultaneous submissions only create one project', async ({ page }) => {
     await route.fulfill({ status: 201, json: project })
   })
   await page.getByLabel('Project name').fill('Saved')
+  await page.getByLabel('Restrict to specific domains').check()
   await page.getByLabel('Add domains').fill('example.org')
   await page.locator('form').evaluate((form: HTMLFormElement) => {
     form.requestSubmit()
@@ -347,10 +432,128 @@ test('confirmed creation refreshes another tab without navigating it or repeatin
     await route.fulfill({ status: 201, json: project })
   })
   await page.getByLabel('Project name').fill('Saved')
+  await page.getByLabel('Restrict to specific domains').check()
   await page.getByLabel('Add domains').fill('example.org')
   await page.getByRole('button', { name: 'Create project' }).click()
   await expect(page).toHaveURL('/projects/' + project.id + '/settings')
   await expect(other.getByRole('listitem')).toContainText('Saved')
   await expect(other).toHaveURL('/projects?view=all')
   expect(writes).toBe(1)
+})
+
+test('only a valid restriction can be submitted or saved before leaving', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  const writes = await captureCreation(page)
+  const submit = page.getByRole('button', { name: 'Create project' })
+  const input = page.getByLabel('Add domains')
+  const name = page.getByLabel('Project name')
+  await name.fill('Shop')
+  await page.getByLabel('Allow all domains').press('ArrowDown')
+  await expect(input).toHaveAccessibleDescription(/at least one host.*subdomains/)
+  await expect(submit).toBeDisabled()
+  await input.fill('   ')
+  await expect(submit).toBeDisabled()
+  await name.press('Control+s')
+  await expect(input).toBeFocused()
+  await input.fill('example.org')
+  await expect(submit).toBeEnabled()
+  await input.press('Enter')
+  await input.fill('*.invalid.org')
+  await expect(submit).toBeDisabled()
+  await name.press('Enter')
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('button', { name: 'Create project' })).toBeDisabled()
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await input.clear()
+  await page.getByRole('button', { name: 'Remove example.org' }).click()
+  await expect(submit).toBeDisabled()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  expect(writes).toEqual([])
+  await input.fill('https://SHOP.org/path')
+  await expect(submit).toBeEnabled()
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await dialog.getByRole('button', { name: 'Create project' }).click()
+  await expect(page).toHaveURL('/projects')
+  expect(writes).toEqual([
+    { name: 'Shop', description: '', allowed_domains: ['shop.org'], time_zone: 'Europe/Paris' },
+  ])
+})
+
+test('allowing all ignores hidden tags and invalid input', async ({ page }) => {
+  const writes = await captureCreation(page)
+  await page.getByLabel('Project name').fill('Shop')
+  await page.getByLabel('Restrict to specific domains').check()
+  const input = page.getByLabel('Add domains')
+  await input.fill('example.org')
+  await input.press(',')
+  await input.fill('*.example.org')
+  await page.getByLabel('Allow all domains').check()
+  await expect(page.getByRole('textbox', { name: 'Add domains' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Create project' }).click()
+  await expect(page).toHaveURL('/projects/' + project.id + '/settings')
+  expect(writes).toEqual([
+    { name: 'Shop', description: '', allowed_domains: [], time_zone: 'Europe/Paris' },
+  ])
+})
+
+test('the time zone dialog blocks the save shortcut behind it', async ({ page }) => {
+  const writes = await captureCreation(page)
+  await page.getByLabel('Project name').fill('Shop')
+  await page.getByLabel('Time zone', { exact: true }).click()
+  const search = page.getByRole('combobox', { name: 'Find a time zone' })
+  await search.press('Control+s')
+  await search.press('Meta+s')
+  await search.press('Escape')
+  await expect(page.getByLabel('Time zone', { exact: true })).toBeFocused()
+  expect(writes).toEqual([])
+})
+
+test('New project explains that settings can change without prefilling the draft', async ({
+  page,
+}) => {
+  const writes = await captureCreation(page)
+  await expect(page.getByText('You can change these settings later.')).toBeVisible()
+  const name = page.getByRole('textbox', { name: 'Project name' })
+  await expect(name).toHaveAttribute('placeholder', 'e.g. Orbit Design')
+  await expect(name).toHaveValue('')
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page).toHaveURL('/projects')
+  expect(writes).toEqual([])
+})
+
+for (const width of [320, 767, 768, 1440]) {
+  test(`New project fits the workspace at ${String(width)}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 850 })
+    await page.emulateMedia({
+      colorScheme: width < 768 ? 'dark' : 'light',
+      reducedMotion: 'reduce',
+    })
+    await openForm(page, (route) => route.abort())
+    const header = await page.locator('header').boundingBox()
+    const field = await page.getByLabel('Project name').boundingBox()
+    const cancel = await page.getByRole('button', { name: 'Cancel' }).boundingBox()
+    const create = await page.getByRole('button', { name: 'Create project' }).boundingBox()
+    if (!header || !field || !cancel || !create) throw new Error('Missing project controls')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    expect(field.x + field.width / 2).toBeCloseTo(header.x + header.width / 2, 0)
+    expect(create.x + create.width).toBeCloseTo(field.x + field.width, 0)
+    if (width < 768) {
+      expect(field.x).toBeGreaterThan(0)
+      expect(field.width).toBeGreaterThanOrEqual(width - 48)
+      expect(create.width).toBe(field.width)
+      expect(cancel.width).toBe(field.width)
+      expect(create.y + create.height).toBeLessThanOrEqual(cancel.y)
+    } else {
+      expect(field.width).toBe(Math.min(500, header.width - 44))
+      expect(cancel.x + cancel.width).toBeLessThan(create.x)
+      expect(cancel.y).toBeCloseTo(create.y, 0)
+    }
+  })
+}
+
+test('domain controls in New project', async ({ page }) => {
+  await captureCreation(page)
+  await exerciseDomains(page)
 })

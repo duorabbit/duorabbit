@@ -10,7 +10,6 @@ type Session =
   | {
       screen: 'projects'
       user: Awaited<ReturnType<typeof getMe>>
-      firstVisit?: boolean
       notice?: string
     }
 
@@ -29,7 +28,10 @@ export async function checkAccess(signal: AbortSignal) {
   return checkSession(signal)
 }
 
-const actions: InjectionKey<{ confirm: (access: Session) => void; logout: () => void }> = Symbol()
+const actions: InjectionKey<{
+  confirm: (access: Session, source?: 'registration' | 'existing') => void
+  logout: () => void
+}> = Symbol()
 
 export function useSessionActions() {
   const session = inject(actions)
@@ -37,11 +39,12 @@ export function useSessionActions() {
   return session
 }
 
-export function useAccess(enabled: () => boolean) {
+export function useAccess(enabled: () => boolean, onRegistered: () => void) {
   const client = useQueryClient()
   const session = ref(0)
+  let setupNotice: string | undefined
   const channel = coordinateSession(() => {
-    reset()
+    reset(setupNotice)
     void client.resetQueries({ queryKey: accountKeys.access() })
   }, clearSession)
   let controller = createSessionController()
@@ -63,16 +66,19 @@ export function useAccess(enabled: () => boolean) {
       notice: expired ? t('account.expired') : undefined,
     })
   }
-  function reset() {
+  function reset(notice?: string) {
+    setupNotice = notice
     waiting.value = false
     void client.cancelQueries({ queryKey: accountKeys.access() })
     clearPrivateData()
   }
   provide(actions, {
-    confirm(access) {
+    confirm(access, source) {
       if (access.screen === 'projects') {
-        reset()
-        channel.login()
+        reset(source === 'existing' ? access.notice : undefined)
+        // The tab that created the owner will announce the login and trigger a fresh check.
+        if (source !== 'existing') channel.login()
+        if (source === 'registration') onRegistered()
       }
       client.setQueryData(accountKeys.access(), access)
     },
@@ -111,8 +117,10 @@ export function useAccess(enabled: () => boolean) {
         } else if (current.user.email !== previous.user.email) {
           clearPrivateData()
           channel.login()
-        } else if (previous.firstVisit) current.firstVisit = true
+        }
       }
+      if (setupNotice && current.screen === 'projects') current.notice = setupNotice
+      setupNotice = undefined
       return current
     },
   })

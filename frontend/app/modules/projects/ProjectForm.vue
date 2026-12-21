@@ -2,7 +2,7 @@
 import { useCreateProject, creationError } from './mutations'
 import { t } from '~/shared/i18n'
 import { AppButton, AppDialog } from '~/shared/ui'
-import SetupSteps from '~/shared/ui/SetupSteps.vue'
+import SetupLayout from '~/shared/ui/SetupLayout.vue'
 import type { GeneralControls, TrackingControls } from './project'
 import GeneralFields from './GeneralFields.vue'
 import TrackingFields from './TrackingFields.vue'
@@ -10,10 +10,9 @@ import TrackingFields from './TrackingFields.vue'
 const props = defineProps<{ first: boolean; masked: boolean }>()
 const emit = defineEmits<{ cancel: []; created: [string] }>()
 const name = ref('')
-const description = ref('')
 const entry = ref('')
 const domains = ref<string[]>([])
-const restricted = ref(true)
+const restricted = ref(false)
 const deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 const zone = ref(deviceZone)
 const general = useTemplateRef<GeneralControls>('general')
@@ -30,16 +29,7 @@ onBeforeUnmount(() => {
 const router = useRouter()
 const done = ref(false)
 const dirty = computed(
-  () =>
-    !done.value &&
-    !!(
-      name.value ||
-      description.value ||
-      entry.value ||
-      domains.value.length ||
-      !restricted.value ||
-      zone.value !== deviceZone
-    ),
+  () => !done.value && !!(name.value || restricted.value || zone.value !== deviceZone),
 )
 const pending = shallowRef<(allow: boolean) => void>()
 const form = useTemplateRef<HTMLFormElement>('form')
@@ -70,6 +60,7 @@ function shortcut(event: KeyboardEvent) {
   if (
     router.currentRoute.value.path !== '/projects/new' ||
     pending.value ||
+    document.querySelector('[role="dialog"]') ||
     !(event.ctrlKey || event.metaKey) ||
     event.key.toLowerCase() !== 's'
   )
@@ -77,7 +68,9 @@ function shortcut(event: KeyboardEvent) {
   event.preventDefault()
   void submit()
 }
+const heading = useTemplateRef<HTMLHeadingElement>('heading')
 onMounted(() => {
+  if (props.first) heading.value?.focus()
   window.addEventListener('beforeunload', beforeUnload)
   window.addEventListener('keydown', shortcut)
 })
@@ -104,6 +97,8 @@ async function saveAndLeave() {
   await nextTick()
   invalidField.value =
     form.value?.querySelector<HTMLElement>('[aria-invalid=true]') ?? alert.value ?? undefined
+  // Pass the focus target to the dialog before removing it.
+  if (invalidField.value) await nextTick()
   finish(done.value && !props.masked)
 }
 async function submit() {
@@ -127,7 +122,6 @@ async function submit() {
     busy.value = false
     await nextTick()
     if (problem.code === 'invalid_name') await general.value?.reject('name')
-    else if (problem.code === 'invalid_description') await general.value?.reject('description')
     else if (problem.code) tracking.value.reject(problem.code)
     else {
       uncertain.value = !!problem.uncertain
@@ -141,62 +135,103 @@ async function submit() {
 }
 </script>
 <template>
-  <section class="mx-auto w-[90%] max-w-3xl pt-12 pb-32">
-    <SetupSteps v-if="first" step="project" class="mb-6" />
-    <h1>{{ t(first ? 'projects.first' : 'projects.new') }}</h1>
-    <p class="mt-2 text-(--muted)">{{ t('projects.intro') }}</p>
-    <form
-      ref="form"
-      class="mt-8 grid gap-5 rounded-xl border border-(--line) p-5"
-      @submit.prevent="submit"
-    >
-      <h2>{{ t('projects.general') }}</h2>
-      <GeneralFields
-        ref="general"
-        v-model:name="name"
-        v-model:description="description"
-        :disabled="busy || uncertain"
-      />
-      <TrackingFields
-        ref="tracking"
-        v-model:entry="entry"
-        v-model:domains="domains"
-        v-model:zone="zone"
-        v-model:restricted="restricted"
-        :saved-zone="deviceZone"
-        :disabled="busy || uncertain"
-      />
-      <p v-if="message" ref="alert" tabindex="-1" role="alert">{{ message }}</p>
-      <AppButton v-if="uncertain" :busy="busy" @click="view">{{
-        t(failedCheck ? 'common.retry' : 'projects.view')
-      }}</AppButton>
-      <div v-else class="flex flex-wrap justify-end gap-3">
-        <AppButton :disabled="busy" variant="secondary" @click="emit('cancel')">{{
-          t(first ? 'projects.skip' : 'projects.cancel')
+  <Transition :appear="!first" name="project">
+    <SetupLayout :step="first ? 'project' : undefined" :class="{ 'workspace-form': !first }">
+      <h1 ref="heading" tabindex="-1">{{ t(first ? 'projects.first' : 'projects.new') }}</h1>
+      <p class="mt-2 text-(--muted)">{{ t('projects.intro') }}</p>
+      <form
+        ref="form"
+        class="grid gap-5"
+        :class="first ? 'mt-[27px]' : 'mt-8'"
+        @submit.prevent="submit"
+      >
+        <GeneralFields
+          ref="general"
+          v-model:name="name"
+          creating
+          :name-placeholder="first ? undefined : t('projects.nameExample')"
+          :disabled="busy || uncertain"
+        />
+        <TrackingFields
+          ref="tracking"
+          v-model:entry="entry"
+          v-model:domains="domains"
+          v-model:zone="zone"
+          v-model:restricted="restricted"
+          :masked="masked"
+          :saved-zone="deviceZone"
+          :disabled="busy || uncertain"
+        />
+        <p v-if="message" ref="alert" tabindex="-1" role="alert">{{ message }}</p>
+        <AppButton v-if="uncertain" :busy="busy" @click="view">{{
+          t(failedCheck ? 'common.retry' : 'projects.view')
         }}</AppButton>
-        <AppButton type="submit" :busy="busy">{{ t('projects.submit') }}</AppButton>
-      </div>
-    </form>
-    <AppDialog
-      v-if="!masked && pending"
-      :model-value="true"
-      :return-focus="invalidField"
-      :title="t('projects.unsaved')"
-      @update:model-value="!busy && finish()"
-    >
-      <h2>{{ t('projects.unsaved') }}</h2>
-      <p class="my-4">{{ t(uncertain ? 'projects.uncertain' : 'projects.leave') }}</p>
-      <div class="flex flex-wrap justify-end gap-1">
-        <AppButton variant="secondary" :disabled="busy" @click="finish()">{{
-          t('projects.cancel')
-        }}</AppButton>
-        <AppButton variant="secondary" :disabled="busy" @click="finish(true)">{{
-          t('projects.discard')
-        }}</AppButton>
-        <AppButton v-if="!uncertain" :busy="busy" @click="saveAndLeave">{{
-          t('projects.submit')
-        }}</AppButton>
-      </div>
-    </AppDialog>
-  </section>
+        <div v-else :class="first ? 'mt-2 grid gap-2' : 'actions'">
+          <AppButton v-if="!first" :disabled="busy" variant="secondary" @click="emit('cancel')">{{
+            t('projects.cancel')
+          }}</AppButton>
+          <AppButton type="submit" :busy="busy" :disabled="!tracking?.validDomains">{{
+            t(busy ? 'projects.creating' : 'projects.submit')
+          }}</AppButton>
+          <AppButton v-if="first" :disabled="busy" variant="secondary" @click="emit('cancel')">{{
+            t('projects.skip')
+          }}</AppButton>
+        </div>
+      </form>
+      <AppDialog
+        v-if="!masked && pending"
+        :model-value="true"
+        :return-focus="invalidField"
+        :title="t('projects.unsaved')"
+        @update:model-value="!busy && finish()"
+      >
+        <h2>{{ t('projects.unsaved') }}</h2>
+        <p class="my-4">{{ t(uncertain ? 'projects.uncertain' : 'projects.leave') }}</p>
+        <div class="flex flex-wrap justify-end gap-1">
+          <AppButton variant="secondary" :disabled="busy" @click="finish()">{{
+            t('projects.cancel')
+          }}</AppButton>
+          <AppButton variant="secondary" :disabled="busy" @click="finish(true)">{{
+            t('projects.discard')
+          }}</AppButton>
+          <AppButton
+            v-if="!uncertain"
+            :busy="busy"
+            :disabled="!tracking?.validDomains"
+            @click="saveAndLeave"
+            >{{ t('projects.submit') }}</AppButton
+          >
+        </div>
+      </AppDialog>
+    </SetupLayout>
+  </Transition>
 </template>
+
+<style scoped>
+.project-enter-active {
+  animation: project-appear 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.workspace-form {
+  width: min(500px, 100% - 44px);
+  margin-inline: auto;
+  padding-block: clamp(38px, 6vw, 80px) 40px;
+}
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 4px;
+  border-top: 1px solid var(--line);
+  padding-top: 22px;
+}
+@media (max-width: 767px) {
+  .workspace-form {
+    width: calc(100% - 36px);
+    padding-top: 32px;
+  }
+  .actions {
+    flex-direction: column-reverse;
+    reading-flow: flex-visual;
+  }
+}
+</style>

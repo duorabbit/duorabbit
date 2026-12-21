@@ -1,9 +1,11 @@
+import { exerciseDomains } from './domain-controls'
+import { watchZoneMotion } from './zone-motion'
 import { serveAccountPage } from './account-page'
 import { expect, test, type Page } from '@playwright/test'
 
 const email = 'owner@example.org'
 const password = '  dusk Mars 7!  '
-test.use({ locale: 'uk-UA' })
+test.use({ locale: 'uk-UA', timezoneId: 'Europe/Paris' })
 
 async function fill(page: Page) {
   await page.goto('/')
@@ -11,12 +13,33 @@ async function fill(page: Page) {
   await page.getByLabel('Password', { exact: true }).fill(password)
 }
 
+async function watchSetupMotion(page: Page) {
+  const movements: string[] = []
+  await page.exposeFunction('recordMovement', (label: string) => movements.push(label))
+  await page.addInitScript(() => {
+    const record = (
+      window as Window & typeof globalThis & { recordMovement: (label: string) => void }
+    ).recordMovement
+    document.addEventListener('animationstart', (event) => {
+      const target = event.target
+      if (!(target instanceof Element)) return
+      if (target.closest('[role="group"]')) record('progress')
+      const title = target.querySelector('h1')?.textContent
+      if (title) record(title)
+    })
+  })
+  return movements
+}
+
 test('setup preserves spaces and waits for a fresh session before opening Projects', async ({
   page,
 }) => {
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'no-preference' })
+  const movements = await watchSetupMotion(page)
   const posts: unknown[] = []
   await page.route('/api/setup', (route) => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: { needed: true } })
+    if (route.request().method() === 'GET')
+      return route.fulfill({ json: { needed: posts.length === 0 } })
     posts.push(route.request().postDataJSON())
     return route.fulfill({ status: 201, json: { email } })
   })
@@ -25,24 +48,69 @@ test('setup preserves spaces and waits for a fresh session before opening Projec
     await confirmation.promise
     await route.fulfill({ json: { email } })
   })
-  await page.route('/api/projects', (route) => route.fulfill({ json: [] }))
+  let projectWrites = 0
+  await page.route('/api/projects', (route) => {
+    if (route.request().method() === 'POST') projectWrites++
+    return route.fulfill({ json: [] })
+  })
   await fill(page)
   await page.getByRole('button', { name: 'Show password' }).click()
   const field = page.getByLabel('Password', { exact: true })
   await expect(field).toHaveAttribute('type', 'text')
   await expect(field).toHaveAttribute('autocomplete', 'new-password')
+  await page.evaluate(() => document.fonts.ready)
+  const steps = page.getByRole('group', { name: 'First setup' })
+  const logo = page.getByText('duoRabbit', { exact: true }).filter({ visible: true })
+  const sample = page.getByText('Live now')
+  const positions = () => Promise.all([logo, sample, steps].map((item) => item.boundingBox()))
+  const initial = await positions()
+  const emailBox = await page.getByLabel('Email').boundingBox()
   const checking = page.waitForRequest('**/api/me')
   await field.press('Enter')
   await checking
   const projects = page.getByRole('heading', { name: 'Create your first project' })
   await expect(projects).toBeHidden()
+  await expect(page.getByRole('heading', { name: 'Account created' })).toBeVisible()
+  expect(await positions()).toEqual(initial)
+  await expect(field).toHaveCount(0)
+  await expect(page.getByRole('status')).toHaveText('Checking your session…')
   confirmation.resolve(undefined)
-  await expect(projects).toBeVisible()
+  await expect(projects).toBeFocused()
+  expect(await positions()).toEqual(initial)
+  await expect(page.getByText('You can change these settings later.')).toBeVisible()
+  await expect.poll(() => movements).toContain('Account created')
+  await expect.poll(() => movements).toContain('Create your first project')
+  await expect.poll(() => movements).toContain('progress')
+  await expect
+    .poll(async () => (await page.getByLabel('Project name').boundingBox())?.x)
+    .toBe(emailBox?.x)
+  const name = await page.getByLabel('Project name').boundingBox()
+  expect(name?.x).toBe(emailBox?.x)
+  expect(name?.width).toBe(emailBox?.width)
+  await expect(page.getByText('Account created', { exact: true })).toHaveCount(0)
+  const firstRun = [...movements]
+  await page.keyboard.press('Tab')
+  await expect(page.getByLabel('Project name')).toBeFocused()
+  await page.getByLabel('Project name').fill('Draft')
+  const resumed = page.waitForResponse('**/api/me')
+  await page.evaluate(() =>
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })),
+  )
+  await resumed
+  await expect(page.getByLabel('Project name')).toHaveValue('Draft')
+  await page.getByLabel('Project name').clear()
+  expect(movements).toEqual(firstRun)
+  const create = await page.getByRole('button', { name: 'Create project' }).boundingBox()
+  const skip = await page.getByRole('button', { name: 'Skip for now' }).boundingBox()
+  if (!create || !skip) throw new Error('Project actions are hidden')
+  expect(create.width).toBe(name?.width)
+  expect(skip.y).toBeGreaterThan(create.y + create.height)
   await expect(page.getByRole('group', { name: 'First setup' })).toContainText('Completed')
   expect(posts).toEqual([{ email, password }])
   await expect(page).toHaveURL('/projects/new')
   await page.getByRole('button', { name: 'Skip for now' }).click()
   await expect(page).toHaveURL('/projects')
+  expect(projectWrites).toBe(0)
   await page.getByRole('button', { name: 'New project' }).click()
   await expect(page.getByRole('group', { name: 'First setup' })).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'New project' })).toBeVisible()
@@ -127,6 +195,10 @@ test('a second tab learns that setup already finished and checks the shared sess
   context,
 }) => {
   const other = await context.newPage()
+  let visits = 0
+  page.on('framenavigated', (frame) => {
+    if (frame === page.mainFrame() && new URL(frame.url()).pathname === '/projects/new') visits++
+  })
   let posts = 0
   await context.route('/api/setup', (route) => {
     if (route.request().method() === 'GET') return route.fulfill({ json: { needed: !posts } })
@@ -154,12 +226,21 @@ test('a second tab learns that setup already finished and checks the shared sess
   const checking = page.waitForRequest('**/api/me')
   await page.getByRole('button', { name: 'Create account' }).click()
   await checking
+  const shared = other.waitForRequest('**/api/me')
   await other.getByRole('button', { name: 'Create account' }).click()
-  for (const tab of [other, page]) {
-    await expect(tab.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible()
-  }
+  await shared
+  const projects = other.getByRole('heading', { name: 'Projects', exact: true })
+  const notice = other.getByRole('alert')
+  await expect(projects).toBeVisible()
+  await expect(notice).toContainText('already set up in another tab')
+  await expect(page.getByRole('heading', { name: 'Account created' })).toBeVisible()
+  const rechecked = other.waitForResponse('**/api/me')
   release.resolve(undefined)
-  await expect(other.getByRole('alert')).toContainText('already set up')
+  await expect(page.getByRole('heading', { name: 'Create your first project' })).toBeVisible()
+  await rechecked
+  await expect(projects).toBeVisible()
+  await expect(notice).toContainText('already set up in another tab')
+  expect(visits).toBe(1)
   expect(posts).toBe(2)
 })
 
@@ -324,4 +405,327 @@ test('a setup timeout keeps the draft when the server still needs an owner', asy
   await expect(page.getByRole('alert')).toHaveText('The request timed out.')
   await expect(page.getByLabel('Password', { exact: true })).toHaveValue(password)
   expect(posts).toBe(1)
+})
+
+test('first project keeps one mobile logo and keyboard access to the profile and actions', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.route('/api/**', (route) => route.abort())
+  await page.route('/api/setup', (route) =>
+    route.fulfill(
+      route.request().method() === 'GET'
+        ? { json: { needed: true } }
+        : { status: 201, json: { email } },
+    ),
+  )
+  await page.route('/api/me', (route) => route.fulfill({ json: { email } }))
+  await page.route('/api/projects', (route) => route.fulfill({ json: [] }))
+  await fill(page)
+  await page.evaluate(() => document.fonts.ready)
+  const logo = page.getByText('duoRabbit', { exact: true }).filter({ visible: true })
+  const steps = page.getByRole('group', { name: 'First setup' })
+  const initial = [await logo.boundingBox(), await steps.boundingBox()]
+  await page.getByRole('button', { name: 'Create account' }).press('Enter')
+  const profile = page.getByRole('button', { name: 'Profile' })
+  await expect(profile).toBeInViewport()
+  await expect(logo).toHaveCount(1)
+  expect([await logo.boundingBox(), await steps.boundingBox()]).toEqual(initial)
+  await expect(page.getByText('Live now')).toBeHidden()
+  await expect(page.getByRole('navigation')).toHaveCount(0)
+  await profile.press('Enter')
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('link', { name: 'Appearance' })).toHaveAttribute(
+    'href',
+    '/settings/appearance',
+  )
+  const dark = dialog.getByRole('menuitemradio', { name: 'Dark' })
+  await dark.press('Enter')
+  await expect(dark).toBeChecked()
+  await dialog.getByRole('button', { name: 'Sign out' }).press('Enter')
+  await expect(page.getByRole('dialog', { name: 'Sign out?' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(profile).toBeFocused()
+  await page.getByLabel('Project name').focus()
+  await page.setViewportSize({ width: 320, height: 240 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  const create = page.getByRole('button', { name: 'Create project' })
+  await create.focus()
+  await expect(create).toBeInViewport()
+  await page.keyboard.press('Tab')
+  const skip = page.getByRole('button', { name: 'Skip for now' })
+  await expect(skip).toBeFocused()
+  await expect(skip).toBeInViewport()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL('/projects')
+})
+
+async function fillWithHistory(page: Page) {
+  await fill(page)
+  // Leave an older setup entry behind the one replaced on confirmation.
+  await page.evaluate(() => {
+    history.pushState(history.state, '', '/setup')
+  })
+}
+
+test('a lost registration response opens the first project only once across history checks', async ({
+  page,
+}) => {
+  const requests: string[] = []
+  await page.route('/api/setup', (route) => {
+    const method = route.request().method()
+    requests.push(method)
+    if (method === 'POST') return route.abort()
+    return route.fulfill({ json: { needed: requests.length === 1 } })
+  })
+  await page.route('/api/me', (route) => route.fulfill({ json: { email } }))
+  await page.route('/api/projects', (route) => route.fulfill({ json: [] }))
+  await fillWithHistory(page)
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await page.getByRole('button', { name: 'Skip for now' }).click()
+  await expect(page).toHaveURL('/projects')
+  expect(requests).toEqual(['GET', 'POST', 'GET'])
+  await page.goBack()
+  await expect(page.getByRole('heading', { name: 'New project' })).toBeVisible()
+  await page.goBack()
+  await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible()
+  await expect(page).toHaveURL('/projects')
+})
+
+async function firstProject(page: Page) {
+  const writes: unknown[] = []
+  let registered = false
+  const project = {
+    id: 'z3v5x2mq7tbz',
+    name: 'Shop',
+    description: '',
+    allowed_domains: [],
+    time_zone: 'UTC',
+    has_picture: false,
+  }
+  await page.route('/api/**', (route) => route.abort())
+  await page.route('/api/setup', (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { needed: !registered } })
+    registered = true
+    return route.fulfill({ status: 201, json: { email } })
+  })
+  await page.route('/api/me', (route) => route.fulfill({ json: { email } }))
+  await page.route('/api/projects', (route) => {
+    if (route.request().method() === 'GET')
+      return route.fulfill({ json: writes.length ? [project] : [] })
+    writes.push(route.request().postDataJSON())
+    return route.fulfill({ status: 201, json: project })
+  })
+  await page.route('/api/projects/' + project.id, (route) => route.fulfill({ json: project }))
+  await fillWithHistory(page)
+  await page.getByRole('button', { name: 'Create account' }).press('Enter')
+  await expect(page.getByRole('heading', { name: 'Create your first project' })).toBeVisible()
+  return writes
+}
+
+test('the first project reveals and sends the selected time zone', async ({ page }) => {
+  const writes = await firstProject(page)
+  await page.getByLabel('Project name').fill('Shop')
+  const zone = page.getByLabel('Time zone', { exact: true })
+  const fades = await watchZoneMotion(zone)
+  await zone.press('Enter')
+  const search = page.getByRole('combobox', { name: 'Find a time zone' })
+  await search.fill('Tokyo')
+  await search.press('Enter')
+  await expect(zone).toBeFocused()
+  await expect(zone).toContainText('Asia/Tokyo')
+  await expect(zone).toContainText('UTC+09:00')
+  await expect.poll(fades).toBe(1)
+  await page.getByRole('button', { name: 'Create project' }).click()
+  await expect.poll(() => writes).toEqual([expect.objectContaining({ time_zone: 'Asia/Tokyo' })])
+})
+
+for (const preference of ['system', 'Appearance']) {
+  test(`first project opens without motion when reduced by ${preference}`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 })
+    await page.emulateMedia({
+      colorScheme: 'light',
+      reducedMotion: preference === 'system' ? 'reduce' : 'no-preference',
+    })
+    if (preference === 'Appearance') {
+      await page.route('/api/**', (route) => route.abort())
+      await page.route('/api/setup', (route) => route.fulfill({ json: { needed: false } }))
+      await page.route('/api/me', (route) => route.fulfill({ json: { email } }))
+      await page.goto('/settings/appearance')
+      await page.getByRole('radio', { name: 'On', exact: true }).press('Space')
+    }
+    const movements = await watchSetupMotion(page)
+    await firstProject(page)
+    await expect(page.getByRole('heading', { name: 'Create your first project' })).toBeFocused()
+    await expect(page.getByText('Account created', { exact: true })).toHaveCount(0)
+    await expect(page.getByRole('group', { name: 'First setup' })).toContainText('Completed')
+    await page.keyboard.press('Tab')
+    await expect(page.getByLabel('Project name')).toBeFocused()
+    const zone = page.getByLabel('Time zone', { exact: true })
+    const fades = await watchZoneMotion(zone)
+    await zone.press('Enter')
+    await page.getByRole('option', { name: /^UTC / }).click()
+    await expect(zone).toBeFocused()
+    await expect(zone).toContainText('UTC+00:00')
+    if (preference === 'system') await page.emulateMedia({ reducedMotion: 'no-preference' })
+    expect(await fades()).toBe(0)
+    expect(movements).toEqual([])
+    if (preference === 'system') await page.emulateMedia({ reducedMotion: 'reduce' })
+    await exerciseDomains(page, true)
+  })
+}
+
+for (const action of ['Discard', 'Create project']) {
+  test(`Skip for now keeps the draft on Cancel and continues after ${action}`, async ({ page }) => {
+    const writes = await firstProject(page)
+    const name = page.getByLabel('Project name')
+    await name.fill('Shop')
+    await page.getByLabel('Allow all domains').check()
+    const skip = page.getByRole('button', { name: 'Skip for now' })
+    const dialog = page.getByRole('dialog')
+    await skip.press('Enter')
+    await dialog.getByRole('button', { name: 'Cancel' }).press('Enter')
+    await expect(page).toHaveURL('/projects/new')
+    await expect(name).toHaveValue('Shop')
+    expect(writes).toHaveLength(0)
+    await skip.click()
+    await dialog.getByRole('button', { name: action }).click()
+    await expect(page).toHaveURL('/projects')
+    expect(writes).toHaveLength(action === 'Discard' ? 0 : 1)
+  })
+}
+
+test('Appearance returns to the first draft and scroll position in the ordinary workspace', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 340 })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  const writes = await firstProject(page)
+  const name = page.getByLabel('Project name')
+  await name.fill('Shop')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  // Wait for the initial navigation to finish scrolling before moving down the form.
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
+  await page.mouse.wheel(0, 120)
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(120)
+  await page.getByRole('button', { name: 'Profile' }).click()
+  await page.getByRole('link', { name: 'Appearance', exact: true }).press('Enter')
+  const release = Promise.withResolvers<undefined>()
+  await page.route('/api/me', async (route) => {
+    await release.promise
+    await route.fulfill({ json: { email } })
+  })
+  await page.getByRole('link', { name: 'Back to app' }).press('Enter')
+  await expect(page.getByRole('status')).toHaveText('Loading…')
+  await expect(page).toHaveURL('/projects/new')
+  // Let history restore scroll while the session check still hides the draft.
+  await page.evaluate(async () => {
+    await new Promise(requestAnimationFrame)
+    await new Promise(requestAnimationFrame)
+  })
+  release.resolve(undefined)
+  await expect(page).toHaveURL('/projects/new')
+  await expect(name).toHaveValue('Shop')
+  await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible()
+  await expect(page.getByRole('group', { name: 'First setup' })).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(120)
+  expect(writes).toHaveLength(0)
+})
+
+test('creating replaces the first form and an older setup entry returns to settings', async ({
+  page,
+}) => {
+  const writes = await firstProject(page)
+  await page.getByLabel('Project name').fill('Shop')
+  await expect(page.getByLabel('Allow all domains')).toBeChecked()
+  await page.getByRole('button', { name: 'Create project' }).click()
+  await expect(page.getByText('Project created', { exact: true })).toBeVisible()
+  await expect(page).toHaveURL('/projects/z3v5x2mq7tbz/settings')
+  const check = page.waitForRequest('**/api/me')
+  await page.goBack()
+  await check
+  await expect(page.getByRole('heading', { name: 'Project settings' })).toBeVisible()
+  await expect(page).toHaveURL('/projects/z3v5x2mq7tbz/settings')
+  await expect(page.getByText('Project created', { exact: true })).toHaveCount(0)
+  expect(writes).toEqual([
+    { name: 'Shop', description: '', allowed_domains: [], time_zone: 'Europe/Paris' },
+  ])
+})
+
+test('a rejected creation from Skip for now keeps the first draft', async ({ page }) => {
+  await firstProject(page)
+  let attempts = 0
+  await page.route('/api/projects', (route) => {
+    if (route.request().method() === 'GET') return route.fallback()
+    attempts++
+    return route.fulfill({ status: 400, json: { code: 'invalid_name' } })
+  })
+  const name = page.getByLabel('Project name')
+  await name.fill('Shop')
+  await page.getByLabel('Allow all domains').check()
+  await page.getByRole('button', { name: 'Skip for now' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Create project' }).click()
+  await expect(name).toBeFocused()
+  await expect(name).toHaveValue('Shop')
+  await expect(page).toHaveURL('/projects/new')
+  await expect(page.getByRole('button', { name: 'Skip for now' })).toBeVisible()
+  expect(attempts).toBe(1)
+})
+
+test('reload ends first creation', async ({ page }) => {
+  const writes = await firstProject(page)
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'New project' })).toBeVisible()
+  expect(writes).toHaveLength(0)
+})
+
+test('sign-out from the first project requires confirmation', async ({ page }) => {
+  const writes = await firstProject(page)
+  let logouts = 0
+  await page.route('/api/logout', (route) => {
+    logouts++
+    return route.fulfill({ status: 204 })
+  })
+  await page.getByRole('button', { name: 'Profile' }).click()
+  const logout = page.getByRole('button', { name: 'Sign out' })
+  await logout.click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
+  expect(logouts).toBe(0)
+  await page.getByRole('button', { name: 'Profile' }).click()
+  await logout.click()
+  await logout.click()
+  await expect(page).toHaveURL('/login')
+  expect(logouts).toBe(1)
+  expect(writes).toHaveLength(0)
+})
+
+test('session loss discards the first draft even when the same owner signs in again', async ({
+  page,
+}) => {
+  const writes = await firstProject(page)
+  const name = page.getByLabel('Project name')
+  await name.fill('Private draft')
+  await page.route(
+    '/api/me',
+    (route) => route.fulfill({ status: 401, json: { code: 'unauthenticated' } }),
+    { times: 1 },
+  )
+  await page.evaluate(() =>
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })),
+  )
+  await expect(page).toHaveURL('/login')
+  await page.route('/api/login', (route) => route.fulfill({ json: { email } }))
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password', { exact: true }).fill(password)
+  await page.getByLabel('Password', { exact: true }).press('Enter')
+  await page.getByRole('button', { name: 'New project' }).click()
+  await expect(name).toHaveValue('')
+  await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible()
+  expect(writes).toHaveLength(0)
+})
+
+test('domain controls in setup', async ({ page }) => {
+  await firstProject(page)
+  await exerciseDomains(page)
 })
