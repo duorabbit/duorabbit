@@ -131,3 +131,50 @@ test('removed projects leave history even after restoration and creation works f
   await menu.getByRole('button', { name: 'Create project' }).click()
   await expect(page.getByLabel('Project name')).toBeVisible()
 })
+test('phone header opens project search and restores focus after rotation', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.goto('/projects/' + site(2).id + '/settings')
+  const picker = page.getByRole('button', { name: 'Switch project Site 2' })
+  await expect(picker).toBeVisible({ timeout: 2000 })
+  await picker.click()
+  const sheet = page.getByRole('dialog')
+  await expect(sheet.getByRole('searchbox')).toBeFocused()
+  await page.setViewportSize({ width: 568, height: 320 })
+  await expect.poll(async () => sheet.evaluate((el) => el.getBoundingClientRect().bottom)).toBe(320)
+  await page.keyboard.press('Escape')
+  await expect(picker).toBeFocused()
+})
+test('phone tabs keep reports disabled and return to active settings', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.setViewportSize({ width: 320, height: 568 })
+  const path = '/projects/' + site(2).id + '/settings'
+  await page.goto(path)
+  const tabs = page.getByRole('navigation', { name: 'Navigation' })
+  await expect(tabs.getByRole('button')).toHaveCount(5, { timeout: 2000 })
+  for (const name of ['Overview', 'Sources', 'Pages', 'Audience']) {
+    await expect(tabs.getByRole('button', { name })).toBeDisabled()
+  }
+  for (const button of await tabs.getByRole('button').all()) {
+    const box = await button.boundingBox()
+    expect(box?.width).toBeGreaterThanOrEqual(44)
+    expect(box?.height).toBeGreaterThanOrEqual(44)
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  const settings = tabs.getByRole('button', { name: 'Settings' })
+  await expect(settings).toHaveAttribute('aria-current', 'page')
+  const menu = page.getByRole('button', { name: 'Expand sidebar' })
+  await menu.click()
+  await page.getByRole('dialog').getByRole('button', { name: 'All projects' }).click()
+  await expect(page).toHaveURL('/projects')
+  await settings.click()
+  await expect(page).toHaveURL(path)
+  await page.setViewportSize({ width: 767, height: 420 })
+  await expect(settings).toBeVisible()
+  await page.setViewportSize({ width: 768, height: 420 })
+  await expect(settings).toBeHidden()
+  await expect(
+    page.getByRole('complementary').getByRole('button', { name: 'Expand sidebar' }),
+  ).toBeVisible()
+  await page.setViewportSize({ width: 1200, height: 600 })
+  await expect(page.getByRole('button', { name: 'Collapse sidebar' })).toBeVisible()
+})
