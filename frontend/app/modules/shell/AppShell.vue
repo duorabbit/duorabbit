@@ -1,11 +1,23 @@
 <script setup lang="ts">
-import { IconChevronRight, IconLayoutSidebar, IconMenu2, IconX } from '@tabler/icons-vue'
+import {
+  IconPlus,
+  IconWorld,
+  IconSelector,
+  IconChevronRight,
+  IconLayoutSidebar,
+  IconMenu2,
+  IconX,
+} from '@tabler/icons-vue'
+import ProjectSwitcher from './ProjectSwitcher.vue'
 import ProfileButton from './ProfileButton.vue'
 import SidebarLinks from './SidebarLinks.vue'
 import { AppBrand, AppDialog, AppButton } from '~/shared/ui'
 import { t } from '~/shared/i18n'
 const props = defineProps<{
   dirty?: boolean | undefined
+  recent: string[]
+  sites?: { id: string; name: string; allowed_domains: string[] }[]
+  current?: string
   detail: boolean
   creating: boolean
   firstVisit: boolean
@@ -14,7 +26,20 @@ const props = defineProps<{
   message: string
   masked: boolean
 }>()
-const emit = defineEmits<{ home: []; signOut: []; clear: [] }>()
+const emit = defineEmits<{ create: []; home: []; signOut: []; clear: [] }>()
+const switching = ref(false)
+const selected = computed(() => props.sites?.find((site) => site.id === props.current))
+const anchor = ref<DOMRect>()
+const previous = ref<HTMLElement>()
+function open(event?: MouseEvent) {
+  anchor.value =
+    event?.currentTarget instanceof HTMLElement
+      ? event.currentTarget.getBoundingClientRect()
+      : undefined
+  previous.value =
+    document.activeElement instanceof HTMLElement ? document.activeElement : undefined
+  switching.value = true
+}
 const profile = ref(false)
 const confirm = ref(false)
 const cancel = useTemplateRef<HTMLButtonElement>('cancel')
@@ -48,6 +73,7 @@ watch(
   () => props.masked,
   () => {
     drawer.value = false
+    switching.value = false
     profile.value = false
   },
 )
@@ -82,13 +108,22 @@ function toggle() {
 function shortcut(event: KeyboardEvent) {
   if (
     !profile.value &&
+    !drawer.value &&
+    !switching.value &&
     !props.masked &&
     !props.firstVisit &&
     (event.ctrlKey || event.metaKey) &&
-    event.code === 'Backslash'
+    !event.altKey &&
+    !event.shiftKey &&
+    !event.defaultPrevented
   ) {
-    event.preventDefault()
-    toggle()
+    if (event.code === 'KeyK' && props.sites?.length) {
+      event.preventDefault()
+      open()
+    } else if (event.code === 'Backslash') {
+      event.preventDefault()
+      toggle()
+    }
   }
 }
 onActivated(() => {
@@ -96,6 +131,7 @@ onActivated(() => {
   window.addEventListener('keydown', shortcut)
 })
 onDeactivated(() => {
+  switching.value = false
   profile.value = false
   window.removeEventListener('keydown', shortcut)
 })
@@ -103,6 +139,17 @@ onDeactivated(() => {
 <template>
   <div :class="{ workspace: !firstVisit, rail: collapsed }">
     <template v-if="!firstVisit">
+      <ProjectSwitcher
+        v-if="!masked && sites?.length"
+        v-model="switching"
+        :sites="sites"
+        :recent="recent"
+        :current="current"
+        :anchor="anchor"
+        :previous="previous"
+        @home="windowScroll"
+        @create="emit('create')"
+      />
       <aside v-if="!phone && !masked" class="sidebar">
         <div class="flex items-center justify-between">
           <AppBrand v-if="!collapsed" />
@@ -114,6 +161,27 @@ onDeactivated(() => {
             <AppBrand v-if="collapsed" compact /><IconLayoutSidebar v-else aria-hidden="true" />
           </button>
         </div>
+        <button
+          v-if="sites?.length"
+          class="picker"
+          aria-haspopup="dialog"
+          :aria-expanded="switching"
+          :aria-label="[t('shell.switch'), selected?.name].join(' ').trim()"
+          @click="open"
+        >
+          <IconWorld aria-hidden="true" /><template v-if="!collapsed"
+            ><span class="truncate">{{ selected?.name || t('shell.switch') }}</span
+            ><IconSelector class="ml-auto" aria-hidden="true"
+          /></template>
+        </button>
+        <button
+          v-else-if="sites && !creating"
+          class="picker"
+          :aria-label="t('projects.submit')"
+          @click="emit('create')"
+        >
+          <IconPlus aria-hidden="true" /><span v-if="!collapsed">{{ t('projects.submit') }}</span>
+        </button>
         <SidebarLinks
           :current="!creating && !detail"
           :collapsed="collapsed"
@@ -189,6 +257,11 @@ onDeactivated(() => {
 }
 .rail {
   --width: 64px;
+}
+.picker {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  min-height: 44px;
 }
 aside {
   position: fixed;

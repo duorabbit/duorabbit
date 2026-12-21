@@ -157,6 +157,8 @@
   "shell.pages": "Pages",
   "shell.audience": "Audience",
   "shell.soon": "{report} · Coming soon",
+  "shell.recent": "Recent projects",
+  "shell.switch": "Switch project",
   "shell.all": "All projects",
   "shell.breadcrumb": "Breadcrumb",
   "shell.navigation": "Navigation",
