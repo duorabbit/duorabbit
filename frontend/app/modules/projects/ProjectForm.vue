@@ -152,7 +152,7 @@ async function submit() {
 section {
   width: min(90%, 420px);
   margin: auto;
-  padding: 68px 0;
+  padding: var(--page-padding, 68px) 0;
 }
 p {
   color: var(--muted);
@@ -160,7 +160,7 @@ p {
 }
 form {
   display: grid;
-  gap: 16px;
+  gap: var(--field-gap, 16px);
   grid-template-columns: minmax(0, 1fr);
 }
 [role='alert'] {

@@ -1,14 +1,22 @@
 <script setup lang="ts">
 import { IconCheck, IconArrowLeft, IconPalette } from '@tabler/icons-vue'
 import { t, formatNumber } from '~/shared/i18n'
-import { useAppearance, themes, accents } from './theme'
+import {
+  useAppearance,
+  sidebarOptions,
+  densityOptions,
+  motionOptions,
+  themes,
+  accents,
+} from './theme'
+import LayoutOption from './LayoutOption.vue'
 defineProps<{ returnTo: string }>()
 const store = useAppearance()
 const router = useRouter()
 </script>
 <template>
   <div class="settings">
-    <nav :aria-label="t('settings.title')">
+    <nav class="sidebar" :aria-label="t('settings.title')">
       <a
         :href="returnTo || '/projects'"
         class="flex items-center gap-2 min-h-11"
@@ -70,6 +78,24 @@ const router = useRouter()
             </div>
             <p class="mt-2">{{ t(`settings.${store.accent}`) }}</p>
           </fieldset>
+          <LayoutOption
+            name="sidebar"
+            :options="sidebarOptions"
+            :selected="store.sidebar"
+            @select="store.setSidebar"
+          />
+          <LayoutOption
+            name="density"
+            :options="densityOptions"
+            :selected="store.density"
+            @select="store.setDensity"
+          />
+          <LayoutOption
+            name="motion"
+            :options="motionOptions"
+            :selected="store.motion"
+            @select="store.setMotion"
+          />
           <button class="border border-(--line)" @click="store.reset">
             {{ t('settings.reset') }}
           </button>
@@ -94,7 +120,7 @@ const router = useRouter()
             <div
               v-for="(count, key) in { google: 9050, direct: 6286, github: 2117 }"
               :key="key"
-              class="flex justify-between py-2 border-t border-(--line)"
+              class="flex justify-between py-[var(--preview-padding,8px)] border-t border-(--line)"
             >
               {{ t(`settings.${key}`) }}<b>{{ formatNumber(count) }}</b>
             </div>
@@ -178,8 +204,8 @@ nav {
 .studio {
   display: flex;
   flex-direction: column-reverse;
-  gap: 28px;
-  margin-top: 28px;
+  gap: var(--section-gap, 28px);
+  margin-top: var(--section-gap, 28px);
 }
 .example {
   padding: 20px;
@@ -199,7 +225,8 @@ figcaption span {
     grid-template-columns: clamp(196px, 20vw, 248px) 1fr;
   }
   nav {
-    height: 100dvh;
+    top: var(--sidebar-gap, 0px);
+    height: calc(100dvh - 2 * var(--sidebar-gap, 0px));
     border-right: 1px solid var(--line);
   }
 }
