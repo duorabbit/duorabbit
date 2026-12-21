@@ -5,7 +5,10 @@ import { rememberProject } from './selection'
 import { useProject } from './queries'
 import { sameSettings, useUpdateProject } from './update'
 const props = defineProps<{ id: string; masked: boolean }>()
-const { update, busy, message, unavailable } = useUpdateProject(props.id, () => props.masked)
+const { update, busy, message, unavailable, online, uncertain, verify } = useUpdateProject(
+  props.id,
+  () => props.masked,
+)
 
 const { missing, data: project, isFetching, isPaused, errorKey, refetch } = useProject(props.id)
 watchEffect(() => {
@@ -35,6 +38,7 @@ const conflict = computed(
   () => dirty.value && base.value && project.value && !sameSettings(base.value, project.value),
 )
 function discard() {
+  uncertain.value = undefined
   message.value = ''
   base.value = project.value
   name.value = base.value?.name ?? ''
@@ -67,10 +71,18 @@ function shortcut(event: KeyboardEvent) {
 }
 onMounted(() => window.addEventListener('keydown', shortcut))
 onBeforeUnmount(() => window.removeEventListener('keydown', shortcut))
+async function checkAgain() {
+  if (await verify()) {
+    await nextTick()
+    discard()
+  }
+}
 async function save(overwrite = false) {
   if (
     !dirty.value ||
     busy.value ||
+    !online.value ||
+    uncertain.value ||
     props.masked ||
     unavailable.value ||
     missing.value ||
@@ -151,7 +163,9 @@ onActivated(() => {
 <template>
   <section class="mx-auto w-[90%] max-w-3xl pt-12 pb-56">
     <h1>{{ t('projects.settings') }}</h1>
-    <p v-if="isFetching || isPaused" role="status">{{ t('common.loading') }}</p>
+    <p v-if="(isFetching || isPaused) && !dirty && (online || !project)" role="status">
+      {{ t('common.loading') }}
+    </p>
     <template v-else-if="missing || unavailable">
       <h2 class="my-5">{{ t('projects.missing') }}</h2>
       <NuxtLink class="underline" to="/projects">{{ t('common.goToProjects') }}</NuxtLink>
@@ -177,14 +191,14 @@ onActivated(() => {
         <form class="mt-6 grid gap-5" @submit.prevent="save()">
           <h2>{{ t('projects.general') }}</h2>
           <AppField
-            :disabled="busy"
+            :disabled="busy || !!uncertain"
             ref="nameField"
             v-model="name"
             :label="t('projects.name')"
             :error="nameError"
           />
           <AppField
-            :disabled="busy"
+            :disabled="busy || !!uncertain"
             ref="descriptionField"
             type="textarea"
             rows="4"
@@ -194,19 +208,32 @@ onActivated(() => {
           />
           <div v-if="dirty" class="save-bar">
             <p v-if="message" role="alert">{{ t(message) }}</p>
-            <template v-if="conflict">
+            <template v-if="uncertain">
+              <p role="alert">{{ t('projects.unconfirmed') }}</p>
+              <AppButton variant="secondary" :disabled="busy" @click="uncertain = undefined">{{
+                t('projects.editDraft')
+              }}</AppButton>
+              <AppButton :busy="busy" :disabled="!online" @click="checkAgain">{{
+                t('projects.checkAgain')
+              }}</AppButton>
+            </template>
+            <template v-else-if="conflict">
               <p role="alert">{{ t('projects.conflict') }}</p>
               <AppButton variant="secondary" :disabled="busy" @click="discard">{{
                 t('projects.reload')
               }}</AppButton>
-              <AppButton :busy="busy" @click="save(true)">{{ t('projects.overwrite') }}</AppButton>
+              <AppButton :busy="busy" :disabled="!online" @click="save(true)">{{
+                t('projects.overwrite')
+              }}</AppButton>
             </template>
             <template v-else>
               <strong>{{ t('projects.unsaved') }}</strong>
               <AppButton variant="secondary" :disabled="busy" @click="discard">{{
                 t('projects.discard')
               }}</AppButton>
-              <AppButton type="submit" :busy="busy">{{ t('projects.save') }}</AppButton>
+              <AppButton type="submit" :busy="busy" :disabled="!online">{{
+                t('projects.save')
+              }}</AppButton>
             </template>
           </div>
         </form>
@@ -233,7 +260,9 @@ onActivated(() => {
         }}</AppButton>
         <AppButton
           :busy="busy"
-          :disabled="!!conflict || missing || unavailable || !!project?.delete_at"
+          :disabled="
+            !online || !!uncertain || !!conflict || missing || unavailable || !!project?.delete_at
+          "
           @click="saveAndLeave"
           >{{ t('projects.save') }}</AppButton
         >

@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/vue-query'
+import { onlineManager, useMutation, useQueryClient } from '@tanstack/vue-query'
 import { ApiError, requestErrorKey } from '~/shared/api'
 import { projectKeys } from './keys'
 import type { Project } from './project'
@@ -22,7 +22,47 @@ export function useUpdateProject(id: string, masked: () => boolean) {
   onBeforeUnmount(() => controller.abort())
   const key = projectKeys.detail(id)
   const unavailable = ref(false)
-  const message = ref('')
+  const message = ref<ReturnType<typeof requestErrorKey> | ''>('')
+  const online = ref(onlineManager.isOnline())
+  onBeforeUnmount(
+    onlineManager.subscribe((value) => {
+      online.value = value
+    }),
+  )
+  const uncertain = shallowRef<Settings>()
+  const checking = ref(false)
+  async function publish(saved: Project) {
+    await client.cancelQueries({ queryKey: key })
+    signal.throwIfAborted()
+    client.setQueryData(key, saved)
+    void client.invalidateQueries({ queryKey: projectKeys.list() })
+  }
+  function failed(error: unknown) {
+    if (signal.aborted) return
+    if (error instanceof ApiError && error.code === 'project_not_found') {
+      unavailable.value = true
+      void client.invalidateQueries({ queryKey: key, refetchType: 'none' })
+      void client.invalidateQueries({ queryKey: projectKeys.list() })
+    } else message.value = requestErrorKey(error)
+  }
+  async function verify() {
+    const body = uncertain.value
+    if (!body || checking.value || masked() || !navigator.onLine) return
+    checking.value = true
+    message.value = ''
+    try {
+      const current = await readProject(id, signal)
+      await publish(current)
+      if (!current.delete_at && sameSettings(current, body)) {
+        uncertain.value = undefined
+        return current
+      }
+    } catch (error) {
+      failed(error)
+    } finally {
+      checking.value = false
+    }
+  }
   const mutation = useMutation({
     networkMode: 'always',
     retry: false,
@@ -51,11 +91,19 @@ export function useUpdateProject(id: string, masked: () => boolean) {
         time_zone: fresh.time_zone,
         allowed_domains: fresh.allowed_domains,
       }
-      const saved = await replaceProject(id, body, signal)
-      await client.cancelQueries({ queryKey: key })
-      signal.throwIfAborted()
-      client.setQueryData(key, saved)
-      void client.invalidateQueries({ queryKey: projectKeys.list() })
+      let saved: Project
+      try {
+        saved = await replaceProject(id, body, signal)
+      } catch (error) {
+        if (
+          signal.aborted ||
+          (error instanceof ApiError && error.status && error.status >= 400 && error.status < 500)
+        )
+          throw error
+        uncertain.value = body
+        return verify()
+      }
+      await publish(saved)
       return saved
     },
   })
@@ -64,12 +112,9 @@ export function useUpdateProject(id: string, masked: () => boolean) {
     try {
       return await mutation.mutateAsync({ expected, name, description })
     } catch (error) {
-      if (signal.aborted) return
-      if (error instanceof ApiError && error.code === 'project_not_found') {
-        unavailable.value = true
-        void client.invalidateQueries({ queryKey: projectKeys.list() })
-      } else message.value = requestErrorKey(error)
+      failed(error)
     }
   }
-  return { update, unavailable, message, busy: mutation.isPending }
+  const busy = computed(() => mutation.isPending.value || checking.value)
+  return { update, unavailable, message, busy, online, uncertain, verify }
 }

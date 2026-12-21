@@ -99,3 +99,36 @@ test('Appearance keeps the draft and Back waits for a confirmed save', async ({ 
   await dialog.getByText('Discard').click()
   await expect(page).toHaveURL('/projects')
 })
+
+test('offline editing and a lost response never queue or repeat the write', async ({
+  page,
+  context,
+}) => {
+  let writes = 0
+  let checks = 0
+  await page.route(endpoint, (route) => {
+    if (route.request().method() === 'PUT') {
+      writes++
+      return route.abort()
+    }
+    if (writes) checks++
+    return route.fulfill({ json: checks > 1 ? { ...project, description: '' } : project })
+  })
+  await page.goto(path)
+  const field = page.getByLabel('Description')
+  await expect(field).toHaveValue('Trees')
+  await context.setOffline(true)
+  await field.fill('')
+  const save = page.getByRole('button', { name: 'Save changes' })
+  await expect(save).toBeDisabled()
+  await context.setOffline(false)
+  await expect(save).toBeEnabled()
+  expect(writes).toBe(0)
+  await save.click()
+  await expect(page.getByText('Check again')).toBeVisible()
+  expect(checks).toBe(1)
+  await page.getByText('Check again').click()
+  await expect(page.getByText('Unsaved changes')).toHaveCount(0)
+  expect(writes).toBe(1)
+  expect(checks).toBe(2)
+})
