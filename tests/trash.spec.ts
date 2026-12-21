@@ -44,14 +44,17 @@ test('deleting the selected project protects drafts, clears history and offers U
   await expect(page).toHaveURL('/projects')
   await expect(page.getByText('No projects yet')).toBeVisible()
   await expect(button('Trash 1')).toBeVisible()
-  await expect(page.getByRole('status')).toHaveText('Project moved to Trash.')
+  // The list reloads behind the notification and shows its own status, "Loading…".
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Project moved to Trash.' }),
+  ).toBeVisible()
   await button('Undo').hover()
   await page.clock.fastForward(9000)
   await button('Undo').focus()
   await page.mouse.move(0, 0)
   await page.clock.fastForward(9000)
   await button('Undo').press('Enter')
-  await expect(page.getByRole('status')).toHaveText('Project restored.')
+  await expect(page.getByRole('status').filter({ hasText: 'Project restored.' })).toBeVisible()
   await page.clock.fastForward(9000)
   await expect(page.getByText('Project restored.')).toHaveCount(0)
   await expect(page.getByRole('link', { name: /Shop/ })).toBeVisible()

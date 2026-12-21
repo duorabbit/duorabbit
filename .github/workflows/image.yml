@@ -1,17 +1,41 @@
 name: image
 
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: 'alpha: the next alpha of this commit; stable: the newest alpha again, once it is in main'
+        type: choice
+        options: [none, alpha, stable]
+        default: none
 
 permissions:
   contents: read
 
-# One run at a time: an older one that ends later would move the tag "edge" back.
+# One run at a time: an older one that ends later would move the tag "edge" back, and two releases
+# would take the same number.
 concurrency:
   group: image
   queue: max # by default a third run cancels the one that waits
 
 jobs:
+  version:
+    runs-on: ubuntu-26.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      commit: ${{ steps.version.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the version comes from the tags
+      - id: version
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: .github/release-version.sh "$RELEASE" | tee --append "$GITHUB_OUTPUT"
+
   build:
+    needs: version
     strategy:
       matrix:
         include:
@@ -22,11 +46,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0 # the version comes from the tags
-      - run: VERSION=$(git describe --tags --always --dirty) docker compose up --build --detach
+          ref: ${{ needs.version.outputs.commit }}
+      - run: docker compose up --build --detach
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
       # An answer also means that both databases are open.
       - run: curl --fail --silent --show-error --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:8090/livez
-      - run: curl --fail --silent --show-error http://127.0.0.1:8090/api/version | grep --fixed-strings "\"$(git describe --tags --always --dirty)\""
+      - run: curl --fail --silent --show-error http://127.0.0.1:8090/api/version | grep --fixed-strings "\"$VERSION\""
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
       - run: docker save --output ${{ matrix.arch }}.tar duorabbit-duorabbit
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -38,10 +66,11 @@ jobs:
 
   # Only this job may write packages, and it runs nothing of what it publishes.
   publish:
-    needs: build
+    needs: [version, build]
     runs-on: ubuntu-26.04
     permissions:
       packages: write
+      contents: write # the git tag of a release
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -49,12 +78,22 @@ jobs:
       # Docker can push an architecture only under a tag of its own, and Podman takes both from the files.
       - env:
           TOKEN: ${{ github.token }}
+          RELEASE: ${{ inputs.release }}
+          VERSION: ${{ needs.version.outputs.version }}
+          COMMIT: ${{ needs.version.outputs.commit }}
         run: |
           echo "$TOKEN" | podman login --username "$GITHUB_ACTOR" --password-stdin ghcr.io
           podman manifest create image
           podman manifest add image docker-archive:amd64.tar
           podman manifest add image docker-archive:arm64.tar
-          podman manifest push --all image "docker://ghcr.io/$GITHUB_REPOSITORY:sha-${GITHUB_SHA::7}"
-          if [ "$GITHUB_REF" = refs/heads/main ]; then
+          podman manifest push --all image "docker://ghcr.io/$GITHUB_REPOSITORY:sha-${COMMIT::7}"
+          # A stable release builds an older commit of main, and "edge" must not go back to it.
+          if [ "$GITHUB_REF" = refs/heads/main ] && [ "$RELEASE" != stable ]; then
             podman manifest push --all image "docker://ghcr.io/$GITHUB_REPOSITORY:edge"
+          fi
+          if [ "$RELEASE" != none ]; then
+            podman manifest push --all image "docker://ghcr.io/$GITHUB_REPOSITORY:$VERSION"
+            podman manifest push --all image "docker://ghcr.io/$GITHUB_REPOSITORY:$([ "$RELEASE" = alpha ] && echo alpha || echo latest)"
+            # The tag comes last: a failed run leaves no tag without its image, and the next run takes the same number.
+            GH_TOKEN=$TOKEN gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/v$VERSION" -f "sha=$COMMIT" >/dev/null
           fi

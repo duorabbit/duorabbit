@@ -96,6 +96,10 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
 - `image` is started by hand for a branch. It builds the image on amd64 and arm64, starts both and only
   then publishes them to `ghcr.io/duorabbit/duorabbit` as `sha-` with the first 7 characters of the
   commit, and as `edge` from `main`.
+- Its input `release` makes a release, numbered by `.github/release-version.sh` from the git tags. `alpha`
+  publishes the commit as the next `0.1.0-alpha.N` and `alpha`, for a test server. `stable` builds the commit of
+  the newest alpha again, once it is in `main`, and publishes it as `0.1.0` and `latest`. The run sets the git tag,
+  `v0.1.0-alpha.N` or `v0.1.0`, only after the images are out: do not set these tags by hand.
 - Dependabot proposes updates once a week. Its pull request for the image of Go or Bun changes only the
   `Dockerfile`, so `make check` fails there and names the other place: change that one in the same pull
   request.
