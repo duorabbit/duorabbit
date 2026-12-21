@@ -41,7 +41,8 @@ const { email, password, emailError, passwordError, message, busy, phase, submit
         />
       </template>
       <p v-if="message" ref="alert" tabindex="-1" role="alert">{{ message }}</p>
-      <AppButton type="submit" :busy="busy">{{
+      <p v-if="phase === 'created' && busy" role="status">{{ t('account.checkSession') }}</p>
+      <AppButton v-else type="submit" :busy="busy">{{
         phase === 'form' ? t('account.create') : busy ? t('common.loading') : t('common.retry')
       }}</AppButton>
     </form>

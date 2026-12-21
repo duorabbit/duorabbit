@@ -305,7 +305,8 @@ onDeactivated(() => {
 </template>
 <style scoped>
 .setup-profile {
-  position: absolute;
+  position: fixed;
+  z-index: 2;
   top: max(12px, env(safe-area-inset-top));
   right: max(12px, env(safe-area-inset-right));
 }
