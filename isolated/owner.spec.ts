@@ -166,7 +166,7 @@ test('the owner can create a first project without leaving setup', async ({ page
   await expect(page.getByRole('heading', { name: /^(General|Tracking)$/ })).toHaveCount(0)
   await page.getByLabel('Project name').fill('Orchard')
   await expect(page.getByLabel('Allow all domains')).toBeChecked()
-  await expect(page.getByLabel('Add domains')).toHaveCount(0)
+  await expect(page.getByRole('textbox', { name: 'Add domains' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Create project' }).click()
   await expect(page).toHaveURL(/\/projects\/[a-z2-7]{12}\/settings$/)
   await expect(page.getByText('Project created')).toBeVisible()

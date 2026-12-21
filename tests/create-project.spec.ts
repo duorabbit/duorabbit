@@ -1,3 +1,4 @@
+import { exerciseDomains } from './domain-controls'
 import { expect, test, type Page, type Route } from '@playwright/test'
 
 test.use({ locale: 'uk-UA', timezoneId: 'Europe/Paris' })
@@ -490,7 +491,7 @@ test('allowing all ignores hidden tags and invalid input', async ({ page }) => {
   await input.press(',')
   await input.fill('*.example.org')
   await page.getByLabel('Allow all domains').check()
-  await expect(input).toHaveCount(0)
+  await expect(page.getByRole('textbox', { name: 'Add domains' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Create project' }).click()
   await expect(page).toHaveURL('/projects/' + project.id + '/settings')
   expect(writes).toEqual([
@@ -552,3 +553,8 @@ for (const width of [320, 767, 768, 1440]) {
     }
   })
 }
+
+test('domain controls in New project', async ({ page }) => {
+  await captureCreation(page)
+  await exerciseDomains(page)
+})

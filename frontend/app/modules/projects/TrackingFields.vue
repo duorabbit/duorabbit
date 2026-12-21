@@ -101,44 +101,94 @@ defineExpose({ validate, reject, validDomains })
       :error="zoneError"
       @update:model-value="zoneError = ''"
     />
-    <fieldset class="grid min-w-0 gap-2" :disabled="disabled">
+    <fieldset class="grid min-w-0" :disabled="disabled">
       <legend class="mb-2 font-semibold">{{ t('projects.allowed') }}</legend>
-      <label
+      <label class="flex min-h-11 cursor-pointer items-center gap-2 md:min-h-9"
         ><input v-model="restricted" :name="group" type="radio" :value="false" />
         {{ t('projects.allowAll') }}</label
       >
-      <label
+      <label class="flex min-h-11 cursor-pointer items-center gap-2 md:min-h-9"
         ><input v-model="restricted" :name="group" type="radio" :value="true" />
         {{ t('projects.restrict') }}</label
       >
-      <template v-if="restricted">
-        <div class="flex flex-wrap gap-2">
-          <button
-            v-for="host in domains"
-            :key="host"
-            type="button"
-            class="min-h-9 max-w-full rounded-lg border border-(--line) bg-(--field) px-2 wrap-anywhere"
-            :aria-label="t('projects.removeHost', { host })"
-            @click="remove(host)"
-          >
-            <span>{{ host }}</span> <IconX class="inline" :size="16" aria-hidden="true" />
-          </button>
+      <div class="hosts" :inert="!restricted" :aria-hidden="!restricted">
+        <div class="grid min-h-0 gap-2 overflow-hidden px-1 -mx-1">
+          <TransitionGroup tag="div" name="host" class="flex flex-wrap gap-2 pt-1">
+            <button
+              v-for="host in domains"
+              :key="host"
+              type="button"
+              class="min-h-9 max-w-full rounded-lg border border-(--line) bg-(--field) px-2 wrap-anywhere"
+              :aria-label="t('projects.removeHost', { host })"
+              @click="remove(host)"
+            >
+              <span>{{ host }}</span> <IconX class="inline" :size="16" aria-hidden="true" />
+            </button>
+          </TransitionGroup>
+          <AppField
+            ref="domainField"
+            v-model="entry"
+            :label="t('projects.addHosts')"
+            :error="domainError || draft.error"
+            :hint="t('projects.hostHint')"
+            autocomplete="off"
+            @input="domainError = ''"
+            @keydown="keydown"
+            @paste="paste"
+          />
+          <p class="text-sm text-(--muted)" aria-live="polite">
+            {{ t('projects.hostCount', { count: domains.length }) }}
+          </p>
         </div>
-        <AppField
-          ref="domainField"
-          v-model="entry"
-          :label="t('projects.addHosts')"
-          :error="domainError || draft.error"
-          :hint="t('projects.hostHint')"
-          autocomplete="off"
-          @input="domainError = ''"
-          @keydown="keydown"
-          @paste="paste"
-        />
-        <p class="text-sm text-(--muted)" aria-live="polite">
-          {{ t('projects.hostCount', { count: domains.length }) }}
-        </p>
-      </template>
+      </div>
     </fieldset>
   </div>
 </template>
+<style scoped>
+input[type='radio'] {
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  flex: none;
+  cursor: inherit;
+  appearance: none;
+  border: 1.5px solid var(--muted);
+  border-radius: 50%;
+}
+input:checked {
+  border-color: var(--accent);
+}
+input:checked::after {
+  content: '';
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+@media (forced-colors: active) {
+  input[type='radio'] {
+    appearance: auto;
+  }
+}
+.hosts {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition:
+    grid-template-rows 260ms,
+    opacity 200ms;
+}
+.hosts[inert] {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+.host-enter-active {
+  animation: appear 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: translateY(9px);
+  }
+}
+</style>
