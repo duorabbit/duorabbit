@@ -42,7 +42,7 @@ func (l *Limiter) Allow(key string, now time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if now.Sub(l.swept) >= time.Minute { // it goes through all keys, too much for each call
-		maps.DeleteFunc(l.fullAt, func(_ uint64, fullAt time.Time) bool { return !fullAt.After(now) })
+		l.sweep(now)
 		l.swept = now
 	}
 	fullAt, known := l.fullAt[hash]
@@ -58,4 +58,15 @@ func (l *Limiter) Allow(key string, now time.Time) bool {
 	}
 	l.fullAt[hash] = fullAt
 	return true
+}
+
+// Sweep forgets the buckets that are full at now, so that no key stays until the next call of Allow.
+func (l *Limiter) Sweep(now time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.sweep(now)
+}
+
+func (l *Limiter) sweep(now time.Time) {
+	maps.DeleteFunc(l.fullAt, func(_ uint64, fullAt time.Time) bool { return !fullAt.After(now) })
 }

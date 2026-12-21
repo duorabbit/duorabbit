@@ -141,6 +141,7 @@ func serve(
 	stopWriting() // a request that has not ended can still add an event, and it is lost
 	writer.Wait()
 	eraser.Wait()
+	events.LogDropped(ctx) // not at the end of the cleanup: the requests that were running then count too
 	ended := make(chan struct{})
 	go func() {
 		connections.Wait()
@@ -169,6 +170,8 @@ func cleanUp(ctx context.Context, projects *project.Service, events *event.Servi
 			eraseLostEvents(ctx, events, now, logger)
 			eraseOutlivedEvents(ctx, events, now, logger)
 			deleteEndedSalts(ctx, events, now, logger)
+			events.ForgetFullLimits(now)
+			events.LogDropped(ctx)
 		}
 	}
 }

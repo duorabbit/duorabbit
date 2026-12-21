@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/duckdb/duckdb-go/v2"
@@ -57,6 +58,8 @@ type Service struct {
 	projectLimit  *limit.Limiter
 	logger        *slog.Logger
 
+	overClientLimit, overProjectLimit atomic.Int64 // events that were dropped since the last line in the log
+
 	mu        sync.Mutex
 	buffer    []pageview
 	writing   int           // events taken from the buffer that still count for its limit
@@ -90,12 +93,16 @@ func New(duckdb, sqlite *sql.DB, projects *project.Service, retentionDays, event
 		clientLimit:   limit.New(clientBurst, clientBurst*time.Second),
 		projectLimit:  limit.New(eventLimit, time.Hour),
 		logger:        logger,
-		mu:            sync.Mutex{},
-		buffer:        nil,
-		writing:       0,
-		discarded:     0,
-		waiting:       make(chan struct{}, 1),
-		full:          make(chan struct{}, 1),
+
+		overClientLimit:  atomic.Int64{},
+		overProjectLimit: atomic.Int64{},
+
+		mu:        sync.Mutex{},
+		buffer:    nil,
+		writing:   0,
+		discarded: 0,
+		waiting:   make(chan struct{}, 1),
+		full:      make(chan struct{}, 1),
 	}
 }
 
@@ -129,9 +136,11 @@ func (s *Service) Accept(
 		return nil // the same answer as for a person, so that a refusal does not tell who passes for a bot
 	}
 	if !clientIsProxy && !s.clientLimit.Allow(projectID+"\x00"+network(client), now) {
+		s.overClientLimit.Add(1)
 		return nil // so that a refusal does not tell when the limit begins to work
 	}
 	if !s.projectLimit.Allow(projectID, now) {
+		s.overProjectLimit.Add(1)
 		return nil // for the same reason
 	}
 	visitor, err := s.visitor(ctx, found, host, client, userAgent, now)
@@ -246,6 +255,22 @@ func (s *Service) DeleteEndedSalts(ctx context.Context, now time.Time) error {
 		return fmt.Errorf("delete the ended salts: %w", err)
 	}
 	return nil
+}
+
+// ForgetFullLimits forgets the clients and projects whose limits are whole again at now. Without it the hash of an
+// address would stay in memory until the next event.
+func (s *Service) ForgetFullLimits(now time.Time) {
+	s.clientLimit.Sweep(now)
+	s.projectLimit.Sweep(now)
+}
+
+// LogDropped logs how many events were over each limit since its last line, if there were any.
+func (s *Service) LogDropped(ctx context.Context) {
+	overClient, overProject := s.overClientLimit.Swap(0), s.overProjectLimit.Swap(0)
+	if overClient+overProject > 0 {
+		s.logger.WarnContext(ctx, "dropped the events over the limits",
+			"over_client_limit", overClient, "over_project_limit", overProject)
+	}
 }
 
 // cameFrom is the host and the path of the page at referrer, unless it is on host or too long to keep.

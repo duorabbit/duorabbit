@@ -37,3 +37,27 @@ func TestNewKeyPassesWithoutALimitUntilThereIsRoomForIt(t *testing.T) {
 	allow("new", time.Minute, false)
 	allow("last", time.Minute, false)
 }
+
+func TestSweepMakesRoomWithoutWaitingForAMinute(t *testing.T) {
+	t.Parallel()
+	const fill = 40 * time.Second
+	limiter := limit.New(1, fill)
+	start := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	for i := range 100_000 {
+		limiter.Allow(strconv.Itoa(i), start)
+	}
+
+	limiter.Sweep(start.Add(fill - time.Nanosecond)) // no bucket is full yet
+	for range 2 {
+		if !limiter.Allow("new", start.Add(fill)) {
+			t.Error("a new key was refused without room for it")
+		}
+	}
+	limiter.Sweep(start.Add(fill))
+	if !limiter.Allow("new", start.Add(fill)) {
+		t.Error("a new key was refused at once")
+	}
+	if limiter.Allow("new", start.Add(fill)) {
+		t.Error("a new key had no limit after Sweep")
+	}
+}

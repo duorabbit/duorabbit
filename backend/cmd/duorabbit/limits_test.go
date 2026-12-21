@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"net/http"
@@ -213,4 +214,123 @@ func TestEventsOverTheLimitOfAnAddressLeaveTheLimitOfTheProjectAlone(t *testing.
 		waitForTheWrite()
 		eventsIn(t, data.duckdb, id, 400)
 	})
+}
+
+func TestEachHourLogsHowManyEventsWereOverEachLimit(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var log sharedLog
+		request, _ := startWithStorage(t, &log, defaultRetention, 100)
+		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
+		id := createInMemory(t, request, session, "UTC")
+		for range 301 {
+			sendFrom(t, request, id, "203.0.113.7")
+		}
+		wantLog := func(want string) {
+			t.Helper()
+			synctest.Wait()
+			if got := withoutRequests(log.String()); got != want {
+				t.Errorf("the log is\n%s\nwant\n%s", got, want)
+			}
+		}
+
+		time.Sleep(time.Hour - 2*time.Nanosecond) // the test is a nanosecond behind the cleanup
+		wantLog("")
+		time.Sleep(2 * time.Nanosecond)
+		const dropped = `level=WARN msg="dropped the events over the limits" over_client_limit=1 over_project_limit=200` + "\n"
+		wantLog(dropped)
+		time.Sleep(time.Hour)
+		wantLog(dropped)
+	})
+}
+
+func TestStopLogsTheEventsOverTheLimitsAlsoOfTheLastRequests(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		data := storageWithShop(t)
+		var log bytes.Buffer
+		s := serveInMemory(t, data, &log, http.NotFound, defaultRetention, 100)
+		for range 101 {
+			wantAccepted(t, callWith(t, s.client, "POST", "http://duorabbit/api/event",
+				pageview("shop", "https://example.com/"), asScript()))
+		}
+		body, sending := io.Pipe()
+		answered := make(chan int)
+		go func() { answered <- postSlowly(t, s.client, "http://duorabbit/api/event", body) }()
+		synctest.Wait() // until the request is busy
+
+		s.stop()
+		time.Sleep(7500 * time.Millisecond) // the cleanup is over, but the server still waits for the request
+		if _, err := io.WriteString(sending, pageview("shop", "https://example.com/")); err != nil {
+			t.Fatal(err)
+		}
+		if err := sending.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if status := <-answered; status != http.StatusAccepted {
+			t.Errorf("the event got %d, want 202", status)
+		}
+		if err := <-s.stopped; err != nil {
+			t.Error(err)
+		}
+		const dropped = `level=WARN msg="dropped the events over the limits" over_client_limit=0 over_project_limit=2` + "\n"
+		if got := withoutRequests(log.String()); got != dropped {
+			t.Errorf("the log is\n%s\nwant\n%s", got, dropped)
+		}
+	})
+}
+
+func TestLogIsSilentWhileNoEventIsOverALimit(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var log sharedLog
+		s := serveInMemory(t, storageWithShop(t), &log, http.NotFound, defaultRetention, defaultEventLimit)
+		time.Sleep(time.Nanosecond) // like startWithStorage
+		send := func(count int) {
+			t.Helper()
+			sent := visit{"https://example.com/", "203.0.113.7", firefox}
+			for range count {
+				wantAccepted(t, callWith(t, s.client, "POST", "http://duorabbit/api/event",
+					pageview("shop", sent.page), sent.header()))
+			}
+		}
+		wantLog := func(want string) {
+			t.Helper()
+			if got := withoutRequests(log.String()); got != want {
+				t.Errorf("the log is\n%s\nwant\n%s", got, want)
+			}
+		}
+
+		send(300)
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		wantLog("")
+
+		send(301)
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		const dropped = `level=WARN msg="dropped the events over the limits" over_client_limit=1 over_project_limit=0` + "\n"
+		wantLog(dropped)
+
+		send(300)
+		s.stop()
+		if err := <-s.stopped; err != nil {
+			t.Error(err)
+		}
+		wantLog(dropped)
+	})
+}
+
+// storageWithShop has the project shop, for a test that stops the server itself.
+func storageWithShop(t *testing.T) storage {
+	t.Helper()
+	data, err := openStorage(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = data.sqlite.ExecContext(t.Context(), `INSERT INTO projects
+		(id, name, description, time_zone, allowed_domains) VALUES ('shop', 'Shop', '', 'UTC', '')`); err != nil {
+		t.Fatal(err)
+	}
+	return data
 }

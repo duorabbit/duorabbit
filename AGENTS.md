@@ -185,6 +185,10 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
      the count of erased events when it is not zero.
   4. It deletes the salts whose end has passed, so that none outlives the next hour after midnight in the zone of its
      project. A stop cancels this step.
+  5. It forgets the full buckets of both limits of events, so that no hash of an address stays in memory without new
+     events, and logs one line with how many events were over each limit since the last such line, when there were any.
+     The stop logs it once more after the last write of the buffer and the end of the cleanup: the requests that run
+     after the signal count too.
 - The events wait in a buffer, which goes to DuckDB through its `Appender` a second after its first event or at
   once when it has 500. Write it with a context that is never canceled: a canceled one can leave the connection of
   an `Appender` broken.
@@ -197,7 +201,8 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
   it is a proxy then, and all visitors can be behind it. The limit of the project holds.
 - Every limit in memory on how often something may happen to a key goes through `backend/internal/limit`. It keeps a
   hash of the key with a random seed of the process, and not the key. After a restart nothing is used up. It remembers
-  up to 100 000 keys and forgets the unused ones at most once a minute. A new key that finds no room is not limited.
+  up to 100 000 keys and forgets the unused ones at most once a minute, and when `Sweep` is called. A new
+  key that finds no room is not limited.
 - An event whose row the `Appender` refuses is dropped, and the rest of its batch is written. A batch that DuckDB
   does not take stays in the buffer and is tried again a second later, also when 500 events wait. The buffer holds
   10 000 events and discards the rest, while the answer stays 202. Each failed write is one line in the log with
