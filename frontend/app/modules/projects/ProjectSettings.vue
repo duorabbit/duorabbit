@@ -1,9 +1,13 @@
 <script setup lang="ts">
 import { dateTime, t } from '~/shared/i18n'
-import { AppButton } from '~/shared/ui'
+import { AppButton, AppField, AppDialog } from '~/shared/ui'
 import { rememberProject } from './selection'
 import { useProject } from './queries'
-const props = defineProps<{ id: string }>()
+import { sameSettings, useUpdateProject } from './update'
+const props = defineProps<{ id: string; masked: boolean }>()
+const { update, busy, message, rejected, unavailable, online, uncertain, verify } =
+  useUpdateProject(props.id, () => props.masked)
+
 const { missing, data: project, isFetching, isPaused, errorKey, refetch } = useProject(props.id)
 watchEffect(() => {
   if (
@@ -15,12 +19,173 @@ watchEffect(() => {
   )
     rememberProject(project.value.id)
 })
+
+const name = ref('')
+const description = ref('')
+const nameField = useTemplateRef<{ focus(): void }>('nameField')
+const descriptionField = useTemplateRef<{ focus(): void }>('descriptionField')
+const nameError = ref('')
+const descriptionError = ref('')
+const base = shallowRef<typeof project.value>()
+const dirty = computed(
+  () =>
+    !!base.value &&
+    (name.value !== base.value.name || description.value !== base.value.description),
+)
+const conflict = computed(
+  () => dirty.value && base.value && project.value && !sameSettings(base.value, project.value),
+)
+function discard() {
+  uncertain.value = undefined
+  message.value = ''
+  base.value = project.value
+  name.value = base.value?.name ?? ''
+  description.value = base.value?.description ?? ''
+  nameError.value = ''
+  descriptionError.value = ''
+}
+watch(
+  project,
+  () => {
+    if (!dirty.value) discard()
+  },
+  { immediate: true },
+)
+function trimSpace(value: string) {
+  return value.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '')
+}
+function shortcut(event: KeyboardEvent) {
+  if (
+    router.currentRoute.value.name !== 'projects' ||
+    pending.value ||
+    props.masked ||
+    !dirty.value ||
+    !(event.ctrlKey || event.metaKey) ||
+    event.key.toLowerCase() !== 's'
+  )
+    return
+  event.preventDefault()
+  void save()
+}
+onMounted(() => {
+  window.addEventListener('keydown', shortcut)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', shortcut)
+})
+async function checkAgain() {
+  if (await verify()) {
+    await nextTick()
+    discard()
+  }
+}
+async function save(overwrite = false) {
+  if (
+    !dirty.value ||
+    busy.value ||
+    !online.value ||
+    uncertain.value ||
+    props.masked ||
+    unavailable.value ||
+    missing.value ||
+    project.value?.delete_at ||
+    (!overwrite && conflict.value)
+  )
+    return
+  const expected = overwrite ? project.value : base.value
+  if (!expected) return
+  const title = trimSpace(name.value)
+  const notes = description.value.replaceAll('\r\n', '\n')
+  const text = trimSpace(notes)
+  nameError.value =
+    !title || Array.from(title).length > 100 || /\p{Cc}/u.test(name.value)
+      ? t('projects.invalidName')
+      : ''
+  descriptionError.value =
+    Array.from(text).length > 500 || /\p{Cc}/u.test(notes.replace(/[\n\t]/g, ''))
+      ? t('projects.invalidDescription')
+      : ''
+  await nextTick()
+  if (nameError.value) return nameField.value?.focus()
+  if (descriptionError.value) return descriptionField.value?.focus()
+  const saved = await update(expected, title, text)
+  if (rejected.value) {
+    if (rejected.value === 'invalid_name') nameError.value = t('projects.invalidName')
+    else descriptionError.value = t('projects.invalidDescription')
+    await nextTick()
+    if (nameError.value) nameField.value?.focus()
+    else descriptionField.value?.focus()
+  }
+  if (saved) {
+    await nextTick()
+    discard()
+    return true
+  }
+}
+const router = useRouter()
+const form = useTemplateRef<HTMLFormElement>('form')
+const invalidField = shallowRef<HTMLElement>()
+const pending = shallowRef<(allow: boolean) => void>()
+function finish(allow = false) {
+  const resolve = pending.value
+  pending.value = undefined
+  resolve?.(allow)
+}
+function leave() {
+  if (!dirty.value) return true
+  if (busy.value || pending.value) return false
+  invalidField.value = undefined
+  return new Promise<boolean>((resolve) => {
+    pending.value = resolve
+  })
+}
+defineExpose({ leave, dirty })
+const removeGuard = router.beforeEach((to) => {
+  if (to.name === 'settings-appearance' || (to.name === 'projects' && to.params.id === props.id))
+    return true
+  return leave()
+})
+function beforeUnload(event: BeforeUnloadEvent) {
+  if (!dirty.value) return
+  event.preventDefault()
+}
+onMounted(() => {
+  window.addEventListener('beforeunload', beforeUnload)
+})
+onBeforeUnmount(() => {
+  removeGuard()
+  finish()
+  window.removeEventListener('beforeunload', beforeUnload)
+})
+function abandon() {
+  discard()
+  finish(true)
+}
+async function saveAndLeave() {
+  const request = pending.value
+  const ok = await save()
+  if (!ok && !props.masked) {
+    invalidField.value = form.value?.querySelector<HTMLElement>('[aria-invalid=true]') ?? undefined
+    await nextTick()
+  }
+  if (request === pending.value) finish(!!ok && !props.masked)
+}
+let away = false
+onDeactivated(() => {
+  away = true
+})
+onActivated(() => {
+  if (away && dirty.value) void refetch()
+  away = false
+})
 </script>
 <template>
-  <section class="mx-auto w-[90%] max-w-3xl py-12">
+  <section class="mx-auto w-[90%] max-w-3xl pt-12 pb-56">
     <h1>{{ t('projects.settings') }}</h1>
-    <p v-if="isFetching || isPaused" role="status">{{ t('common.loading') }}</p>
-    <template v-else-if="missing">
+    <p v-if="(isFetching || isPaused) && !dirty && (online || !project)" role="status">
+      {{ t('common.loading') }}
+    </p>
+    <template v-else-if="missing || unavailable">
       <h2 class="my-5">{{ t('projects.missing') }}</h2>
       <NuxtLink class="underline" to="/projects">{{ t('common.goToProjects') }}</NuxtLink>
     </template>
@@ -42,7 +207,55 @@ watchEffect(() => {
       <section class="mt-8 rounded-xl border border-(--line) p-5">
         <h2>{{ project.name }}</h2>
         <code class="text-(--muted)">{{ project.id }}</code>
-        <p class="mt-3 whitespace-pre-wrap">{{ project.description }}</p>
+        <form ref="form" class="mt-6 grid gap-5" @submit.prevent="save()">
+          <h2>{{ t('projects.general') }}</h2>
+          <AppField
+            ref="nameField"
+            v-model="name"
+            :disabled="busy || !!uncertain"
+            :label="t('projects.name')"
+            :error="nameError"
+          />
+          <AppField
+            ref="descriptionField"
+            v-model="description"
+            :disabled="busy || !!uncertain"
+            type="textarea"
+            rows="4"
+            :label="t('projects.description')"
+            :error="descriptionError"
+          />
+          <div v-if="dirty" class="save-bar">
+            <p v-if="message" role="alert">{{ t(message) }}</p>
+            <template v-if="uncertain">
+              <p role="alert">{{ t('projects.unconfirmed') }}</p>
+              <AppButton variant="secondary" :disabled="busy" @click="uncertain = undefined">{{
+                t('projects.editDraft')
+              }}</AppButton>
+              <AppButton :busy="busy" :disabled="!online" @click="checkAgain">{{
+                t('projects.checkAgain')
+              }}</AppButton>
+            </template>
+            <template v-else-if="conflict">
+              <p role="alert">{{ t('projects.conflict') }}</p>
+              <AppButton variant="secondary" :disabled="busy" @click="discard">{{
+                t('projects.reload')
+              }}</AppButton>
+              <AppButton :busy="busy" :disabled="!online" @click="save(true)">{{
+                t('projects.overwrite')
+              }}</AppButton>
+            </template>
+            <template v-else>
+              <strong>{{ t('projects.unsaved') }}</strong>
+              <AppButton variant="secondary" :disabled="busy" @click="discard">{{
+                t('projects.discard')
+              }}</AppButton>
+              <AppButton type="submit" :busy="busy" :disabled="!online">{{
+                t('projects.save')
+              }}</AppButton>
+            </template>
+          </div>
+        </form>
       </section>
       <dl class="mt-5 rounded-xl border border-(--line) p-5">
         <dt class="font-semibold">{{ t('projects.zone') }}</dt>
@@ -51,5 +264,55 @@ watchEffect(() => {
         <dd>{{ project.allowed_domains.join(', ') || t('projects.allDomains') }}</dd>
       </dl>
     </template>
+    <AppDialog
+      v-if="!masked && pending"
+      :model-value="true"
+      :return-focus="invalidField"
+      :title="t('projects.unsaved')"
+      @update:model-value="finish()"
+    >
+      <h2>{{ t('projects.unsaved') }}</h2>
+      <p class="my-4">{{ t('projects.leave') }}</p>
+      <div class="flex flex-wrap justify-end gap-1">
+        <AppButton variant="secondary" @click="finish()">{{ t('projects.cancel') }}</AppButton>
+        <AppButton variant="secondary" :disabled="busy" @click="abandon">{{
+          t('projects.discard')
+        }}</AppButton>
+        <AppButton
+          :busy="busy"
+          :disabled="
+            !online || !!uncertain || !!conflict || missing || unavailable || !!project?.delete_at
+          "
+          @click="saveAndLeave"
+          >{{ t('projects.save') }}</AppButton
+        >
+      </div>
+    </AppDialog>
   </section>
 </template>
+<style scoped>
+.save-bar {
+  position: fixed;
+  z-index: 4;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  width: max-content;
+  max-width: min(94vw, 540px);
+  padding: 10px 16px;
+  gap: 8px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: 0 6px 32px #0002;
+}
+@media (max-width: 767px) {
+  .save-bar {
+    bottom: calc(72px + env(safe-area-inset-bottom));
+  }
+}
+</style>

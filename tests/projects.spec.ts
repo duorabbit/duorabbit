@@ -304,7 +304,7 @@ test('a keyboard user opens settings by ID and returns to All projects', async (
   await link.press('Enter')
   await expect(page).toHaveURL(settings)
   await expect(page.getByRole('heading', { name: 'New orchard' })).toBeVisible()
-  await expect(page.getByText('Fresh fruit')).toBeVisible()
+  await expect(page.getByLabel('Description')).toHaveValue('Fresh fruit')
   await page.getByRole('button', { name: 'All projects' }).click()
   await expect(page).toHaveURL('/projects')
   await expect(link).toBeVisible()
