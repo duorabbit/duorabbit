@@ -63,25 +63,32 @@ function remove(host: string) {
   domainError.value = ''
   domainField.value?.focus()
 }
-function add(text: string) {
+function parse(text: string) {
   const hosts = new Set(domains.value)
   const invalid: string[] = []
-  domainError.value = ''
+  let error = ''
   for (const address of text.split(/[\s,]+/).filter(Boolean)) {
     const host = domainHost(address)
     if (!host) {
       invalid.push(address)
-      domainError.value = t('projects.badHost')
+      error = t('projects.badHost')
     } else if (hosts.has(host)) {
-      domainError.value ||= t('projects.duplicate')
+      error ||= t('projects.duplicate')
     } else if (hosts.size === 20) {
-      domainError.value = t('projects.tooManyDomains')
+      error = t('projects.tooManyDomains')
       invalid.push(address)
     } else hosts.add(host)
   }
-  domains.value = [...hosts]
-  entry.value = invalid.join(', ')
-  return hosts.size > 0 && invalid.length === 0
+  return { hosts: [...hosts], invalid, error, valid: hosts.size > 0 && invalid.length === 0 }
+}
+const draft = computed(() => parse(entry.value))
+const validDomains = computed(() => !restricted.value || draft.value.valid)
+function add(text: string) {
+  const result = parse(text)
+  domains.value = result.hosts
+  entry.value = result.invalid.join(', ')
+  domainError.value = result.error
+  return result.valid
 }
 function keydown(event: KeyboardEvent) {
   if (event.isComposing) return
@@ -123,7 +130,7 @@ function reject(code: 'invalid_time_zone' | 'invalid_domain' | 'too_many_domains
     domainField.value?.focus()
   }
 }
-defineExpose({ validate, reject })
+defineExpose({ validate, reject, validDomains })
 </script>
 <template>
   <div class="grid min-w-0 gap-4">
@@ -180,7 +187,7 @@ defineExpose({ validate, reject })
           ref="domainField"
           v-model="entry"
           :label="t('projects.addHosts')"
-          :error="domainError"
+          :error="domainError || draft.error"
           :hint="t('projects.hostHint')"
           autocomplete="off"
           @input="domainError = ''"

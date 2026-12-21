@@ -319,6 +319,11 @@ test('restricted domains stay restricted after removal and normalize pasted site
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 568 })
+  const writes: string[] = []
+  await page.route(endpoint, (route) => {
+    if (route.request().method() !== 'GET') writes.push(route.request().method())
+    return route.fallback()
+  })
   await page.goto(path)
   const input = page.getByLabel('Add domains')
   await input.press('Backspace')
@@ -356,6 +361,9 @@ test('restricted domains stay restricted after removal and normalize pasted site
   await input.fill('extra.org')
   await input.press('Enter')
   await expect(page.getByRole('alert')).toContainText('20 distinct')
+  await input.press('Control+s')
+  await expect(input).toHaveValue('extra.org')
+  expect(writes).toEqual([])
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
   await page.getByRole('button', { name: 'Discard' }).click()
   await expect(page.getByRole('button', { name: 'Remove example.org' })).toBeVisible()

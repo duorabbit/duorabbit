@@ -47,7 +47,7 @@ test('a guarded departure can cancel, discard, or create before continuing', asy
   await expect(name).toHaveValue('')
   await expect(page.getByLabel('Time zone', { exact: true })).toHaveValue('Europe/Paris')
   await name.fill('Shop')
-  await page.getByLabel('Allow all domains').check()
+  await expect(page.getByLabel('Allow all domains')).toBeChecked()
   await page.getByRole('button', { name: 'All projects' }).click()
   await dialog.getByRole('button', { name: 'Create project' }).click()
   await expect(page).toHaveURL('/projects')
@@ -75,11 +75,14 @@ test('limits count Unicode code points and distinct host names before submitting
   await name.fill('🐇'.repeat(100))
   await expect(page.getByLabel('Description')).toHaveCount(0)
   await expect(page.getByRole('heading', { name: /^(General|Tracking)$/ })).toHaveCount(0)
+  await page.getByLabel('Restrict to specific domains').check()
   for (const value of ['*.site.org', 'site.org:80', 'site.org.', hosts.join(',') + ',extra.org']) {
     await domains.fill(value)
-    await submit.click()
+    await expect(submit).toBeDisabled()
     await expect(domains).toBeFocused()
-    await expect(page.getByRole('alert')).toContainText(value.includes('extra') ? '20' : 'host')
+    await expect(domains).toHaveAccessibleDescription(
+      value.includes('extra') ? /20 distinct/ : /valid host/,
+    )
   }
   await domains.fill(hosts.join(', ') + ', SHOP0.ORG')
   await submit.click()
@@ -112,6 +115,7 @@ test('each visible field validation error reveals and focuses its field without 
   let code = ''
   await openForm(page, (route) => route.fulfill({ status: 400, json: { code } }))
   await page.getByLabel('Project name').fill('Draft')
+  await page.getByLabel('Restrict to specific domains').check()
   await page.getByLabel('Add domains').fill('site.org')
   for (const [failure, label, message] of [
     ['invalid_name', 'Project name', '100'],
@@ -327,6 +331,7 @@ test('simultaneous submissions only create one project', async ({ page }) => {
     await route.fulfill({ status: 201, json: project })
   })
   await page.getByLabel('Project name').fill('Saved')
+  await page.getByLabel('Restrict to specific domains').check()
   await page.getByLabel('Add domains').fill('example.org')
   await page.locator('form').evaluate((form: HTMLFormElement) => {
     form.requestSubmit()
@@ -355,10 +360,76 @@ test('confirmed creation refreshes another tab without navigating it or repeatin
     await route.fulfill({ status: 201, json: project })
   })
   await page.getByLabel('Project name').fill('Saved')
+  await page.getByLabel('Restrict to specific domains').check()
   await page.getByLabel('Add domains').fill('example.org')
   await page.getByRole('button', { name: 'Create project' }).click()
   await expect(page).toHaveURL('/projects/' + project.id + '/settings')
   await expect(other.getByRole('listitem')).toContainText('Saved')
   await expect(other).toHaveURL('/projects?view=all')
   expect(writes).toBe(1)
+})
+
+test('only a valid restriction can be submitted or saved before leaving', async ({ page }) => {
+  const writes: unknown[] = []
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await openForm(page, async (route) => {
+    writes.push(route.request().postDataJSON())
+    await route.fulfill({ status: 201, json: project })
+  })
+  const submit = page.getByRole('button', { name: 'Create project' })
+  const input = page.getByLabel('Add domains')
+  const name = page.getByLabel('Project name')
+  await name.fill('Shop')
+  await page.getByLabel('Allow all domains').press('ArrowDown')
+  await expect(input).toHaveAccessibleDescription(/at least one host.*subdomains/)
+  await expect(submit).toBeDisabled()
+  await input.fill('   ')
+  await expect(submit).toBeDisabled()
+  await name.press('Control+s')
+  await expect(input).toBeFocused()
+  await input.fill('example.org')
+  await expect(submit).toBeEnabled()
+  await input.press('Enter')
+  await input.fill('*.invalid.org')
+  await expect(submit).toBeDisabled()
+  await name.press('Enter')
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('button', { name: 'Create project' })).toBeDisabled()
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await input.clear()
+  await page.getByRole('button', { name: 'Remove example.org' }).click()
+  await expect(submit).toBeDisabled()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  expect(writes).toEqual([])
+  await input.fill('https://SHOP.org/path')
+  await expect(submit).toBeEnabled()
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await dialog.getByRole('button', { name: 'Create project' }).click()
+  await expect(page).toHaveURL('/projects')
+  expect(writes).toEqual([
+    { name: 'Shop', description: '', allowed_domains: ['shop.org'], time_zone: 'Europe/Paris' },
+  ])
+})
+
+test('allowing all ignores hidden tags and invalid input', async ({ page }) => {
+  const writes: unknown[] = []
+  await openForm(page, async (route) => {
+    writes.push(route.request().postDataJSON())
+    await route.fulfill({ status: 201, json: project })
+  })
+  await page.getByLabel('Project name').fill('Shop')
+  await page.getByLabel('Restrict to specific domains').check()
+  const input = page.getByLabel('Add domains')
+  await input.fill('example.org')
+  await input.press(',')
+  await input.fill('*.example.org')
+  await page.getByLabel('Allow all domains').check()
+  await expect(input).toHaveCount(0)
+  await page.getByRole('button', { name: 'Create project' }).click()
+  await expect(page).toHaveURL('/projects/' + project.id + '/settings')
+  expect(writes).toEqual([
+    { name: 'Shop', description: '', allowed_domains: [], time_zone: 'Europe/Paris' },
+  ])
 })
