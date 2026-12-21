@@ -8,7 +8,7 @@ import {
 } from '@tabler/icons-vue'
 import { AppTooltip } from '~/shared/ui'
 import { t } from '~/shared/i18n'
-defineProps<{ collapsed?: boolean }>()
+defineProps<{ current: boolean; collapsed?: boolean }>()
 const emit = defineEmits<{ home: [] }>()
 const reports = [
   [IconLayoutDashboard, t('shell.overview')],
@@ -34,14 +34,18 @@ const reports = [
       {{ t('account.live') }}
       <div class="text-xl">{{ t('shell.unavailable') }}</div>
     </div>
-    <button aria-current="page" :aria-label="t('shell.all')" @click="emit('home')">
+    <button
+      :aria-current="current ? 'page' : undefined"
+      :aria-label="t('shell.all')"
+      @click="emit('home')"
+    >
       <IconFolders aria-hidden="true" /><span v-if="!collapsed">{{ t('shell.all') }}</span>
     </button>
   </div>
 </template>
 <style scoped>
 nav button,
-button[aria-current] {
+div > button {
   width: 100%;
   justify-content: start;
   color: var(--muted);

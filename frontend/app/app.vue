@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useAccess } from '~/modules/account'
+import { clearProjectSelection } from '~/modules/projects'
 import { ThemePicker, useAppearance } from '~/modules/settings'
 import { AppButton } from '~/shared/ui'
 import { t } from '~/shared/i18n'
@@ -15,9 +16,20 @@ const router = useRouter()
 const route = router.currentRoute
 const catalog = computed(() => import.meta.dev && route.value.name === 'components')
 const { access, masked, session, retry, online, error } = useAccess(() => !catalog.value)
-const publicPage = computed(
-  () => (route.value.name === 'not-found' && route.value.path !== '/') || catalog.value,
+watch(
+  access,
+  (current, previous) => {
+    if (
+      current &&
+      (current.screen !== 'projects' ||
+        (previous &&
+          (previous.screen !== 'projects' || current.user.email !== previous.user.email)))
+    )
+      clearProjectSelection()
+  },
+  { flush: 'sync' },
 )
+const publicPage = computed(() => route.value.name === 'not-found' || catalog.value)
 const appearance = computed(() => route.value.name === 'settings-appearance')
 const returnTo = ref('')
 watch(session, () => {
@@ -48,17 +60,22 @@ watchEffect(() => {
     const target = current.query.returnTo
     if (
       typeof target === 'string' &&
-      /^\/(?:projects|settings\/appearance)(?:[?#]|$)/.test(target)
+      /^\/(?:projects(?:\/[a-z0-9]+\/settings)?|settings\/appearance)(?:[?#]|$)/.test(target)
     ) {
       void router.replace(target)
       return
     }
   }
-  if (screen === 'projects' && appearance.value) return
+  if (screen === 'projects' && (appearance.value || current.name === 'projects')) return
   if (current.path === '/' + screen) return
   const bookmark =
-    screen === 'login' && (appearance.value || current.path === '/projects') && !session.value
-  void router.replace({ path: '/' + screen, query: bookmark ? { returnTo: current.fullPath } : {} })
+    screen === 'login' &&
+    (appearance.value || (current.name === 'projects' && current.path !== '/')) &&
+    !session.value
+  void router.replace({
+    path: screen === 'projects' ? '/' : '/' + screen,
+    query: bookmark ? { returnTo: current.fullPath } : {},
+  })
 })
 const failure = useTemplateRef<HTMLElement>('failure')
 watchPostEffect(() => {

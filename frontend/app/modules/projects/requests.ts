@@ -8,7 +8,7 @@ export async function listProjects(signal: AbortSignal): Promise<Project[]> {
   )
   if (response.status !== 200 || !Array.isArray(data) || !data.every(isProject))
     throw new ApiError('unknown', response.status)
-  return data.filter((project) => project.delete_at === undefined)
+  return data
 }
 
 export async function createProject(
@@ -19,5 +19,14 @@ export async function createProject(
     api.POST('/api/projects', { body, signal: attempt }),
   )
   if (response.status !== 201 || !isProject(data)) throw new ApiError('unknown', response.status)
+  return data
+}
+
+export async function readProject(id: string, signal: AbortSignal) {
+  const { data, response } = await request(signal, (api, attempt) =>
+    api.GET('/api/projects/{id}', { params: { path: { id } }, signal: attempt, cache: 'no-store' }),
+  )
+  if (response.status !== 200 || !isProject(data) || data.id !== id)
+    throw new ApiError('unknown', response.status)
   return data
 }

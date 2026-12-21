@@ -2,9 +2,19 @@
 import { AppShell } from '~/modules/shell'
 import { useLogout } from '~/modules/account'
 import { ThemeOptions } from '~/modules/settings'
-import { ProjectsScreen } from '~/modules/projects'
+import { ProjectsScreen, ProjectSettings } from '~/modules/projects'
+definePageMeta({ alias: ['/', '/projects/:id([a-z0-9]+)/settings'], key: 'projects' })
+const route = useRoute()
+const id = computed(() => (typeof route.params.id === 'string' ? route.params.id : undefined))
 defineProps<{ email: string; masked: boolean; firstVisit: boolean }>()
 const creating = ref(false)
+watch(id, () => {
+  creating.value = false
+})
+function home() {
+  creating.value = false
+  void navigateTo('/projects')
+}
 const { busy, message, signOut } = useLogout()
 </script>
 <template>
@@ -15,10 +25,19 @@ const { busy, message, signOut } = useLogout()
     :first-visit="firstVisit"
     :busy="busy"
     :message="message"
+    :detail="!!id"
+    @home="home"
     @sign-out="signOut"
     @clear="message = ''"
   >
     <template #theme><ThemeOptions /></template>
-    <ProjectsScreen v-model:creating="creating" :first-visit="firstVisit" />
+    <ProjectSettings v-if="id" :id="id" :key="id" />
+    <ProjectsScreen
+      v-else
+      v-model:creating="creating"
+      :landing="route.path === '/'"
+      :masked="masked"
+      :first-visit="firstVisit"
+    />
   </AppShell>
 </template>
