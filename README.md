@@ -116,7 +116,7 @@ the next cleanup, that is right after the start, and there is no way to get them
 Anyone who sees the identifier of a project in a page can send made-up views to it. So that they do not fill
 the disk, each project takes `EVENT_LIMIT_PER_HOUR` events at once and then as many again over each hour, evenly.
 From one address, in IPv6 from one /64 network, it takes 300 events at once and then one a second, so one address
-can add up to 86,700 views a day. With `EVENT_LIMIT_PER_HOUR` below 3600 one address can use up the whole limit
+can add up to 86,700 views a day. An address in `TRUSTED_PROXIES` has only the limit of the project. With `EVENT_LIMIT_PER_HOUR` below 3600 one address can use up the whole limit
 of the project. The server drops the events over a limit without an error, and the other projects go on as
 before. During an attack a part of the real views of the project is lost too. The server cannot tell made-up
 events that come from many addresses from real ones, but you can block an address in your own proxy.
@@ -126,8 +126,9 @@ the disk a day, and as much for each other project under attack. Ordinary events
 
 Once an hour and when it stops, the server logs how many events it dropped, if any, as `over_client_limit` for the
 limit of an address and `over_project_limit` for that of a project. Without an attack, many events in
-`over_client_limit` mean that a proxy is missing in `TRUSTED_PROXIES`, so that all its visitors share the limit of
-one address, and many in `over_project_limit` that `EVENT_LIMIT_PER_HOUR` is too low.
+`over_client_limit` usually mean that a proxy is missing in `TRUSTED_PROXIES`, so that all its visitors share the
+limit of one address, like those of a large office, and many in `over_project_limit` that `EVENT_LIMIT_PER_HOUR` is
+too low.
 
 A visitor is counted by the address that a trusted proxy names in `X-Forwarded-For`. The default trusts
 `127.0.0.0/8`, `::1/128`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` and `fc00::/7`, so Caddy on the same

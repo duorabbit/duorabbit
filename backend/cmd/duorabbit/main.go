@@ -156,8 +156,8 @@ func serve(
 	}
 }
 
-// cleanUp erases what is left to erase at once and then every hour, until ctx is done. Each step runs whatever
-// happened to the one before.
+// cleanUp erases what is left to erase, forgets the limits that are whole again and logs the events over them, at once
+// and then every hour, until ctx is done. Each step runs whatever happened to the one before.
 func cleanUp(ctx context.Context, projects *project.Service, events *event.Service, logger *slog.Logger) {
 	next := time.NewTimer(0)
 	for {

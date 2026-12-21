@@ -185,8 +185,8 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
      the count of erased events when it is not zero.
   4. It deletes the salts whose end has passed, so that none outlives the next hour after midnight in the zone of its
      project. A stop cancels this step.
-  5. It forgets the full buckets of both limits of events, so that no hash of an address stays in memory without new
-     events, and logs one line with how many events were over each limit since the last such line, when there were any.
+  5. It forgets the full buckets of both limits of events, so that without new events a hash of an address goes
+     within about an hour too, and logs one line with how many events were over each limit since the last such line, when there were any.
      The stop logs it once more after the last write of the buffer and the end of the cleanup: the requests that run
      after the signal count too.
 - The events wait in a buffer, which goes to DuckDB through its `Appender` a second after its first event or at
@@ -264,7 +264,8 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
   format of a hash, the queue for hashing and scoring, how a token is stored, the long lists of addresses and
   passwords, which setups, logins and password changes cost a hash or a score, a password that changes during a
   login or another change, the removal of ended sessions and of ended counters of attempts.
-- The test of `backend/internal/limit` is one more, only for what happens when there is no room for a new key.
+- The tests of `backend/internal/limit` are one more, only for what happens when there is no room for a new key and
+  for `Sweep`.
 - The last one is the two tests of `openSQLite` with tables of their own: what its parameters promise to every
   transaction and connection.
 - A test of an exit code or a signal starts the program as a process of its own, with `startProcess` or,

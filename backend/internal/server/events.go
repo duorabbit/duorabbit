@@ -45,7 +45,7 @@ func (a api) GetStats(ctx context.Context, request contract.GetStatsRequestObjec
 
 type visitKey struct{}
 
-// visit is what tells one visitor from another.
+// visit is what a request tells about its visitor.
 type visit struct {
 	client    netip.Addr
 	isProxy   bool // client is a trusted proxy, with any number of people behind it
