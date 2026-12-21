@@ -164,6 +164,7 @@ test('the owner can postpone a project and return to it after signing in', async
   await expect(page).toHaveURL('/projects')
   await page.goto('/projects/trash')
   await expect(projects).toContainText('Apple orchard')
+  await expect(projects.locator('img')).toHaveJSProperty('naturalWidth', 512)
   await button('Restore').click()
   await expect(page.getByText('Trash is empty')).toBeVisible()
   await page.goto(settings)
