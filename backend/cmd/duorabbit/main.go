@@ -74,7 +74,7 @@ func start(ctx context.Context, version string, cfg config, files fs.FS, logger 
 		return err
 	}
 	projects := project.New(data.sqlite)
-	events := event.New(data.duckdb, data.sqlite, projects, cfg.RetentionDays, logger)
+	events := event.New(data.duckdb, data.sqlite, projects, cfg.RetentionDays, cfg.EventLimit, logger)
 	router, err := server.NewRouter(
 		version, cfg.TrustedProxies, account.New(data.sqlite), projects, events, files, logger)
 	if err != nil {
@@ -141,6 +141,7 @@ func serve(
 	stopWriting() // a request that has not ended can still add an event, and it is lost
 	writer.Wait()
 	eraser.Wait()
+	events.LogDropped(ctx) // not at the end of the cleanup: the requests that were running then count too
 	ended := make(chan struct{})
 	go func() {
 		connections.Wait()
@@ -155,8 +156,8 @@ func serve(
 	}
 }
 
-// cleanUp erases what is left to erase at once and then every hour, until ctx is done. Each step runs whatever
-// happened to the one before.
+// cleanUp erases what is left to erase, forgets the limits that are whole again and logs the events over them, at once
+// and then every hour, until ctx is done. Each step runs whatever happened to the one before.
 func cleanUp(ctx context.Context, projects *project.Service, events *event.Service, logger *slog.Logger) {
 	next := time.NewTimer(0)
 	for {
@@ -169,6 +170,8 @@ func cleanUp(ctx context.Context, projects *project.Service, events *event.Servi
 			eraseLostEvents(ctx, events, now, logger)
 			eraseOutlivedEvents(ctx, events, now, logger)
 			deleteEndedSalts(ctx, events, now, logger)
+			events.ForgetFullLimits(now)
+			events.LogDropped(ctx)
 		}
 	}
 }

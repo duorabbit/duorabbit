@@ -24,7 +24,8 @@ func (a api) SendEvent(
 		referrer = *sent.Referrer
 	}
 	seen := visitOf(ctx)
-	if err := a.events.Accept(ctx, sent.Project, sent.Url, referrer, seen.client, seen.userAgent, now()); err != nil {
+	err := a.events.Accept(ctx, sent.Project, sent.Url, referrer, seen.client, seen.isProxy, seen.userAgent, now())
+	if err != nil {
 		return nil, fmt.Errorf("take an event: %w", err)
 	}
 	return contract.SendEvent202Response{}, nil
@@ -44,9 +45,10 @@ func (a api) GetStats(ctx context.Context, request contract.GetStatsRequestObjec
 
 type visitKey struct{}
 
-// visit is what tells one visitor from another.
+// visit is what a request tells about its visitor.
 type visit struct {
 	client    netip.Addr
+	isProxy   bool // client is a trusted proxy, with any number of people behind it
 	userAgent string
 }
 
@@ -68,8 +70,9 @@ func identifyClients(trustedProxies []netip.Prefix, logger *slog.Logger) contrac
 	var warned atomic.Bool
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			seen := visit{client: clientAddress(r, trustedProxies), userAgent: r.UserAgent()}
-			if r.Pattern == eventRoute && r.Header.Get("X-Forwarded-For") == "" && trusts(trustedProxies, seen.client) &&
+			client := clientAddress(r, trustedProxies)
+			seen := visit{client: client, isProxy: trusts(trustedProxies, client), userAgent: r.UserAgent()}
+			if r.Pattern == eventRoute && r.Header.Get("X-Forwarded-For") == "" && seen.isProxy &&
 				warned.CompareAndSwap(false, true) {
 				logger.WarnContext(r.Context(), noForwardedFor)
 			}

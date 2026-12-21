@@ -15,12 +15,14 @@ import (
 )
 
 type config struct {
-	HTTPAddr      string `env:"HTTP_ADDR"  envDefault:"127.0.0.1:8090"`
-	DataDir       string `env:"DATA_DIR"   envDefault:"data"`
-	LogFormat     string `env:"LOG_FORMAT" envDefault:"text"`
-	LogLevel      string `env:"LOG_LEVEL"  envDefault:"info"`
-	RetentionText string `env:"EVENT_RETENTION_DAYS" envDefault:"730"`
-	RetentionDays int    `env:"-"`
+	HTTPAddr       string `env:"HTTP_ADDR"  envDefault:"127.0.0.1:8090"`
+	DataDir        string `env:"DATA_DIR"   envDefault:"data"`
+	LogFormat      string `env:"LOG_FORMAT" envDefault:"text"`
+	LogLevel       string `env:"LOG_LEVEL"  envDefault:"info"`
+	RetentionText  string `env:"EVENT_RETENTION_DAYS" envDefault:"730"`
+	RetentionDays  int    `env:"-"`
+	EventLimitText string `env:"EVENT_LIMIT_PER_HOUR" envDefault:"10000"`
+	EventLimit     int    `env:"-"`
 	// env puts its default also in place of an empty value, and that one trusts nobody.
 	TrustedProxies []netip.Prefix `env:"-"`
 }
@@ -62,6 +64,11 @@ func readConfig(args []string, environ map[string]string) (config, error) {
 		cfg.RetentionDays > 3660 {
 		problems = append(problems, fmt.Errorf(
 			"EVENT_RETENTION_DAYS is %q, want a whole number of days from 1 to 3660", cfg.RetentionText))
+	}
+	if cfg.EventLimit, err = strconv.Atoi(cfg.EventLimitText); err != nil || cfg.EventLimit < 100 ||
+		cfg.EventLimit > 1_000_000 {
+		problems = append(problems, fmt.Errorf(
+			"EVENT_LIMIT_PER_HOUR is %q, want a whole number of events from 100 to 1000000", cfg.EventLimitText))
 	}
 	proxies, set := environ["TRUSTED_PROXIES"]
 	if !set {

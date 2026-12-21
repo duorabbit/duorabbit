@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/duckdb/duckdb-go/v2"
@@ -27,6 +28,7 @@ import (
 
 	"github.com/duorabbit/duorabbit/backend/internal/errtype"
 	"github.com/duorabbit/duorabbit/backend/internal/event/queries"
+	"github.com/duorabbit/duorabbit/backend/internal/limit"
 	"github.com/duorabbit/duorabbit/backend/internal/project"
 )
 
@@ -36,6 +38,8 @@ const (
 	maxBuffer  = 10_000      // events that wait for DuckDB: up to 40 MB with the longest addresses
 	maxPeriod  = 366         // days in the statistics
 	maxAddress = 2000        // bytes in the address of a page or of where the visitor came from
+
+	clientBurst = 300 // events that a project takes from one client at once, and then one a second
 )
 
 var (
@@ -50,7 +54,11 @@ type Service struct {
 	salts         *queries.Queries
 	projects      *project.Service
 	retentionDays int // whole days before today whose events stay
+	clientLimit   *limit.Limiter
+	projectLimit  *limit.Limiter
 	logger        *slog.Logger
+
+	overClientLimit, overProjectLimit atomic.Int64 // events that were dropped since the last line in the log
 
 	mu        sync.Mutex
 	buffer    []pageview
@@ -74,28 +82,37 @@ type pageview struct {
 }
 
 // New needs DuckDB and SQLite with the schemas of the package migrations. Write has to run for the events to reach
-// DuckDB. EraseOutlived keeps the events of today and of retentionDays whole days before it.
-func New(duckdb, sqlite *sql.DB, projects *project.Service, retentionDays int, logger *slog.Logger) *Service {
+// DuckDB. EraseOutlived keeps the events of today and of retentionDays whole days before it. Accept takes eventLimit
+// events of a project at once and as many again over each hour.
+func New(duckdb, sqlite *sql.DB, projects *project.Service, retentionDays, eventLimit int, logger *slog.Logger) *Service {
 	return &Service{
 		duckdb:        duckdb,
 		salts:         queries.New(sqlite),
 		projects:      projects,
 		retentionDays: retentionDays,
+		clientLimit:   limit.New(clientBurst, clientBurst*time.Second),
+		projectLimit:  limit.New(eventLimit, time.Hour),
 		logger:        logger,
-		mu:            sync.Mutex{},
-		buffer:        nil,
-		writing:       0,
-		discarded:     0,
-		waiting:       make(chan struct{}, 1),
-		full:          make(chan struct{}, 1),
+
+		overClientLimit:  atomic.Int64{},
+		overProjectLimit: atomic.Int64{},
+
+		mu:        sync.Mutex{},
+		buffer:    nil,
+		writing:   0,
+		discarded: 0,
+		waiting:   make(chan struct{}, 1),
+		full:      make(chan struct{}, 1),
 	}
 }
 
 // Accept takes a view of the page at pageURL in the project, seen at now by the client with its User-Agent, after a
 // visit to referrer. It fails with ErrInvalidEvent, then with project.ErrNotFound also when the project waits for its
-// erase, and then with ErrDomainNotAllowed. It leaves out the views of bots.
+// erase, and then with ErrDomainNotAllowed. It leaves out the views of bots, then those over the limit of the client and
+// then those over the limit of the project. A client that is a proxy has no limit: anyone can be behind it.
 func (s *Service) Accept(
-	ctx context.Context, projectID, pageURL, referrer string, client netip.Addr, userAgent string, now time.Time,
+	ctx context.Context, projectID, pageURL, referrer string, client netip.Addr, clientIsProxy bool, userAgent string,
+	now time.Time,
 ) error {
 	page, err := url.Parse(pageURL)
 	if projectID == "" || err != nil || !isWeb(page) || len(pageURL) > maxAddress {
@@ -117,6 +134,14 @@ func (s *Service) Accept(
 	agent := useragent.Parse(userAgent)
 	if agent.Bot || userAgent == "" || isTester(userAgent) { // every browser names itself
 		return nil // the same answer as for a person, so that a refusal does not tell who passes for a bot
+	}
+	if !clientIsProxy && !s.clientLimit.Allow(projectID+"\x00"+network(client), now) {
+		s.overClientLimit.Add(1)
+		return nil // so that a refusal does not tell when the limit begins to work
+	}
+	if !s.projectLimit.Allow(projectID, now) {
+		s.overProjectLimit.Add(1)
+		return nil // for the same reason
 	}
 	visitor, err := s.visitor(ctx, found, host, client, userAgent, now)
 	if err != nil {
@@ -166,13 +191,19 @@ func (s *Service) visitor(
 	if err != nil {
 		return 0, err
 	}
+	hash := hmac.New(sha256.New, salt)
+	hash.Write([]byte(strings.Join([]string{viewed.ID, site(hostname), network(client), userAgent}, "\x00")))
+	return binary.BigEndian.Uint64(hash.Sum(nil)), nil
+}
+
+// network is the address of a client in IPv4, or its /64 in IPv6: a provider gives one to a home, and its devices
+// change the rest of the address.
+func network(client netip.Addr) string {
 	client = client.Unmap()
-	if client.Is6() { // a provider gives a home a /64, and its devices change the rest of the address
+	if client.Is6() {
 		client = netip.PrefixFrom(client, 64).Masked().Addr()
 	}
-	hash := hmac.New(sha256.New, salt)
-	hash.Write([]byte(strings.Join([]string{viewed.ID, site(hostname), client.String(), userAgent}, "\x00")))
-	return binary.BigEndian.Uint64(hash.Sum(nil)), nil
+	return client.String()
 }
 
 // site is the domain that was registered: www.example.com and app.example.com are one site. A host that has none, such
@@ -224,6 +255,22 @@ func (s *Service) DeleteEndedSalts(ctx context.Context, now time.Time) error {
 		return fmt.Errorf("delete the ended salts: %w", err)
 	}
 	return nil
+}
+
+// ForgetFullLimits forgets the clients and projects whose limits are whole again at now. Without it the hash of an
+// address would stay in memory until the next event.
+func (s *Service) ForgetFullLimits(now time.Time) {
+	s.clientLimit.Sweep(now)
+	s.projectLimit.Sweep(now)
+}
+
+// LogDropped logs how many events were over each limit since its last line, if there were any.
+func (s *Service) LogDropped(ctx context.Context) {
+	overClient, overProject := s.overClientLimit.Swap(0), s.overProjectLimit.Swap(0)
+	if overClient+overProject > 0 {
+		s.logger.WarnContext(ctx, "dropped the events over the limits",
+			"over_client_limit", overClient, "over_project_limit", overProject)
+	}
 }
 
 // cameFrom is the host and the path of the page at referrer, unless it is on host or too long to keep.
