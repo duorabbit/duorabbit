@@ -167,7 +167,7 @@ async function submit() {
           t('projects.cancel')
         }}</AppButton>
         <AppButton type="submit" :busy="busy" :disabled="!tracking?.validDomains">{{
-          t('projects.submit')
+          t(busy ? 'projects.creating' : 'projects.submit')
         }}</AppButton>
         <AppButton v-if="first" :disabled="busy" variant="secondary" @click="emit('cancel')">{{
           t('projects.skip')
