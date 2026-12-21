@@ -18,7 +18,13 @@ useHead(() => ({
 const router = useRouter()
 const route = router.currentRoute
 const catalog = computed(() => import.meta.dev && route.value.name === 'components')
-const { access, masked, session, retry, online, error } = useAccess(() => !catalog.value)
+const onboarding = ref(false)
+const { access, masked, session, retry, online, error } = useAccess(
+  () => !catalog.value,
+  () => {
+    onboarding.value = route.value.name === 'setup'
+  },
+)
 useProjectUpdates()
 watch(
   access,
@@ -35,17 +41,32 @@ watch(
 )
 const publicPage = computed(() => route.value.name === 'not-found' || catalog.value)
 const appearance = computed(() => route.value.name === 'settings-appearance')
-const onboarding = ref(false)
 const returnTo = ref('')
-watch(session, () => {
-  onboarding.value = false
-  returnTo.value = ''
-})
+let draftScroll: number | undefined
+watch(
+  session,
+  () => {
+    onboarding.value = false
+    returnTo.value = ''
+    draftScroll = undefined
+  },
+  { flush: 'sync' },
+)
 watch(route, (current, previous) => {
-  if (previous.path === '/projects/new' && current.path !== previous.path) onboarding.value = false
+  if (current.path !== '/projects/new') onboarding.value = false
   if (current.name === 'settings-appearance') {
+    draftScroll = previous.path === '/projects/new' ? window.scrollY : undefined
     returnTo.value = previous.name === 'projects' ? previous.fullPath : ''
   }
+})
+// History can restore scroll while the draft is still hidden for a session check.
+watchPostEffect(() => {
+  if (appearance.value || masked.value || draftScroll === undefined) return
+  void nextTick(() => {
+    if (masked.value || draftScroll === undefined) return
+    if (route.value.fullPath === returnTo.value) window.scrollTo(0, draftScroll)
+    draftScroll = undefined
+  })
 })
 const pageProps = computed(() =>
   access.value?.screen === 'projects'
@@ -63,8 +84,7 @@ watchEffect(() => {
   const current = route.value
   const screen = access.value?.screen
   if (!screen || publicPage.value || masked.value) return
-  if (access.value?.screen === 'projects' && access.value.firstVisit && current.name === 'setup') {
-    onboarding.value = true
+  if (screen === 'projects' && onboarding.value && current.name === 'setup') {
     void router.replace('/projects/new')
     return
   }

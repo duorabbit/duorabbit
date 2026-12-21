@@ -10,7 +10,6 @@ type Session =
   | {
       screen: 'projects'
       user: Awaited<ReturnType<typeof getMe>>
-      firstVisit?: boolean
       notice?: string
     }
 
@@ -29,7 +28,10 @@ export async function checkAccess(signal: AbortSignal) {
   return checkSession(signal)
 }
 
-const actions: InjectionKey<{ confirm: (access: Session) => void; logout: () => void }> = Symbol()
+const actions: InjectionKey<{
+  confirm: (access: Session, source?: 'registration') => void
+  logout: () => void
+}> = Symbol()
 
 export function useSessionActions() {
   const session = inject(actions)
@@ -37,7 +39,7 @@ export function useSessionActions() {
   return session
 }
 
-export function useAccess(enabled: () => boolean) {
+export function useAccess(enabled: () => boolean, onRegistered: () => void) {
   const client = useQueryClient()
   const session = ref(0)
   const channel = coordinateSession(() => {
@@ -69,10 +71,11 @@ export function useAccess(enabled: () => boolean) {
     clearPrivateData()
   }
   provide(actions, {
-    confirm(access) {
+    confirm(access, source) {
       if (access.screen === 'projects') {
         reset()
         channel.login()
+        if (source === 'registration') onRegistered()
       }
       client.setQueryData(accountKeys.access(), access)
     },
@@ -111,7 +114,7 @@ export function useAccess(enabled: () => boolean) {
         } else if (current.user.email !== previous.user.email) {
           clearPrivateData()
           channel.login()
-        } else if (previous.firstVisit) current.firstVisit = true
+        }
       }
       return current
     },
