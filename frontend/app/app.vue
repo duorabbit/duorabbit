@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { setupTransition } from '~/shared/ui/setupTransition'
 import { useAccess } from '~/modules/account'
 import { clearProjectSelection, useProjectUpdates } from '~/modules/projects'
 import { ThemePicker, useAppearance } from '~/modules/settings'
@@ -25,6 +26,14 @@ const { access, masked, session, retry, online, error } = useAccess(
     onboarding.value = route.value.name === 'setup'
   },
 )
+const bridge = useTemplateRef<HTMLElement>('bridge')
+provide(
+  setupTransition,
+  computed(() => (onboarding.value ? bridge.value : null)),
+)
+watch(onboarding, (active) => {
+  if (!active) bridge.value?.replaceChildren()
+})
 useProjectUpdates()
 watch(
   access,
@@ -119,6 +128,7 @@ watchPostEffect(() => {
 <template>
   <NuxtPage v-if="publicPage" />
   <main v-else :class="{ pending: masked || !access }">
+    <div v-show="!masked" ref="bridge" inert class="empty:hidden" />
     <p v-if="!online" role="status" class="offline">{{ t('common.offline') }}</p>
     <p v-if="online && !error && (!access || masked)" role="status">{{ t('common.loading') }}</p>
     <section v-if="error" ref="failure">

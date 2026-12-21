@@ -11,12 +11,33 @@ async function fill(page: Page) {
   await page.getByLabel('Password', { exact: true }).fill(password)
 }
 
+async function watchSetupMotion(page: Page) {
+  const movements: string[] = []
+  await page.exposeFunction('recordMovement', (label: string) => movements.push(label))
+  await page.addInitScript(() => {
+    const record = (
+      window as Window & typeof globalThis & { recordMovement: (label: string) => void }
+    ).recordMovement
+    document.addEventListener('animationstart', (event) => {
+      const target = event.target
+      if (!(target instanceof Element)) return
+      if (target.closest('[role="group"]')) record('progress')
+      const title = target.querySelector('h1')?.textContent
+      if (title) record(title)
+    })
+  })
+  return movements
+}
+
 test('setup preserves spaces and waits for a fresh session before opening Projects', async ({
   page,
 }) => {
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'no-preference' })
+  const movements = await watchSetupMotion(page)
   const posts: unknown[] = []
   await page.route('/api/setup', (route) => {
-    if (route.request().method() === 'GET') return route.fulfill({ json: { needed: true } })
+    if (route.request().method() === 'GET')
+      return route.fulfill({ json: { needed: posts.length === 0 } })
     posts.push(route.request().postDataJSON())
     return route.fulfill({ status: 201, json: { email } })
   })
@@ -55,9 +76,28 @@ test('setup preserves spaces and waits for a fresh session before opening Projec
   await expect(projects).toBeFocused()
   expect(await positions()).toEqual(initial)
   await expect(page.getByText('You can change these settings later.')).toBeVisible()
+  await expect.poll(() => movements).toContain('Account created')
+  await expect.poll(() => movements).toContain('Create your first project')
+  await expect.poll(() => movements).toContain('progress')
+  await expect
+    .poll(async () => (await page.getByLabel('Project name').boundingBox())?.x)
+    .toBe(emailBox?.x)
   const name = await page.getByLabel('Project name').boundingBox()
   expect(name?.x).toBe(emailBox?.x)
   expect(name?.width).toBe(emailBox?.width)
+  await expect(page.getByText('Account created', { exact: true })).toHaveCount(0)
+  const firstRun = [...movements]
+  await page.keyboard.press('Tab')
+  await expect(page.getByLabel('Project name')).toBeFocused()
+  await page.getByLabel('Project name').fill('Draft')
+  const resumed = page.waitForResponse('**/api/me')
+  await page.evaluate(() =>
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })),
+  )
+  await resumed
+  await expect(page.getByLabel('Project name')).toHaveValue('Draft')
+  await page.getByLabel('Project name').clear()
+  expect(movements).toEqual(firstRun)
   const create = await page.getByRole('button', { name: 'Create project' }).boundingBox()
   const skip = await page.getByRole('button', { name: 'Skip for now' }).boundingBox()
   if (!create || !skip) throw new Error('Project actions are hidden')
@@ -367,12 +407,15 @@ test('first project keeps one mobile logo and keyboard access to the profile and
   await page.route('/api/me', (route) => route.fulfill({ json: { email } }))
   await page.route('/api/projects', (route) => route.fulfill({ json: [] }))
   await fill(page)
+  await page.evaluate(() => document.fonts.ready)
+  const logo = page.getByText('duoRabbit', { exact: true }).filter({ visible: true })
+  const steps = page.getByRole('group', { name: 'First setup' })
+  const initial = [await logo.boundingBox(), await steps.boundingBox()]
   await page.getByRole('button', { name: 'Create account' }).press('Enter')
   const profile = page.getByRole('button', { name: 'Profile' })
   await expect(profile).toBeInViewport()
-  await expect(page.getByText('duoRabbit', { exact: true }).filter({ visible: true })).toHaveCount(
-    1,
-  )
+  await expect(logo).toHaveCount(1)
+  expect([await logo.boundingBox(), await steps.boundingBox()]).toEqual(initial)
   await expect(page.getByText('Live now')).toBeHidden()
   await expect(page.getByRole('navigation')).toHaveCount(0)
   await profile.press('Enter')
@@ -463,6 +506,31 @@ async function firstProject(page: Page) {
   await page.getByRole('button', { name: 'Create account' }).press('Enter')
   await expect(page.getByRole('heading', { name: 'Create your first project' })).toBeVisible()
   return writes
+}
+
+for (const preference of ['system', 'Appearance']) {
+  test(`first project opens without motion when reduced by ${preference}`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 })
+    await page.emulateMedia({
+      colorScheme: 'light',
+      reducedMotion: preference === 'system' ? 'reduce' : 'no-preference',
+    })
+    if (preference === 'Appearance') {
+      await page.route('/api/**', (route) => route.abort())
+      await page.route('/api/setup', (route) => route.fulfill({ json: { needed: false } }))
+      await page.route('/api/me', (route) => route.fulfill({ json: { email } }))
+      await page.goto('/settings/appearance')
+      await page.getByRole('radio', { name: 'On', exact: true }).press('Space')
+    }
+    const movements = await watchSetupMotion(page)
+    await firstProject(page)
+    await expect(page.getByRole('heading', { name: 'Create your first project' })).toBeFocused()
+    await expect(page.getByText('Account created', { exact: true })).toHaveCount(0)
+    await expect(page.getByRole('group', { name: 'First setup' })).toContainText('Completed')
+    await page.keyboard.press('Tab')
+    await expect(page.getByLabel('Project name')).toBeFocused()
+    expect(movements).toEqual([])
+  })
 }
 
 for (const action of ['Discard', 'Create project']) {
