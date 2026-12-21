@@ -37,7 +37,7 @@ export function useSessionActions() {
   return session
 }
 
-export function useAccess() {
+export function useAccess(enabled: () => boolean) {
   const client = useQueryClient()
   const session = ref(0)
   const channel = coordinateSession(() => {
@@ -89,6 +89,7 @@ export function useAccess() {
     client.removeQueries({ predicate: (query) => query.queryKey[0] !== accountKeys.all[0] })
   }
   const query = useQuery({
+    enabled,
     queryKey: accountKeys.access(),
     staleTime: 0,
     gcTime: 0,
@@ -147,6 +148,12 @@ export function useAccess() {
   }
   function suspend() {
     suspended.value = true
+    void client.cancelQueries({ queryKey: accountKeys.access() })
+  }
+  function historyChanged() {
+    // A previous entry's pending response cannot authorize this visit.
+    if (query.isFetching.value) void client.cancelQueries({ queryKey: accountKeys.access() })
+    resume()
   }
   function resume() {
     suspended.value = false
@@ -155,14 +162,14 @@ export function useAccess() {
     if (!waiting.value) retry()
   }
   function retry() {
-    void query.refetch({ cancelRefetch: false })
+    if (enabled()) void query.refetch({ cancelRefetch: false })
   }
   onMounted(() => {
     window.addEventListener('online', connectivityChanged)
     window.addEventListener('offline', connectivityChanged)
     document.addEventListener('visibilitychange', visibilityChanged)
     window.addEventListener('pagehide', suspend)
-    window.addEventListener('popstate', resume)
+    window.addEventListener('popstate', historyChanged)
     window.addEventListener('pageshow', restore)
   })
   function restore(event: PageTransitionEvent) {
@@ -175,7 +182,7 @@ export function useAccess() {
     window.removeEventListener('offline', connectivityChanged)
     document.removeEventListener('visibilitychange', visibilityChanged)
     window.removeEventListener('pagehide', suspend)
-    window.removeEventListener('popstate', resume)
+    window.removeEventListener('popstate', historyChanged)
     window.removeEventListener('pageshow', restore)
   })
 

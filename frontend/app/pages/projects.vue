@@ -1,0 +1,110 @@
+<script setup lang="ts">
+import { t } from '~/shared/i18n'
+import { AppShell } from '~/modules/shell'
+import { useLogout } from '~/modules/account'
+import { ThemeOptions } from '~/modules/settings'
+import {
+  ProjectForm,
+  ProjectAvatar,
+  provideTrash,
+  TrashActions,
+  useRecentProjects,
+  useProjects,
+  ProjectsScreen,
+  ProjectSettings,
+} from '~/modules/projects'
+definePageMeta({
+  alias: ['/', '/projects/new', '/projects/trash', '/projects/:id([a-z0-9]+)/settings'],
+  key: 'projects',
+})
+const route = useRoute()
+const inTrash = computed(() => route.path === '/projects/trash')
+const id = computed(() => (typeof route.params.id === 'string' ? route.params.id : undefined))
+const props = defineProps<{ email: string; masked: boolean; firstVisit: boolean }>()
+provideTrash(() => props.masked)
+const { active, trash } = useProjects()
+const recent = useRecentProjects(active)
+const current = ref<string>()
+watchEffect(() => {
+  if (id.value) current.value = id.value
+  else if (active.value && !active.value.some((site) => site.id === current.value))
+    current.value = undefined
+})
+const router = useRouter()
+const creating = computed(() => route.path === '/projects/new')
+const created = ref('')
+watch(id, (value) => {
+  if (value !== created.value) created.value = ''
+})
+function confirm(projectId: string) {
+  created.value = projectId
+  void router.replace('/projects/' + projectId + '/settings')
+}
+function create() {
+  void router.push({ path: '/projects/new', force: true })
+}
+function home() {
+  void router.push({ path: '/projects', force: true })
+}
+const { busy, message, signOut } = useLogout()
+const editor = useTemplateRef<{ dirty: boolean; leave(): boolean | Promise<boolean> }>('editor')
+async function logout() {
+  if (!editor.value || (await editor.value.leave())) await signOut()
+}
+</script>
+<template>
+  <AppShell
+    :email="email"
+    :in-trash="inTrash"
+    :sites="active"
+    :trash-count="trash?.length"
+    :recent="recent"
+    :current="current"
+    :creating="creating"
+    :masked="masked"
+    :first-visit="firstVisit"
+    :busy="busy"
+    :message="message"
+    :detail="!!id"
+    :dirty="editor?.dirty"
+    @create="create"
+    @home="home"
+    @sign-out="logout"
+    @clear="message = ''"
+  >
+    <template #avatar="{ site }"><ProjectAvatar :project="site" /></template>
+    <TrashActions v-if="!masked" />
+    <template #theme><ThemeOptions /></template>
+    <p
+      v-if="id && created === id"
+      role="status"
+      class="mt-5 text-center font-medium text-(--accent-text)"
+    >
+      {{ t('projects.success') }}
+    </p>
+    <ProjectForm
+      v-if="creating"
+      ref="editor"
+      :first="firstVisit"
+      :masked="masked"
+      @created="confirm"
+      @cancel="home"
+    />
+    <ProjectSettings
+      v-else-if="id"
+      :id="id"
+      ref="editor"
+      :key="id"
+      :has-domains="!!active?.find((site) => site.id === id)?.allowed_domains.length"
+      :masked="masked"
+    />
+    <ProjectsScreen
+      v-else
+      :key="String(inTrash)"
+      :in-trash="inTrash"
+      :landing="route.path === '/'"
+      :masked="masked"
+      @create="create"
+    />
+  </AppShell>
+</template>

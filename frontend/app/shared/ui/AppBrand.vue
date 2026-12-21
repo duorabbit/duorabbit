@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '~/shared/i18n'
-defineProps<{ large?: boolean }>()
+defineProps<{ large?: boolean; compact?: boolean }>()
 </script>
 <template>
   <div class="brand" :class="{ large }">
@@ -16,7 +16,7 @@ defineProps<{ large?: boolean }>()
       <rect x="24" y="47" width="3" height="5" rx="1.5" />
       <rect x="37" y="47" width="3" height="5" rx="1.5" />
       <path d="M30 53h4l-2 2Z" /></svg
-    >{{ t('common.product') }}
+    >{{ compact ? '' : t('common.product') }}
   </div>
 </template>
 <style scoped>

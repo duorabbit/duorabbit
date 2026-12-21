@@ -1,0 +1,92 @@
+import { expect, test } from '@playwright/test'
+
+test.beforeEach(async ({ page }) => {
+  await page.route('/api/**', (route) => {
+    const data: Record<string, unknown> = {
+      '/api/setup': { needed: false },
+      '/api/me': { email: 'owner@example.org' },
+      '/api/projects': [],
+    }
+    const json = data[new URL(route.request().url()).pathname]
+    if (route.request().method() !== 'GET' || !json) throw new Error('Unexpected API request')
+    return route.fulfill({ json })
+  })
+})
+
+test('personal settings replace navigation and return to the draft at its scroll position', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 400 })
+  await page.goto('/projects?view=all')
+  await page.getByRole('button', { name: 'New project' }).click()
+  const name = page.getByLabel('Project name')
+  await name.fill('Unpublished')
+  // The form can accept input before navigation finishes scrolling the new page to the top.
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
+  await page.evaluate(() => {
+    window.scrollTo(0, 120)
+  })
+  await page.getByRole('button', { name: 'Profile' }).click()
+  await page.getByRole('link', { name: 'Settings', exact: true }).press('Enter')
+  await expect(page).toHaveURL(/\/settings\/appearance$/)
+  await expect(page.getByText('Sample data')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Profile' })).toHaveCount(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  await page.getByRole('link', { name: 'Back to app' }).click()
+  await expect(page).toHaveURL(/\/projects\/new$/)
+  await expect(name).toHaveValue('Unpublished')
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(120)
+})
+
+test('a direct visit keeps the old theme and shares persistent preferences with the profile', async ({
+  page,
+}) => {
+  await page.goto('/projects')
+  await page.evaluate(() => {
+    localStorage.setItem('theme', 'dark')
+  })
+  await page.goto('/settings')
+  await expect(page).toHaveURL(/\/settings\/appearance$/)
+  await expect(page.getByRole('radio', { name: 'Dark' })).toBeChecked()
+  await page.getByRole('radio', { name: 'Light' }).press('Space')
+  await page.getByRole('radio', { name: 'Cloudflare Orange' }).press('Space')
+  await page.reload()
+  await expect(page.getByRole('radio', { name: 'Cloudflare Orange' })).toBeChecked()
+  await page.getByRole('link', { name: 'Back to app' }).click()
+  const create = page.getByRole('button', { name: 'New project' })
+  await expect(create).toHaveCSS('background-color', 'rgb(194, 77, 6)')
+  await expect(create).toHaveCSS('color', 'rgb(255, 255, 255)')
+  await page.getByRole('button', { name: 'Profile' }).click()
+  await expect(page.getByRole('menuitemradio', { name: 'Light' })).toBeChecked()
+  await page.getByRole('menuitemradio', { name: 'Dark' }).click()
+  await page.getByRole('link', { name: 'Settings', exact: true }).click()
+  await expect(page.getByRole('radio', { name: 'Dark' })).toBeChecked()
+  await page.getByRole('button', { name: 'Reset to defaults' }).click()
+  await expect(
+    page.getByRole('group', { name: 'Theme' }).getByRole('radio', { name: 'System' }),
+  ).toBeChecked()
+  await expect(page.getByRole('radio', { name: 'Transformative Teal' })).toBeChecked()
+})
+
+test('blocked storage keeps the selected accent in memory across sign out', async ({ page }) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(window, 'localStorage', {
+      get() {
+        throw new Error('Blocked')
+      },
+    }),
+  )
+  await page.route('/api/logout', (route) => route.fulfill({ status: 204 }))
+  await page.goto('/settings/appearance')
+  await page.getByRole('radio', { name: 'OpenRouter Lime' }).click()
+  await page.getByRole('link', { name: 'Back to app' }).click()
+  await page.getByRole('button', { name: 'Profile' }).click()
+  const logout = page.getByRole('button', { name: 'Sign out' })
+  await logout.click()
+  await logout.click()
+  const submit = page.getByRole('button', { name: 'Sign in', exact: true })
+  await page.emulateMedia({ colorScheme: 'light' })
+  await expect(submit).toHaveCSS('background-color', 'rgb(87, 119, 8)')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect(submit).toHaveCSS('background-color', 'rgb(198, 255, 0)')
+})

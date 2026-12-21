@@ -1,0 +1,405 @@
+import { expect, test } from '@playwright/test'
+
+const project = {
+  id: 'z3v5x2mq7tbz',
+  name: 'Orchard',
+  description: 'Trees',
+  time_zone: 'Europe/Kyiv',
+  allowed_domains: ['example.org'],
+  has_picture: false,
+}
+const endpoint = '/api/projects/' + project.id
+const path = '/projects/' + project.id + '/settings'
+test.beforeEach(async ({ page }) => {
+  await page.route('/api/setup', (route) => route.fulfill({ json: { needed: false } }))
+  await page.route('/api/me', (route) => route.fulfill({ json: { email: 'owner@example.org' } }))
+  await page.route('/api/projects', (route) => route.fulfill({ json: [project] }))
+  await page.route(endpoint, (route) => route.fulfill({ json: project }))
+})
+test('General checks controls before trimming and counts Unicode characters', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.goto(path)
+  const name = page.getByLabel('Project name')
+  await expect(name).toHaveValue('Orchard')
+  await name.fill('Orchard\t')
+  const save = page.getByRole('button', { name: 'Save changes' })
+  const tabs = page.getByRole('navigation', { name: 'Navigation' })
+  await expect(tabs).toBeVisible()
+  await expect(save).toBeInViewport({ ratio: 1 })
+  const top = await tabs.evaluate((el) => el.getBoundingClientRect().top)
+  for (const action of [save, page.getByRole('button', { name: 'Discard' })]) {
+    expect(await action.evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(
+      top,
+    )
+  }
+  await save.click()
+  await expect(name).toBeFocused()
+  await expect(name).toHaveAttribute('aria-invalid', 'true')
+  await name.fill('🐇'.repeat(100))
+  const description = page.getByLabel('Description')
+  await description.fill('a'.repeat(501))
+  await save.click()
+  await expect(description).toBeFocused()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  await page.getByRole('button', { name: 'Discard' }).click()
+  await expect(description).toHaveValue('Trees')
+  await expect(save).toHaveCount(0)
+})
+test('a fresh comparison protects concurrent changes and an explicit overwrite keeps Tracking', async ({
+  page,
+}) => {
+  let current = { ...project }
+  const writes: unknown[] = []
+  await page.route(endpoint, (route) => {
+    if (route.request().method() === 'PUT') {
+      writes.push(route.request().postDataJSON())
+      current = { ...current, name: 'Pear', description: '🐇'.repeat(500) }
+    }
+    return route.fulfill({ json: current })
+  })
+  await page.goto(path)
+  await page.getByLabel('Project name').fill(' Pear ')
+  await page.getByLabel('Description').fill('  ' + '🐇'.repeat(500) + '  ')
+  current = { ...current, time_zone: 'UTC' }
+  await page.keyboard.press('Control+s')
+  await expect(page.getByText('Reload latest')).toBeVisible()
+  expect(writes).toEqual([])
+  await page.getByRole('button', { name: 'Overwrite' }).click()
+  await expect(page.getByLabel('Project name')).toHaveValue('Pear')
+  expect(writes).toEqual([
+    {
+      name: 'Pear',
+      description: '🐇'.repeat(500),
+      time_zone: 'UTC',
+      allowed_domains: ['example.org'],
+    },
+  ])
+})
+test('Appearance keeps the draft and Back waits for a confirmed save', async ({ page }) => {
+  await page.goto('/projects')
+  await page.getByRole('link', { name: /Orchard/ }).click()
+  const name = page.getByLabel('Project name')
+  await name.fill('Pear')
+  await page.getByRole('button', { name: 'Profile' }).click()
+  await page.getByRole('link', { name: 'Settings', exact: true }).click()
+  await page.getByRole('link', { name: 'Back to app' }).click()
+  await expect(name).toHaveValue('Pear')
+  await page.getByRole('button', { name: 'All projects' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Unsaved changes' })
+  await expect(dialog).toBeVisible()
+  await dialog.getByText('Cancel').click()
+  await expect(name).toHaveValue('Pear')
+  await page.route(endpoint, (route) =>
+    route.fulfill({
+      json: route.request().method() === 'PUT' ? { ...project, name: 'Pear' } : project,
+    }),
+  )
+  await page.route('/api/projects', (route) =>
+    route.fulfill({ json: [{ ...project, name: 'Pear' }] }),
+  )
+  await page.getByRole('button', { name: 'All projects' }).click()
+  await dialog.getByText('Save changes').click()
+  await expect(page).toHaveURL('/projects')
+  await expect(page.getByRole('link', { name: /Pear/ })).toBeVisible()
+  await page.getByRole('link', { name: /Pear/ }).click()
+  await name.fill('Grape')
+  await page.goBack()
+  await expect(dialog).toBeVisible()
+  await dialog.getByText('Discard').click()
+  await expect(page).toHaveURL('/projects')
+})
+
+test('offline editing and a lost response never queue or repeat the write', async ({
+  page,
+  context,
+}) => {
+  let writes = 0
+  let checks = 0
+  await page.route(endpoint, (route) => {
+    if (route.request().method() === 'PUT') {
+      writes++
+      return route.abort()
+    }
+    if (writes) checks++
+    return route.fulfill({ json: checks > 1 ? { ...project, description: '' } : project })
+  })
+  await page.goto(path)
+  const field = page.getByLabel('Description')
+  await expect(field).toHaveValue('Trees')
+  await context.setOffline(true)
+  await field.fill('')
+  const save = page.getByRole('button', { name: 'Save changes' })
+  await expect(save).toBeDisabled()
+  await context.setOffline(false)
+  await expect(save).toBeEnabled()
+  expect(writes).toBe(0)
+  await save.click()
+  await expect(page.getByText('Check again')).toBeVisible()
+  expect(checks).toBe(1)
+  await page.getByText('Check again').click()
+  await expect(page.getByText('Unsaved changes')).toHaveCount(0)
+  expect(writes).toBe(1)
+  expect(checks).toBe(2)
+})
+
+test('another tab refreshes the project without replacing a draft', async ({ page, context }) => {
+  const tab = await context.newPage()
+  let current = project
+  await tab.route('/api/setup', (route) => route.fulfill({ json: { needed: false } }))
+  await tab.route('/api/me', (route) => route.fulfill({ json: { email: 'owner@example.org' } }))
+  await tab.route('/api/projects', (route) => route.fulfill({ json: [current] }))
+  for (const browser of [page, tab]) {
+    await browser.route(endpoint, (route) => {
+      if (route.request().method() === 'PUT')
+        current = { ...project, name: current.name === 'Pear' ? 'Cherry' : 'Pear' }
+      return route.fulfill({ json: current })
+    })
+    await browser.goto(path)
+    await expect(browser.getByLabel('Project name')).toHaveValue('Orchard')
+  }
+  await page.getByLabel('Project name').fill('Apple')
+  await tab.getByLabel('Project name').fill('Pear')
+  await tab.getByRole('button', { name: 'Save changes' }).click()
+  await expect(tab.getByRole('heading', { name: 'Pear' })).toBeVisible()
+  await expect(page.getByText('Reload latest')).toBeVisible()
+  await expect(page.getByLabel('Project name')).toHaveValue('Apple')
+  await page.getByText('Reload latest').click()
+  await expect(page.getByLabel('Project name')).toHaveValue('Pear')
+
+  const release = Promise.withResolvers<undefined>()
+  await page.route(endpoint, async (route) => {
+    await release.promise
+    await route.fulfill({ json: current })
+  })
+  const refresh = page.waitForRequest(endpoint)
+  await tab.getByLabel('Project name').fill('Cherry')
+  await tab.getByRole('button', { name: 'Save changes' }).click()
+  await refresh
+  await expect(page.getByLabel('Project name')).toHaveValue('Pear')
+  release.resolve(undefined)
+  await expect(page.getByLabel('Project name')).toHaveValue('Cherry')
+})
+
+test('a masked logout prompt cannot save or survive session loss', async ({ page }) => {
+  let writes = 0
+  await page.route('/api/logout', (route) => {
+    writes++
+    return route.fulfill({ status: 204 })
+  })
+  await page.route(endpoint, (route) => {
+    if (route.request().method() === 'PUT') writes++
+    return route.fulfill({ json: project })
+  })
+  await page.goto(path)
+  await page.getByLabel('Project name').fill('Private draft')
+  await page.getByRole('button', { name: 'Profile' }).click()
+  for (let step = 0; step < 2; step++) await page.getByRole('button', { name: 'Sign out' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Unsaved changes' })
+  await expect(dialog).toBeVisible()
+  const ready = Promise.withResolvers<undefined>()
+  await page.route('/api/me', async (route) => {
+    await ready.promise
+    await route.fulfill({ status: 401, json: { code: 'unauthenticated' } })
+  })
+  for (const hidden of [true, false]) {
+    await page.evaluate((value) => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }, hidden)
+    await expect(dialog).toHaveCount(0)
+  }
+  await page.keyboard.press('Control+s')
+  ready.resolve(undefined)
+  await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
+  await expect(page.getByLabel('Project name')).toHaveCount(0)
+  expect(writes).toBe(0)
+})
+
+test('a rejected field keeps the draft and focuses the server error', async ({ page }) => {
+  await page.route(endpoint, (route) =>
+    route.request().method() === 'PUT'
+      ? route.fulfill({ status: 400, json: { code: 'invalid_description' } })
+      : route.fulfill({ json: project }),
+  )
+  await page.goto(path)
+  const description = page.getByLabel('Description')
+  await description.fill('Still here')
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(description).toHaveAttribute('aria-invalid', 'true')
+  await expect(description).toBeFocused()
+  await expect(description).toHaveValue('Still here')
+})
+
+for (const removed of [true, false]) {
+  test(`preflight blocks writes to a ${removed ? 'missing' : 'trashed'} project`, async ({
+    page,
+  }) => {
+    await page.goto(path)
+    await page.getByLabel('Project name').fill('Pear')
+    let writes = 0
+    await page.route(endpoint, (route) => {
+      if (route.request().method() === 'PUT') writes++
+      return removed
+        ? route.fulfill({ status: 404, json: { code: 'project_not_found' } })
+        : route.fulfill({ json: { ...project, delete_at: '2027-01-01T00:00:00Z' } })
+    })
+    await page.getByRole('button', { name: 'Save changes' }).click()
+    await expect(
+      page.getByRole('heading', {
+        name: removed ? 'Project not found' : 'This project is in Trash',
+      }),
+    ).toBeVisible()
+    await page.keyboard.press('Control+s')
+    expect(writes).toBe(0)
+  })
+}
+
+test('switching project IDs waits for discard and never transfers a draft', async ({ page }) => {
+  const other = { ...project, id: 'a3v5x2mq7tbz', name: 'Garden' }
+  await page.route('/api/projects', (route) => route.fulfill({ json: [project, other] }))
+  await page.route('/api/projects/' + other.id, (route) => route.fulfill({ json: other }))
+  await page.goto(path)
+  const name = page.getByLabel('Project name')
+  await name.fill('Private')
+  await page.getByRole('button', { name: /Switch project/ }).click()
+  const search = page.getByRole('searchbox')
+  await search.fill('Garden')
+  await search.press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'Unsaved changes' })
+  await expect(dialog).toBeVisible()
+  await expect(page).toHaveURL(path)
+  await dialog.getByRole('button', { name: 'Discard' }).click()
+  await expect(page).toHaveURL('/projects/' + other.id + '/settings')
+  await expect(name).toHaveValue('Garden')
+  await expect(page.getByText('Unsaved changes')).toHaveCount(0)
+})
+
+test('invalid changes cancel departure and focus the first field', async ({ page }) => {
+  await page.goto(path)
+  const name = page.getByLabel('Project name')
+  await name.fill(' ')
+  await page.getByRole('button', { name: 'All projects' }).click()
+  await page.getByRole('dialog').getByText('Save changes').click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(name).toBeFocused()
+  await expect(page).toHaveURL(path)
+})
+
+test('Tracking finds summer offsets and explicitly opens a restricted project', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date('2026-07-01T12:00:00Z'))
+  const writes: unknown[] = []
+  await page.route(endpoint, (route) => {
+    if (route.request().method() === 'PUT') {
+      writes.push(route.request().postDataJSON())
+      return route.fulfill({
+        json: { ...project, time_zone: 'America/New_York', allowed_domains: [] },
+      })
+    }
+    return route.fulfill({ json: project })
+  })
+  await page.goto(path)
+  const filter = page.getByLabel('Find a time zone')
+  await filter.fill('new york')
+  const zone = page.getByLabel('Time zone', { exact: true })
+  await expect(zone.locator('option')).toContainText(['America/New_York'])
+  await filter.fill('-04:00')
+  await zone.selectOption('America/New_York')
+  await expect(page.getByText(/08:00.*UTC-04:00/)).toBeVisible()
+  await page.getByLabel('Allow all domains').check()
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.getByText('Unsaved changes')).toHaveCount(0)
+  expect(writes).toEqual([
+    { name: 'Orchard', description: 'Trees', time_zone: 'America/New_York', allowed_domains: [] },
+  ])
+})
+
+test('restricted domains stay restricted after removal and normalize pasted sites', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.goto(path)
+  const input = page.getByLabel('Add domains')
+  await input.press('Backspace')
+  const save = page.getByRole('button', { name: 'Save changes' })
+  await save.click()
+  await expect(input).toBeFocused()
+  await expect(page.getByLabel('Restrict to specific domains')).toBeChecked()
+  await input.evaluate((el) => {
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', 'https://BÜCHER.de/a, localhost\n127.0.0.1 localhost')
+    el.dispatchEvent(
+      new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
+    )
+  })
+  await expect(page.getByText('xn--bcher-kva.de', { exact: true })).toBeVisible()
+  await expect(page.getByText('3 / 20')).toBeVisible()
+  await expect(page.getByRole('alert')).toContainText('already')
+  for (const host of [
+    'https://example.com:443',
+    '*.example.org',
+    'foo.',
+    'a-.org',
+    '-a.org',
+    'a..org',
+    'a'.repeat(64),
+  ]) {
+    await input.fill(host)
+    await input.press('Enter')
+    await expect(input).toHaveAttribute('aria-invalid', 'true')
+    await expect(page.getByText('3 / 20')).toBeVisible()
+  }
+  await input.fill(Array.from({ length: 17 }, (_, i) => 'site' + String(i) + '.org').join(','))
+  await input.press(',')
+  await expect(page.getByText('20 / 20')).toBeVisible()
+  await input.fill('extra.org')
+  await input.press('Enter')
+  await expect(page.getByRole('alert')).toContainText('20 distinct')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  await page.getByRole('button', { name: 'Discard' }).click()
+  await expect(page.getByRole('button', { name: 'Remove example.org' })).toBeVisible()
+})
+
+test('Tracking preserves an unknown server zone and focuses rejected fields', async ({ page }) => {
+  const saved = { ...project, time_zone: 'Future/City' }
+  const writes: unknown[] = []
+  await page.route(endpoint, (route) => {
+    if (route.request().method() !== 'PUT') return route.fulfill({ json: saved })
+    writes.push(route.request().postDataJSON())
+    return route.fulfill({
+      status: 400,
+      json: { code: writes.length === 1 ? 'invalid_time_zone' : 'invalid_domain' },
+    })
+  })
+  await page.goto(path)
+  const zone = page.getByLabel('Time zone', { exact: true })
+  await expect(zone).toHaveValue(saved.time_zone)
+  await page.getByLabel('Add domains').fill('https://shop.Example.org/products')
+  const save = page.getByRole('button', { name: 'Save changes' })
+  await save.click()
+  await expect(zone).toBeFocused()
+  expect(writes).toEqual([
+    {
+      name: 'Orchard',
+      description: 'Trees',
+      time_zone: saved.time_zone,
+      allowed_domains: ['example.org', 'shop.example.org'],
+    },
+  ])
+  await zone.selectOption('UTC')
+  await save.click()
+  await expect(page.getByLabel('Add domains')).toBeFocused()
+  await expect(page.getByRole('button', { name: 'Remove shop.example.org' })).toBeVisible()
+})
+
+test('winter offset search supports short UTC notation in dark mode', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.clock.setFixedTime(new Date('2026-01-01T12:00:00Z'))
+  await page.goto(path)
+  await page.getByLabel('Find a time zone').fill('UTC-5')
+  const zone = page.getByLabel('Time zone', { exact: true })
+  await expect(zone.locator('option')).toContainText(['America/New_York'])
+  await zone.selectOption('America/New_York')
+  await expect(page.getByText(/07:00.*UTC-05:00/)).toBeVisible()
+})

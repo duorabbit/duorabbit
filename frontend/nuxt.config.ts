@@ -8,7 +8,7 @@ export default defineNuxtConfig({
       'pages:extend'(pages) {
         pages.push({
           name: 'components',
-          path: '/_components',
+          path: '/dev/ui',
           file: fileURLToPath(new URL('./app/ComponentCatalog.vue', import.meta.url)),
         })
       },

@@ -6,7 +6,7 @@ import withNuxt from './frontend/.nuxt/eslint.config.mjs'
 
 const files = ['**/*.{ts,mts,vue}']
 
-const modules = ['account', 'projects', 'settings'].map((name) => 'modules/' + name)
+const modules = ['account', 'projects', 'settings', 'shell'].map((name) => 'modules/' + name)
 
 export default withNuxt(
   {

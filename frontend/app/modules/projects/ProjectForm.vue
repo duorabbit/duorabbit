@@ -1,176 +1,202 @@
 <script setup lang="ts">
-import { IconClock } from '@tabler/icons-vue'
-import type { Project } from './project'
 import { useCreateProject, creationError } from './mutations'
 import { t } from '~/shared/i18n'
-import { AppButton, AppField } from '~/shared/ui'
+import { AppButton, AppDialog } from '~/shared/ui'
 import SetupSteps from '~/shared/ui/SetupSteps.vue'
+import type { GeneralControls, TrackingControls } from './project'
+import GeneralFields from './GeneralFields.vue'
+import TrackingFields from './TrackingFields.vue'
 
-defineProps<{ first: boolean; showSteps: boolean }>()
-const emit = defineEmits<{ cancel: []; view: []; created: [Project] }>()
+const props = defineProps<{ first: boolean; masked: boolean }>()
+const emit = defineEmits<{ cancel: []; created: [string] }>()
 const name = ref('')
-const domains = ref('')
-const timeZone = ref(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC')
-const zones = new Set([timeZone.value, 'UTC', ...Intl.supportedValuesOf('timeZone')])
 const description = ref('')
-
-const details = useTemplateRef<HTMLDetailsElement>('details')
-const fields = {
-  timeZone: useTemplateRef<{ focus(): void }>('zoneField'),
-  name: useTemplateRef<{ focus(): void }>('nameField'),
-  domains: useTemplateRef<{ focus(): void }>('domainsField'),
-  description: useTemplateRef<{ focus(): void }>('descriptionField'),
-}
-type Field = keyof typeof fields
-const error = ref<Partial<Record<Field, string>>>({})
-async function invalid(field: Field, message: string) {
-  if (field === 'description' && details.value) details.value.open = true
-  error.value = { [field]: message }
-  await nextTick()
-  fields[field].value?.focus()
-}
-
-function validHost(host: string) {
-  return (
-    host.length <= 253 &&
-    host.split('.').every((label) => /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(label))
-  )
-}
-
+const entry = ref('')
+const domains = ref<string[]>([])
+const restricted = ref(true)
+const deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+const zone = ref(deviceZone)
+const general = useTemplateRef<GeneralControls>('general')
+const tracking = useTemplateRef<TrackingControls>('tracking')
 const busy = ref(false)
 const uncertain = ref(false)
 const message = ref('')
 const alert = useTemplateRef<HTMLParagraphElement>('alert')
 const controller = new AbortController()
-const create = useCreateProject(controller.signal)
+const { create, check } = useCreateProject(controller.signal)
 onBeforeUnmount(() => {
   controller.abort()
 })
-
-async function showError(text: string) {
-  message.value = text
-  await nextTick()
-  alert.value?.focus()
+const router = useRouter()
+const done = ref(false)
+const dirty = computed(
+  () =>
+    !done.value &&
+    !!(
+      name.value ||
+      description.value ||
+      entry.value ||
+      domains.value.length ||
+      !restricted.value ||
+      zone.value !== deviceZone
+    ),
+)
+const pending = shallowRef<(allow: boolean) => void>()
+const form = useTemplateRef<HTMLFormElement>('form')
+const invalidField = shallowRef<HTMLElement>()
+function finish(allow = false) {
+  const resolve = pending.value
+  pending.value = undefined
+  resolve?.(allow)
 }
-
+function leave() {
+  if (done.value) return true
+  if (busy.value || pending.value) return false
+  if (!dirty.value) return true
+  invalidField.value = undefined
+  return new Promise<boolean>((resolve) => {
+    pending.value = resolve
+  })
+}
+defineExpose({ dirty, leave })
+const removeGuard = router.beforeEach((to) => {
+  if (to.path === '/projects/new' || (to.name === 'settings-appearance' && !busy.value)) return true
+  return leave()
+})
+function beforeUnload(event: BeforeUnloadEvent) {
+  if (dirty.value) event.preventDefault()
+}
+function shortcut(event: KeyboardEvent) {
+  if (
+    router.currentRoute.value.path !== '/projects/new' ||
+    pending.value ||
+    !(event.ctrlKey || event.metaKey) ||
+    event.key.toLowerCase() !== 's'
+  )
+    return
+  event.preventDefault()
+  void submit()
+}
+onMounted(() => {
+  window.addEventListener('beforeunload', beforeUnload)
+  window.addEventListener('keydown', shortcut)
+})
+onBeforeUnmount(() => {
+  removeGuard()
+  finish()
+  window.removeEventListener('beforeunload', beforeUnload)
+  window.removeEventListener('keydown', shortcut)
+})
+const failedCheck = ref(false)
+async function view() {
+  if (busy.value) return
+  busy.value = true
+  failedCheck.value = !(await check())
+  busy.value = false
+  if (failedCheck.value || controller.signal.aborted) return
+  done.value = true
+  await router.replace({ path: '/projects', force: true })
+}
+async function saveAndLeave() {
+  const request = pending.value
+  await submit()
+  if (request !== pending.value) return
+  await nextTick()
+  invalidField.value =
+    form.value?.querySelector<HTMLElement>('[aria-invalid=true]') ?? alert.value ?? undefined
+  finish(done.value && !props.masked)
+}
 async function submit() {
-  if (busy.value || uncertain.value) return
+  if (done.value || busy.value || uncertain.value || props.masked) return
   message.value = ''
-  error.value = {}
-  const title = name.value.trim()
-  if (!title || Array.from(title).length > 100 || /\p{Cc}/u.test(name.value))
-    return invalid('name', t('projects.invalidName'))
-  const notes = description.value.trim()
-  if (Array.from(notes).length > 500 || /\p{Cc}/u.test(description.value.replace(/[\n\t]/g, '')))
-    return invalid('description', t('projects.invalidDescription'))
-  if (!zones.has(timeZone.value)) return invalid('timeZone', t('projects.invalidZone'))
-  const hosts = domains.value.trim() ? domains.value.split(',').map((host) => host.trim()) : []
-  if (!hosts.every(validHost)) return invalid('domains', t('projects.invalidDomain'))
-  const allowed_domains = [...new Set(hosts.map((host) => host.toLowerCase()))]
-  if (allowed_domains.length > 20) return invalid('domains', t('projects.tooManyDomains'))
+  const values = general.value?.validate()
+  if (!values || !tracking.value?.validate()) return
   busy.value = true
   try {
-    const project = await create.mutateAsync({
-      name: title,
-      description: notes,
-      time_zone: timeZone.value,
-      allowed_domains,
+    const project = await create({
+      ...values,
+      time_zone: zone.value,
+      allowed_domains: restricted.value ? [...domains.value] : [],
     })
-    if (!controller.signal.aborted) emit('created', project)
-  } catch (failure) {
-    busy.value = false
     if (controller.signal.aborted) return
-    const problem = creationError(failure)
-    if (problem.field) return invalid(problem.field, t(problem.message))
-    uncertain.value = !!problem.uncertain
-    return showError(t(problem.message))
+    done.value = true
+    if (!pending.value) emit('created', project.id)
+  } catch (error) {
+    if (controller.signal.aborted) return
+    const problem = creationError(error)
+    busy.value = false
+    await nextTick()
+    if (problem.code === 'invalid_name') await general.value?.reject('name')
+    else if (problem.code === 'invalid_description') await general.value?.reject('description')
+    else if (problem.code) tracking.value.reject(problem.code)
+    else {
+      uncertain.value = !!problem.uncertain
+      message.value = t(problem.message)
+      await nextTick()
+      alert.value?.focus()
+    }
+  } finally {
+    busy.value = false
   }
 }
 </script>
 <template>
-  <section>
-    <SetupSteps v-if="showSteps" step="project" />
+  <section class="mx-auto w-[90%] max-w-3xl pt-12 pb-32">
+    <SetupSteps v-if="first" step="project" class="mb-6" />
     <h1>{{ t(first ? 'projects.first' : 'projects.new') }}</h1>
-    <p>{{ t('projects.intro') }}</p>
-    <form novalidate @submit.prevent="submit">
-      <AppField
-        ref="nameField"
-        v-model="name"
+    <p class="mt-2 text-(--muted)">{{ t('projects.intro') }}</p>
+    <form
+      ref="form"
+      class="mt-8 grid gap-5 rounded-xl border border-(--line) p-5"
+      @submit.prevent="submit"
+    >
+      <h2>{{ t('projects.general') }}</h2>
+      <GeneralFields
+        ref="general"
+        v-model:name="name"
+        v-model:description="description"
         :disabled="busy || uncertain"
-        :error="error.name"
-        required
-        :label="t('projects.name')"
-        :placeholder="t('projects.nameExample')"
       />
-      <AppField
-        ref="domainsField"
-        v-model="domains"
+      <TrackingFields
+        ref="tracking"
+        v-model:entry="entry"
+        v-model:domains="domains"
+        v-model:zone="zone"
+        v-model:restricted="restricted"
+        :saved-zone="deviceZone"
         :disabled="busy || uncertain"
-        :error="error.domains"
-        :label="t('projects.domains')"
-        :hint="t('projects.domainsHint')"
-        :placeholder="t('projects.domainExample')"
       />
-      <AppField
-        ref="zoneField"
-        v-model="timeZone"
-        :disabled="busy || uncertain"
-        :error="error.timeZone"
-        type="select"
-        required
-        :label="t('projects.zone')"
-      >
-        <template #icon><IconClock /></template>
-        <option v-for="zone in zones" :key="zone">{{ zone }}</option>
-      </AppField>
-      <details ref="details">
-        <summary>{{ t('projects.addDescription') }}</summary>
-        <AppField
-          ref="descriptionField"
-          v-model="description"
-          :disabled="busy || uncertain"
-          :error="error.description"
-          type="textarea"
-          :rows="3"
-          :label="t('projects.description')"
-        />
-      </details>
       <p v-if="message" ref="alert" tabindex="-1" role="alert">{{ message }}</p>
-      <template v-if="uncertain">
-        <AppButton @click="emit('view')">{{ t('projects.view') }}</AppButton>
-      </template>
-      <template v-else>
-        <AppButton type="submit" :busy="busy">{{ t('projects.submit') }}</AppButton>
+      <AppButton v-if="uncertain" :busy="busy" @click="view">{{
+        t(failedCheck ? 'common.retry' : 'projects.view')
+      }}</AppButton>
+      <div v-else class="flex flex-wrap justify-end gap-3">
         <AppButton :disabled="busy" variant="secondary" @click="emit('cancel')">{{
+          t(first ? 'projects.skip' : 'projects.cancel')
+        }}</AppButton>
+        <AppButton type="submit" :busy="busy">{{ t('projects.submit') }}</AppButton>
+      </div>
+    </form>
+    <AppDialog
+      v-if="!masked && pending"
+      :model-value="true"
+      :return-focus="invalidField"
+      :title="t('projects.unsaved')"
+      @update:model-value="!busy && finish()"
+    >
+      <h2>{{ t('projects.unsaved') }}</h2>
+      <p class="my-4">{{ t(uncertain ? 'projects.uncertain' : 'projects.leave') }}</p>
+      <div class="flex flex-wrap justify-end gap-1">
+        <AppButton variant="secondary" :disabled="busy" @click="finish()">{{
           t('projects.cancel')
         }}</AppButton>
-      </template>
-    </form>
+        <AppButton variant="secondary" :disabled="busy" @click="finish(true)">{{
+          t('projects.discard')
+        }}</AppButton>
+        <AppButton v-if="!uncertain" :busy="busy" @click="saveAndLeave">{{
+          t('projects.submit')
+        }}</AppButton>
+      </div>
+    </AppDialog>
   </section>
 </template>
-<style scoped>
-section {
-  width: min(90%, 420px);
-  margin: auto;
-  padding: 68px 0;
-}
-p {
-  color: var(--muted);
-  margin: 8px 0 24px;
-}
-form {
-  display: grid;
-  gap: 16px;
-  grid-template-columns: minmax(0, 1fr);
-}
-[role='alert'] {
-  color: var(--error);
-  margin: 0;
-}
-summary {
-  cursor: pointer;
-  min-height: 44px;
-  padding: 12px 0;
-  color: var(--muted);
-}
-</style>

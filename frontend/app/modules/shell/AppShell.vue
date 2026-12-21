@@ -1,0 +1,365 @@
+<script setup lang="ts">
+import type { SidebarProject } from './project'
+import {
+  IconPlus,
+  IconWorld,
+  IconSelector,
+  IconChevronRight,
+  IconChevronDown,
+  IconLayoutSidebar,
+  IconMenu2,
+  IconX,
+} from '@tabler/icons-vue'
+import ProjectSwitcher from './ProjectSwitcher.vue'
+import ProfileButton from './ProfileButton.vue'
+import SidebarLinks from './SidebarLinks.vue'
+import { AppTooltip, AppBrand, AppDialog, AppButton } from '~/shared/ui'
+import { t } from '~/shared/i18n'
+const props = defineProps<{
+  dirty?: boolean | undefined
+  recent: string[]
+  sites?: SidebarProject[]
+  current?: string
+  inTrash?: boolean
+  trashCount?: number
+  detail: boolean
+  creating: boolean
+  firstVisit: boolean
+  email: string
+  busy: boolean
+  message: string
+  masked: boolean
+}>()
+const emit = defineEmits<{ create: []; home: []; signOut: []; clear: [] }>()
+const switching = ref(false)
+const selected = computed(() => props.sites?.find((site) => site.id === props.current))
+const switchLabel = computed(() => [t('shell.switch'), selected.value?.name].join(' ').trim())
+const anchor = ref<DOMRect>()
+const previous = ref<HTMLElement>()
+function open(event?: MouseEvent) {
+  anchor.value =
+    event?.currentTarget instanceof HTMLElement
+      ? event.currentTarget.getBoundingClientRect()
+      : undefined
+  previous.value =
+    document.activeElement instanceof HTMLElement ? document.activeElement : undefined
+  switching.value = true
+}
+const profile = ref(false)
+const confirm = ref(false)
+const cancel = useTemplateRef<HTMLButtonElement>('cancel')
+function confirmLogout() {
+  if (props.dirty) profile.value = false
+  emit('signOut')
+}
+function showProfile() {
+  emit('clear')
+  confirm.value = false
+  profile.value = true
+}
+async function ask() {
+  confirm.value = true
+  await nextTick()
+  cancel.value?.focus()
+}
+const desktop = matchMedia('(min-width:1200px)')
+const mobile = matchMedia('(max-width:767px)')
+const wide = ref(desktop.matches)
+const phone = ref(mobile.matches)
+const drawer = ref(false)
+const saved = ref(false)
+const collapsed = computed(() => !wide.value || saved.value)
+function resize() {
+  wide.value = desktop.matches
+  phone.value = mobile.matches
+  drawer.value = false
+}
+watch(
+  () => props.masked,
+  () => {
+    drawer.value = false
+    switching.value = false
+    profile.value = false
+  },
+)
+onMounted(() => {
+  desktop.addEventListener('change', resize)
+  mobile.addEventListener('change', resize)
+})
+onUnmounted(() => {
+  desktop.removeEventListener('change', resize)
+  mobile.removeEventListener('change', resize)
+})
+try {
+  saved.value = localStorage.getItem('sidebarCollapsed') === 'true'
+} catch {
+  // Keep the default when storage is blocked.
+}
+function windowScroll() {
+  drawer.value = false
+  emit('home')
+  window.scrollTo(0, 0)
+}
+function toggle() {
+  if (!wide.value) {
+    drawer.value = !drawer.value
+    return
+  }
+  saved.value = !saved.value
+  try {
+    localStorage.setItem('sidebarCollapsed', String(saved.value))
+  } catch {
+    // Keep the in-memory preference.
+  }
+}
+function shortcut(event: KeyboardEvent) {
+  if (
+    !profile.value &&
+    !drawer.value &&
+    !switching.value &&
+    !props.masked &&
+    !props.firstVisit &&
+    (event.ctrlKey || event.metaKey) &&
+    !event.altKey &&
+    !event.shiftKey &&
+    !event.defaultPrevented
+  ) {
+    if (event.code === 'KeyK' && props.sites?.length) {
+      event.preventDefault()
+      open()
+    } else if (event.code === 'Backslash') {
+      event.preventDefault()
+      toggle()
+    }
+  }
+}
+onActivated(() => {
+  resize()
+  window.addEventListener('keydown', shortcut)
+})
+onDeactivated(() => {
+  switching.value = false
+  profile.value = false
+  window.removeEventListener('keydown', shortcut)
+})
+</script>
+<template>
+  <div :class="{ workspace: !firstVisit, rail: collapsed }">
+    <template v-if="!firstVisit">
+      <ProjectSwitcher
+        v-if="!masked && sites?.length"
+        v-model="switching"
+        :sites="sites"
+        :recent="recent"
+        :current="current"
+        :anchor="anchor"
+        :previous="previous"
+        @home="windowScroll"
+        @create="emit('create')"
+        ><template #avatar="{ site }"><slot name="avatar" :site="site" /></template
+      ></ProjectSwitcher>
+      <aside v-if="!phone && !masked" class="sidebar">
+        <div class="flex items-center justify-between">
+          <AppBrand v-if="!collapsed" />
+          <AppTooltip :disabled="!collapsed" :label="t('shell.expand')"
+            ><button
+              :aria-label="collapsed ? t('shell.expand') : t('shell.collapse')"
+              :aria-expanded="!collapsed"
+              @click="toggle"
+            >
+              <AppBrand v-if="collapsed" compact /><IconLayoutSidebar
+                v-else
+                aria-hidden="true"
+              /></button
+          ></AppTooltip>
+        </div>
+        <AppTooltip v-if="sites?.length" :disabled="!collapsed" :label="switchLabel"
+          ><button
+            class="picker"
+            aria-haspopup="dialog"
+            :aria-expanded="switching"
+            :aria-label="switchLabel"
+            @click="open"
+          >
+            <slot v-if="selected" name="avatar" :site="selected" /><IconWorld
+              v-else
+              aria-hidden="true"
+            /><template v-if="!collapsed"
+              ><span class="truncate">{{ selected?.name || t('shell.switch') }}</span
+              ><IconSelector class="ml-auto" aria-hidden="true"
+            /></template></button
+        ></AppTooltip>
+        <AppTooltip
+          v-else-if="sites && !creating"
+          :disabled="!collapsed"
+          :label="t('projects.submit')"
+          ><button class="picker" :aria-label="t('projects.submit')" @click="emit('create')">
+            <IconPlus aria-hidden="true" /><span v-if="!collapsed">{{ t('projects.submit') }}</span>
+          </button></AppTooltip
+        >
+        <SidebarLinks
+          :project="selected?.id"
+          :detail="detail"
+          :in-trash="inTrash"
+          :trash-count="trashCount"
+          :current="!creating && !detail && !inTrash"
+          :collapsed="collapsed"
+          @navigate="drawer = false"
+          @home="windowScroll"
+        /><AppTooltip :disabled="!collapsed" :label="email"
+          ><ProfileButton :email="email" :compact="collapsed" @click="showProfile"
+        /></AppTooltip>
+      </aside>
+      <AppDialog v-if="!masked" v-model="drawer" drawer :title="t('shell.navigation')">
+        <div class="flex items-center justify-between">
+          <AppBrand /><button :aria-label="t('shell.collapse')" @click="drawer = false">
+            <IconX aria-hidden="true" />
+          </button>
+        </div>
+        <SidebarLinks
+          :project="selected?.id"
+          :detail="detail"
+          :in-trash="inTrash"
+          :trash-count="trashCount"
+          :current="!creating && !detail && !inTrash"
+          @navigate="drawer = false"
+          @home="windowScroll"
+        />
+      </AppDialog>
+      <header>
+        <button v-if="phone" :aria-label="t('shell.expand')" @click="toggle">
+          <IconMenu2 aria-hidden="true" />
+        </button>
+        <button
+          v-if="phone && sites?.length && !masked"
+          class="picker flex-1"
+          aria-haspopup="dialog"
+          :aria-expanded="switching"
+          :aria-label="switchLabel"
+          @click="open"
+        >
+          <slot v-if="selected" name="avatar" :site="selected" /><IconWorld
+            v-else
+            aria-hidden="true"
+          /><span class="truncate">{{ selected?.name || t('shell.switch') }}</span
+          ><IconChevronDown aria-hidden="true" />
+        </button>
+        <nav v-else :aria-label="t('shell.breadcrumb')">
+          <NuxtLink
+            v-if="creating || detail || inTrash"
+            :to="{ path: '/projects', force: true }"
+            class="hover:underline"
+            >{{ t('shell.all') }}</NuxtLink
+          >
+          <span v-else aria-current="page">{{ t('shell.all') }}</span>
+          <template v-if="creating || detail || inTrash"
+            ><IconChevronRight aria-hidden="true" /><span aria-current="page">{{
+              inTrash ? t('projects.trash') : detail ? t('projects.settings') : t('projects.new')
+            }}</span></template
+          >
+        </nav>
+        <ProfileButton v-if="phone" compact :email="email" @click="showProfile" />
+      </header>
+    </template>
+    <header v-else>
+      <AppBrand /><ProfileButton :compact="!wide" :email="email" @click="showProfile" />
+    </header>
+    <AppDialog
+      v-if="!masked"
+      v-model="profile"
+      :title="confirm ? t('shell.confirm') : t('shell.profile')"
+    >
+      <template v-if="confirm">
+        <h2>{{ t('shell.confirm') }}</h2>
+        <p class="my-4">{{ t('shell.explanation') }}</p>
+        <p v-if="message" role="alert">{{ message }}</p>
+        <div class="flex justify-end gap-2">
+          <button ref="cancel" @click="profile = false">{{ t('shell.cancel') }}</button>
+          <AppButton :busy="busy" @click="confirmLogout">{{ t('account.signOut') }}</AppButton>
+        </div>
+      </template>
+      <template v-else>
+        <div class="flex items-center justify-between">
+          <strong class="wrap-anywhere">{{ email }}</strong
+          ><button :aria-label="t('settings.close')" @click="profile = false">
+            <IconX aria-hidden="true" />
+          </button>
+        </div>
+        <p class="my-2 text-sm">{{ t('settings.theme') }}</p>
+        <slot name="theme" />
+        <NuxtLink
+          class="flex min-h-11 items-center font-medium"
+          to="/settings/appearance"
+          @click="profile = false"
+          >{{ t('settings.title') }}</NuxtLink
+        >
+        <button class="mt-3 w-full" @click="ask">{{ t('account.signOut') }}</button>
+      </template>
+    </AppDialog>
+    <slot />
+    <SidebarLinks
+      v-if="phone && !firstVisit && !masked"
+      tabs
+      :project="selected?.id"
+      :current="detail && !!selected"
+    />
+  </div>
+</template>
+<style scoped>
+.workspace {
+  --width: 248px;
+  padding-left: calc(var(--width) + 2 * var(--sidebar-gap, 0px));
+  transition: padding-left 0.22s;
+}
+.rail {
+  --width: 64px;
+}
+.picker {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  min-height: 44px;
+}
+aside {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: var(--width);
+  display: flex;
+  flex-direction: column;
+  gap: var(--section-gap, 24px);
+  background: var(--field);
+  border-right: 1px solid var(--line);
+  padding: 10px 9px;
+  overflow: auto;
+  z-index: 3;
+}
+header nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+header {
+  justify-content: space-between;
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 24px;
+  height: var(--header-height, 64px);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  font-weight: 550;
+  z-index: 2;
+}
+@media (max-width: 767px) {
+  .workspace {
+    padding: 0 0 calc(61px + env(safe-area-inset-bottom));
+  }
+  header {
+    padding: env(safe-area-inset-top) max(8px, env(safe-area-inset-right)) 0
+      max(8px, env(safe-area-inset-left));
+    height: calc(var(--header-height, 64px) + env(safe-area-inset-top));
+    gap: 8px;
+  }
+}
+</style>

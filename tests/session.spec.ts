@@ -21,9 +21,11 @@ test('sign out from an empty workspace requires confirmation and an explicit ret
     route.fulfill({ status: ++attempts === 1 ? 503 : 204 }),
   )
   await page.goto('/')
-  await expect(page.getByText(owner)).toBeVisible()
+  await page.getByRole('button', { name: 'Profile' }).click()
+  await expect(page.getByRole('dialog')).toContainText(owner)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
   const button = page.getByRole('button', { name: 'Sign out' })
+  await button.click()
   await context.setOffline(true)
   await button.click()
   await expect(page.getByRole('alert')).toContainText('offline')
@@ -85,7 +87,7 @@ test('sign-out cancels a late login confirmation and Back cannot restore project
   await other.goto('/')
   await expect(other.getByText(owner)).toBeVisible()
   await other.route('/api/logout', (route) => route.fulfill({ status: 204 }))
-  await page.goto('/previous')
+  await page.goto('/projects#previous')
   await expect(page.getByText(owner)).toBeVisible()
   await page.route('/api/me', (route) => route.fulfill(expired))
   await page.goto('/')
@@ -111,6 +113,8 @@ test('sign-out cancels a late login confirmation and Back cannot restore project
   await signIn()
   const confirmation = await checking
   const cancelled = page.waitForEvent('requestfailed', (request) => request === confirmation)
+  await other.getByRole('button', { name: 'Profile' }).click()
+  await other.getByRole('button', { name: 'Sign out' }).click()
   await other.getByRole('button', { name: 'Sign out' }).click()
   await expect(email).toHaveValue('')
   await expect(password).toHaveValue('')
@@ -125,29 +129,37 @@ test('sign-out cancels a late login confirmation and Back cannot restore project
   await expect(page.getByText(owner)).toBeVisible()
 })
 
-test('another tab signing out discards the project draft before the next login', async ({
-  page,
-  context,
-}) => {
-  await page.goto('/')
-  const create = page.getByRole('button', { name: 'New project' })
-  await create.click()
-  const name = page.getByLabel('Project name')
-  await name.fill('Private draft')
-  const other = await context.newPage()
-  await other.route('/api/logout', (route) => route.fulfill({ status: 204 }))
-  await other.goto('/')
-  await other.getByRole('button', { name: 'Sign out' }).click()
-  await expect(page.getByLabel('Email')).toBeVisible()
-  await expect(name).toHaveCount(0)
-  await page.route('/api/login', (route) => route.fulfill({ json: { email: owner } }))
-  await page.getByLabel('Email').fill(owner)
-  await page.getByLabel('Password', { exact: true }).fill('example password')
-  await page.getByRole('button', { name: 'Sign in' }).click()
-  await create.click()
-  await expect(name).toHaveValue('')
-})
-
+for (const screen of ['Projects', 'Appearance']) {
+  test(`another tab signing out discards the draft on ${screen} before the next login`, async ({
+    page,
+    context,
+  }) => {
+    await page.goto('/')
+    const create = page.getByRole('button', { name: 'New project' })
+    await create.click()
+    const name = page.getByLabel('Project name')
+    await name.fill('Private draft')
+    if (screen === 'Appearance') {
+      await page.getByRole('button', { name: 'Profile' }).click()
+      await page.getByRole('link', { name: 'Settings', exact: true }).click()
+      await expect(page.getByRole('heading', { name: 'Appearance' })).toBeVisible()
+    }
+    const other = await context.newPage()
+    await other.route('/api/logout', (route) => route.fulfill({ status: 204 }))
+    await other.goto('/')
+    await other.getByRole('button', { name: 'Profile' }).click()
+    await other.getByRole('button', { name: 'Sign out' }).click()
+    await other.getByRole('button', { name: 'Sign out' }).click()
+    await expect(page.getByLabel('Email')).toBeVisible()
+    await expect(name).toHaveCount(0)
+    await page.route('/api/login', (route) => route.fulfill({ json: { email: owner } }))
+    await page.getByLabel('Email').fill(owner)
+    await page.getByLabel('Password', { exact: true }).fill('example password')
+    await page.getByRole('button', { name: 'Sign in' }).click()
+    await create.click()
+    await expect(name).toHaveValue('')
+  })
+}
 for (const outcome of ['401', 'success']) {
   test(`a new login with the same email supersedes a pending ${outcome} in another tab`, async ({
     page,
@@ -200,8 +212,11 @@ for (const outcome of ['401', 'success']) {
 test('a forbidden sign-out preserves the session and explains the denial', async ({ page }) => {
   await page.route('/api/logout', (route) => route.fulfill({ status: 403 }))
   await page.goto('/')
+  await page.getByRole('button', { name: 'Profile' }).click()
+  await page.getByRole('button', { name: 'Sign out' }).click()
   await page.getByRole('button', { name: 'Sign out' }).click()
   await expect(page.getByRole('alert')).toContainText('permission')
+  await page.keyboard.press('Escape')
   await expect(page.getByText(owner)).toBeVisible()
 })
 
@@ -230,6 +245,8 @@ test('a delayed sign-out signal cannot end the next session', async ({ page, con
       return pending.length
     }
   })
+  await other.getByRole('button', { name: 'Profile' }).click()
+  await other.getByRole('button', { name: 'Sign out' }).click()
   await other.getByRole('button', { name: 'Sign out' }).click()
   await page.getByLabel('Email').fill(owner)
   await page.getByLabel('Password', { exact: true }).fill('example password')
@@ -359,8 +376,11 @@ for (const outcome of ['expired', 'changed']) {
       await page.getByLabel('Email').fill(owner)
       await page.getByLabel('Password', { exact: true }).fill('example password')
       await page.getByRole('button', { name: 'Sign in' }).click()
-    } else await expect(page.getByText('another@example.org')).toBeVisible()
-    await create.click()
+      await create.click()
+    } else {
+      await expect(page.getByText('another@example.org')).toBeVisible()
+      await expect(page).toHaveURL('/projects/new')
+    }
     await expect(name).toHaveValue('')
   })
 }
@@ -399,30 +419,128 @@ test('a paused project retry waits for the access response after reconnect', asy
   expect(reads).toBe(2)
 })
 
-test('a second return replaces a pending session check', async ({ page }) => {
-  await page.goto('/')
-  await expect(page.getByText(owner)).toBeVisible()
-  const first = Promise.withResolvers<undefined>()
-  const delivered = Promise.withResolvers<undefined>()
-  let checks = 0
-  await page.route('/api/me', async (route) => {
-    if (++checks === 1) {
-      await first.promise
-      await route.fulfill({ json: { email: owner } })
-      delivered.resolve(undefined)
-      return
+for (const source of ['history', 'background'])
+  test(`a second return from ${source} replaces a pending session check`, async ({ page }) => {
+    await page.goto('/')
+    await expect(page.getByText(owner)).toBeVisible()
+    const first = Promise.withResolvers<undefined>()
+    const delivered = Promise.withResolvers<undefined>()
+    let checks = 0
+    await page.route('/api/me', async (route) => {
+      if (++checks === 1) {
+        await first.promise
+        await route.fulfill({ json: { email: owner } })
+        delivered.resolve(undefined)
+        return
+      }
+      return route.fulfill(expired)
+    })
+    for (const count of [1, 2]) {
+      if (source === 'history') {
+        await page.evaluate(() => {
+          history.pushState({}, '', '#later')
+        })
+        await page.goBack()
+      } else {
+        await setHidden(page, true)
+        await setHidden(page, false)
+      }
+      await expect.poll(() => checks).toBe(count)
     }
-    return route.fulfill(expired)
+    await expect(page.getByLabel('Email')).toBeVisible()
+    first.resolve(undefined)
+    await delivered.promise
+    await expect(page.getByLabel('Email')).toBeVisible()
+    await expect(page.getByText(owner)).toHaveCount(0)
+    expect(checks).toBe(2)
   })
-  for (const count of [1, 2]) {
-    await setHidden(page, true)
-    await setHidden(page, false)
-    await expect.poll(() => checks).toBe(count)
-  }
-  await expect(page.getByLabel('Email')).toBeVisible()
-  first.resolve(undefined)
-  await delivered.promise
-  await expect(page.getByLabel('Email')).toBeVisible()
-  await expect(page.getByText(owner)).toHaveCount(0)
-  expect(checks).toBe(2)
+
+test('a pending return removes the open dialog and its keyboard controls', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.goto('/projects')
+  await page.getByRole('button', { name: 'Profile' }).press('Enter')
+  await expect(page.getByRole('dialog')).toContainText(owner)
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('menuitemradio', { name: 'System' })).toBeFocused()
+  const release = Promise.withResolvers<undefined>()
+  await page.route('/api/me', async (route) => {
+    await release.promise
+    await route.fulfill(expired)
+  })
+  await setHidden(page, true)
+  await setHidden(page, false)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('status')).toHaveText('Loading…')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('menuitemradio')).toHaveCount(0)
+  await expect(page.getByText(owner)).toBeHidden()
+  expect(await page.locator('body').ariaSnapshot()).not.toContain(owner)
+  release.resolve(undefined)
+  await expect(page).toHaveURL('/login')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+
+test('the sidebar remembers desktop collapse and keeps reports unavailable', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('button', { name: 'Overview' })).toBeDisabled()
+  await expect(page.getByText('Live now')).toBeVisible()
+  await page.getByRole('button', { name: 'Collapse sidebar' }).click()
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Expand sidebar' })).toBeVisible()
+  await page.keyboard.press('Control+Backslash')
+  await expect(page.getByText(owner)).toBeVisible()
+})
+
+test('tablet navigation overlays the page and returns focus on Escape', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 700 })
+  await page.goto('/')
+  const trigger = page.getByRole('button', { name: 'Expand sidebar' })
+  const heading = page.getByRole('heading', { name: 'Projects', exact: true, includeHidden: true })
+  await expect(heading).toBeVisible()
+  const before = await heading.boundingBox()
+  await trigger.press('Enter')
+  await expect(page.getByRole('dialog', { name: 'Navigation' })).toContainText('Live now')
+  expect(await heading.boundingBox()).toEqual(before)
+  await page.keyboard.press('Escape')
+  await expect(trigger).toBeFocused()
+})
+
+test('profile changes theme and allows cancelling sign out with the keyboard', async ({ page }) => {
+  await page.goto('/')
+  const profile = page.getByRole('button', { name: 'Profile' })
+  await profile.press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'Profile' })
+  await expect(dialog).toContainText(owner)
+  await dialog.getByRole('menuitemradio', { name: 'Dark' }).click()
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(23, 24, 28)')
+  await dialog.getByRole('button', { name: 'Sign out' }).press('Enter')
+  await expect(page.getByRole('dialog', { name: 'Sign out?' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(profile).toBeFocused()
+})
+
+test('a collapsed report explains availability on focus and hides on session checks', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Collapse sidebar' }).click()
+  const sources = page.getByRole('button', { name: 'Sources' })
+  await sources.focus()
+  await expect(page.getByRole('tooltip')).toContainText('Coming soon')
+  await setHidden(page, true)
+  await expect(page.getByRole('tooltip')).toHaveCount(0)
+})
+
+test('the breadcrumb follows the project form at 320px', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.goto('/')
+  const trail = page.getByRole('navigation', { name: 'Breadcrumb' })
+  await expect(trail).toHaveText('All projects')
+  await page.getByRole('button', { name: 'New project' }).click()
+  await expect(trail).toContainText('New project')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await expect(trail).toHaveText('All projects')
 })

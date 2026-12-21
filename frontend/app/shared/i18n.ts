@@ -1,8 +1,16 @@
 import en from './en.json'
 
 export const parameters = {
+  'projects.days': ['count'],
+  'projects.hours': ['count'],
+  'projects.minutes': ['count'],
+  'settings.pair': ['labels', 'numbers'],
+  'shell.soon': ['report'],
   'errors.retryAfter.one': ['seconds'],
   'errors.retryAfter.other': ['seconds'],
+  'projects.localClock': ['time', 'offset'],
+  'projects.hostCount': ['count'],
+  'projects.removeHost': ['host'],
   'projects.created': ['name', 'timeZone'],
 } as const
 
@@ -43,6 +51,15 @@ export function createI18n(locale: string, messages: Catalog) {
     return format(translated ?? fallback, { seconds })
   }
 
+  const days = new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', timeZone: 'UTC' })
+  function dateRangeParts(start: number, end: number) {
+    return days.formatRangeToParts(start, end)
+  }
+  const percentages = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 })
+  function formatPercent(value: number) {
+    return percentages.format(value)
+  }
+
   const hours = new Intl.DateTimeFormat(locale, {
     hour: '2-digit',
     hourCycle: 'h23',
@@ -59,10 +76,11 @@ export function createI18n(locale: string, messages: Catalog) {
       timeZone,
     }).format(date)
   }
-  return { t, retryAfter, dateTime, formatNumber, formatHour }
+  return { t, retryAfter, dateTime, formatNumber, formatHour, dateRangeParts, formatPercent }
 }
 
-export const { t, retryAfter, dateTime, formatNumber, formatHour } = createI18n('en', en)
+export const { t, retryAfter, dateTime, formatNumber, formatHour, dateRangeParts, formatPercent } =
+  createI18n('en', en)
 
 export function accountError(code: unknown) {
   switch (code) {
