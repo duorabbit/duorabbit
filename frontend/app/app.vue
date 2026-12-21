@@ -64,7 +64,9 @@ watchEffect(() => {
     const target = current.query.returnTo
     if (
       typeof target === 'string' &&
-      /^\/(?:projects(?:\/[a-z0-9]+\/settings)?|settings\/appearance)(?:[?#]|$)/.test(target)
+      /^\/(?:projects(?:\/(?:trash|[a-z0-9]+\/settings))?|settings\/appearance)(?:[?#]|$)/.test(
+        target,
+      )
     ) {
       void router.replace(target)
       return

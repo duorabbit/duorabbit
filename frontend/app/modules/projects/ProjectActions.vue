@@ -1,0 +1,45 @@
+<script setup lang="ts">
+import { IconDots, IconTrash } from '@tabler/icons-vue'
+import { t } from '~/shared/i18n'
+import { AppDialog, AppButton } from '~/shared/ui'
+import { useTrash } from './trash'
+import type { Project } from './project'
+defineProps<{ project: Project }>()
+const { confirm, disabled } = useTrash()
+const open = ref(false)
+const trigger = useTemplateRef<HTMLButtonElement>('trigger')
+</script>
+<template>
+  <button
+    ref="trigger"
+    class="relative"
+    :aria-label="t('projects.actions')"
+    aria-haspopup="dialog"
+    @click="open = true"
+  >
+    <IconDots aria-hidden="true" />
+  </button>
+  <AppDialog
+    v-if="open"
+    v-model="open"
+    :return-focus="trigger ?? undefined"
+    :title="t('projects.actions')"
+  >
+    <h2>{{ project.name }}</h2>
+    <p>{{ project.allowed_domains.join(', ') || t('projects.allDomains') }}</p>
+    <code>{{ project.id }}</code>
+    <NuxtLink class="my-4 block underline" :to="`/projects/${project.id}/settings`">{{
+      t('projects.settings')
+    }}</NuxtLink>
+    <AppButton
+      variant="ghost"
+      class="text-(--error)"
+      :disabled="disabled"
+      @click="
+        open = false;
+        confirm(project)
+      "
+      ><IconTrash aria-hidden="true" />{{ t('projects.delete') }}</AppButton
+    >
+  </AppDialog>
+</template>

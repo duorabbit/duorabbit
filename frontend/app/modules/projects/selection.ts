@@ -53,6 +53,12 @@ export function useRecentProjects(active: Ref<Project[] | undefined>) {
     active,
     (sites) => {
       if (!sites) return
+      try {
+        const last = localStorage.getItem(key)
+        if (last && !sites.some((site) => site.id === last)) rememberProject()
+      } catch {
+        // Storage may be blocked.
+      }
       const ids = storedIds()
       const available = ids.filter((id) => sites.some((site) => site.id === id))
       if (available.length !== ids.length) saveRecent(available)
