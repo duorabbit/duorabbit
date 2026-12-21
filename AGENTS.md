@@ -208,6 +208,12 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
   limit, would be a duplicate when it is sent again, and the view would be lost. The memory is a third
   `limit.Limiter`, with one token that comes back in 10 minutes, and the `id` is not in DuckDB: after a restart, or when
   there is no room for a new key, a view that is sent again counts twice.
+- The tracker sends a view up to 4 times, with the same body and so the same `id`: again 3, 10 and 30 seconds after
+  the attempt before it failed, when `fetch` fails or the status is 500 or above. Any other answer is final. It has no
+  rules for single statuses, because our 500 and the error page of a proxy have no CORS header and look like a failed
+  request. On `pagehide` each view that waits makes its next attempt at once. No attempt starts more than 5 minutes
+  after the view: the 10 minutes in which the server knows the `id` must be longer. What waits is only in the memory
+  of the page, never in the storage of the browser.
 - The limit of an address does not hold when the client is in `TRUSTED_PROXIES`, with `X-Forwarded-For` or without it:
   it is a proxy then, and all visitors can be behind it. The limit of the project holds.
 - Every limit in memory on how often something may happen to a key goes through `backend/internal/limit`. It keeps a
@@ -262,7 +268,10 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
   shutdown. Never take the address for writes from `SERVER_ADDR`.
 - The tracker sends events only in the tests of `isolated/`. They turn `navigator.webdriver` off and set a
   `userAgent` without `HeadlessChrome`: the tracker is silent in an automated browser, and the server does
-  not count a headless one.
+  not count a headless one. The clock of the page is moved, so that no test waits for the next attempt.
+- Playwright does not show a request that a page sends during `pagehide`, neither in `page.route` nor in
+  `page.on('request')`. The tests of leaving a page count the views on a Node.js server of their own, which passes them
+  on to duoRabbit. It serves `/script.js` too, because the tracker sends the views to where it came from.
 - Go tests cover the rest: the API with a fresh database for each test, because the first setup works only
   once, and also settings, storage, logs, the stop. They start the whole program through
   `run`, with their own environment, data directory and dashboard files, and talk to it over real HTTP.

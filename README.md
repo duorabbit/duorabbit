@@ -82,10 +82,15 @@ server that is stopped writes what waits, but one that is killed loses it: usual
 and up to 10,000 of them while DuckDB does not take events. A view that DuckDB refuses for good is lost after
 its `202` too, and the log counts it as `refused`.
 
-A program that sends views itself can give each one a random `id` and send it again with the same `id` when
-the answer is `500` or above or does not come. Within 10 minutes the server counts such copies once. A view can
-still count twice when the server restarted in between, when the copy comes later, or when the server takes
-more than 100,000 views with an `id` in 10 minutes: it remembers no more of them.
+When the answer is `500` or above or does not come, the script sends the view again up to three times: 3, 10
+and 30 seconds after the attempt before it failed, but never more than 5 minutes after the view. When the
+visitor leaves the page, a view that waits for its next attempt is sent at once. What waits is only in the
+memory of the page, so a page that is closed without a network loses its view.
+
+All attempts carry the same random `id`, and within 10 minutes the server counts such copies once. A program
+that sends views itself can do the same. A view can still count twice when the server restarted in between,
+when the copy comes later, or when the server takes more than 100,000 views with an `id` in 10 minutes: it
+remembers no more of them.
 
 ## What it collects
 
@@ -94,7 +99,7 @@ host and path of the page, the host and path of the referring site, the five `ut
 of the browser and of the operating system, and the type of device. It does not keep the other parameters
 of the address, the IP address or the User-Agent.
 
-A view can have a random `id`, which tells a second copy of it from a new view. It marks the view and not the
+Each view has a random `id`, which tells a second copy of it from a new view. It marks the view and not the
 visitor, and it goes neither to the database nor to the log. The server keeps only a hash of it in memory, for
 about 10 minutes, or for a little over an hour when no other views with an `id` come.
 

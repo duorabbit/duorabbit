@@ -35,19 +35,44 @@ const prerendering = () => (document as { prerendering?: boolean }).prerendering
 if (script && project && !navigator.webdriver && !ignored()) {
   const endpoint = new URL('/api/event', script.src)
   let path: string | undefined
+  // The next attempts of the views that wait for one.
+  const waiting = new Set<() => void>()
+  const send = (body: string) => {
+    // Not performance.now(), which stands still in some browsers while the device sleeps.
+    const start = Date.now()
+    const pauses = [3000, 10_000, 30_000]
+    let timer: number | undefined
+    const attempt = () => {
+      clearTimeout(timer)
+      waiting.delete(attempt)
+      if (Date.now() - start > 300_000) return
+      fetch(endpoint, {
+        method: 'POST',
+        // A string goes as text/plain, and the browser sends it to another origin without asking first.
+        body,
+        keepalive: true,
+        credentials: 'omit',
+        // The body has what the server may keep, and a Referer would carry the rest of the address to it and its proxies.
+        referrerPolicy: 'no-referrer',
+      }).then(({ status }) => {
+        if (status >= 500) wait()
+      }, wait)
+    }
+    const wait = () => {
+      const pause = pauses.shift()
+      if (!pause) return
+      waiting.add(attempt)
+      timer = setTimeout(attempt, pause)
+    }
+    attempt()
+  }
+
   // Only a new path is a view: a fragment or parameters change on the same page too.
   const view = (referrer?: string) => {
     if (prerendering() || location.pathname === path) return
     path = location.pathname
-    fetch(endpoint, {
-      method: 'POST',
-      // A string goes as text/plain, and the browser sends it to another origin without asking first.
-      body: JSON.stringify({ project, url: page(), referrer }),
-      keepalive: true,
-      credentials: 'omit',
-      // The body has what the server may keep, and a Referer would carry the rest of the address to it and its proxies.
-      referrerPolicy: 'no-referrer',
-    }).catch(() => undefined)
+    // The server counts copies with the same id once. It wants a string, and pages without HTTPS have no randomUUID.
+    send(JSON.stringify({ project, id: String(Math.random()), url: page(), referrer }))
   }
 
   if (prerendering()) {
@@ -66,6 +91,9 @@ if (script && project && !navigator.webdriver && !ignored()) {
   }
   addEventListener('popstate', () => {
     view()
+  })
+  addEventListener('pagehide', () => {
+    for (const attempt of waiting) attempt()
   })
   // Back to a page of another document can restore it from the cache of the browser, without running the script.
   addEventListener('pageshow', (event) => {
