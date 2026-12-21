@@ -1,9 +1,13 @@
 <script setup lang="ts">
 import { useAccess } from '~/modules/account'
-import { ThemePicker } from '~/modules/settings'
+import { ThemePicker, useAppearance } from '~/modules/settings'
 import { AppButton } from '~/shared/ui'
 import { t } from '~/shared/i18n'
 const { access, masked, session, retry, online, error } = useAccess()
+const appearanceStore = useAppearance()
+useHead(() => ({
+  htmlAttrs: { 'data-theme': appearanceStore.choice, class: `accent-${appearanceStore.accent}` },
+}))
 const router = useRouter()
 const route = router.currentRoute
 const publicPage = computed(
@@ -11,13 +15,25 @@ const publicPage = computed(
     (route.value.name === 'not-found' && route.value.path !== '/') ||
     route.value.name === 'components',
 )
+const appearance = computed(() => route.value.name === 'settings-appearance')
+const returnTo = ref('')
+watch(session, () => {
+  returnTo.value = ''
+})
+watch(route, (current, previous) => {
+  if (current.name === 'settings-appearance') {
+    returnTo.value = previous.name === 'projects' ? previous.fullPath : ''
+  }
+})
 const pageProps = computed(() =>
   access.value?.screen === 'projects'
-    ? {
-        email: access.value.user.email,
-        masked: masked.value,
-        firstVisit: !!access.value.firstVisit,
-      }
+    ? appearance.value
+      ? { returnTo: returnTo.value }
+      : {
+          email: access.value.user.email,
+          masked: masked.value,
+          firstVisit: !!access.value.firstVisit,
+        }
     : {},
 )
 
@@ -27,17 +43,18 @@ watchEffect(() => {
   if (!screen || publicPage.value || masked.value) return
   if (screen === 'projects' && current.name === 'login') {
     const target = current.query.returnTo
-    if (typeof target === 'string' && /^\/projects(?:[?#]|$)/.test(target)) {
+    if (
+      typeof target === 'string' &&
+      /^\/(?:projects|settings\/appearance)(?:[?#]|$)/.test(target)
+    ) {
       void router.replace(target)
       return
     }
   }
+  if (screen === 'projects' && appearance.value) return
   if (current.path === '/' + screen) return
   const bookmark =
-    screen === 'login' &&
-    current.name === 'projects' &&
-    current.path === '/projects' &&
-    !session.value
+    screen === 'login' && (appearance.value || current.path === '/projects') && !session.value
   void router.replace({ path: '/' + screen, query: bookmark ? { returnTo: current.fullPath } : {} })
 })
 const failure = useTemplateRef<HTMLElement>('failure')
@@ -55,7 +72,9 @@ watchPostEffect(() => {
       <AppButton @click="retry">{{ t('common.retry') }}</AppButton>
     </section>
     <div
-      v-if="access && route.name === access.screen"
+      v-if="
+        access && (route.name === access.screen || (access.screen === 'projects' && appearance))
+      "
       v-show="!masked"
       :key="session"
       :inert="masked"
@@ -63,7 +82,7 @@ watchPostEffect(() => {
       <p v-if="'notice' in access && access.notice" role="alert" class="px-16 pt-5 text-center">
         {{ access.notice }}
       </p>
-      <NuxtPage v-bind="pageProps" />
+      <NuxtPage :keepalive="{ max: 2 }" v-bind="pageProps" />
     </div>
   </main>
   <ThemePicker :key="session" :masked="masked || access?.screen === 'projects'" />
@@ -99,15 +118,37 @@ watchPostEffect(() => {
   color-scheme: light dark;
   --surface: light-dark(#fff, #17181c);
   --text: light-dark(#1b1e23, #f7f7fa);
-  --accent: light-dark(#007974, #48dfc5);
-  --on-accent: light-dark(white, #0f201e);
+
   --muted: light-dark(#666c78, #a7acb8);
   --line: light-dark(#dfe2e6, #353840);
   --field: light-dark(#fafbfc, #212328);
   --error: light-dark(#ba3846, #ff999e);
-  --focus: var(--accent);
+  --focus: var(--accent-text);
   --mast: #202329;
   --face: 'Geist Variable', sans-serif;
+}
+:root,
+.tone {
+  --accent: light-dark(#007974, #48dfc5);
+  --on-accent: light-dark(white, #0f201e);
+  --accent-text: var(--accent);
+}
+.accent-orange {
+  --accent: light-dark(#c24d06, #c34c04);
+  --on-accent: white;
+  --accent-text: light-dark(#ac4000, #ffab74);
+}
+.accent-lime {
+  --accent: light-dark(#577708, #c6ff00);
+}
+.accent-blue {
+  --accent: light-dark(#275ddb, #8bb6ff);
+}
+.accent-violet {
+  --accent: light-dark(#7145d0, #b8a1ff);
+}
+.accent-mono {
+  --accent: light-dark(#222326, #f6f6f8);
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
