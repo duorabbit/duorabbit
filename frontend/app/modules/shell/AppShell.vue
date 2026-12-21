@@ -79,10 +79,12 @@ watch(
   },
 )
 onMounted(() => {
-  window.addEventListener('resize', resize)
+  desktop.addEventListener('change', resize)
+  mobile.addEventListener('change', resize)
 })
 onUnmounted(() => {
-  window.removeEventListener('resize', resize)
+  desktop.removeEventListener('change', resize)
+  mobile.removeEventListener('change', resize)
 })
 try {
   saved.value = localStorage.getItem('sidebarCollapsed') === 'true'
@@ -244,7 +246,7 @@ onDeactivated(() => {
       </template>
       <template v-else>
         <div class="flex items-center justify-between">
-          <strong>{{ email }}</strong
+          <strong class="wrap-anywhere">{{ email }}</strong
           ><button :aria-label="t('settings.close')" @click="profile = false">
             <IconX aria-hidden="true" />
           </button>

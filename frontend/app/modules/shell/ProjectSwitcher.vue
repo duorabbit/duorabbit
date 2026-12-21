@@ -89,8 +89,9 @@ function select(id?: string) {
       >
         <IconPlus aria-hidden="true" />{{ t('projects.submit') }}
       </button>
-    </div></AppDialog
-  >
+    </div>
+    <button class="close" @click="open = false">{{ t('settings.close') }}</button>
+  </AppDialog>
 </template>
 <style scoped>
 button {
@@ -98,6 +99,15 @@ button {
   justify-content: start;
   text-align: left;
   min-height: 44px;
+}
+.close {
+  justify-content: center;
+  background: var(--field);
+}
+@media (min-width: 768px) {
+  .close {
+    display: none;
+  }
 }
 button[aria-current] {
   color: var(--accent-text);
