@@ -82,7 +82,12 @@ function keydown(event: KeyboardEvent) {
     if (count) active.value = (active.value + (event.key === 'ArrowDown' ? 1 : -1) + count) % count
   }
 }
+const changed = ref(false)
 function select(name: string) {
+  changed.value =
+    name !== zone.value &&
+    !matchMedia('(prefers-reduced-motion: reduce)').matches &&
+    document.documentElement.dataset.motion !== 'on'
   zone.value = name
   open.value = false
 }
@@ -102,7 +107,13 @@ function select(name: string) {
       class="mt-1.5 flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border border-(--line) bg-(--field) px-3 py-2 text-left aria-invalid:border-(--error)"
       @click="open = true"
     >
-      <span :id="id + '-value'" class="wrap-anywhere"
+      <span
+        :id="id + '-value'"
+        :key="zone"
+        class="wrap-anywhere"
+        :class="{ reveal: changed }"
+        @animationend="changed = false"
+        @animationcancel="changed = false"
         >{{ zone }}
         <span v-if="current" class="inline-block text-sm text-(--muted)">{{
           t('projects.zoneOffset', { offset: current })
@@ -168,3 +179,14 @@ function select(name: string) {
     </AppDialog>
   </div>
 </template>
+
+<style scoped>
+.reveal {
+  animation: reveal 180ms linear;
+}
+@keyframes reveal {
+  from {
+    opacity: 0.2;
+  }
+}
+</style>

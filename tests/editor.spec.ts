@@ -1,3 +1,4 @@
+import { watchZoneMotion } from './zone-motion'
 import { expect, test } from '@playwright/test'
 
 const project = {
@@ -413,6 +414,7 @@ test('winter offset search supports short UTC notation in dark mode', async ({ p
   await page.clock.setFixedTime(new Date('2026-01-01T12:00:00Z'))
   await page.goto(path)
   const zone = page.getByLabel('Time zone', { exact: true })
+  const fades = await watchZoneMotion(zone)
   await zone.press('Enter')
   const search = page.getByRole('combobox', { name: 'Find a time zone' })
   await search.fill('UTC-5')
@@ -437,11 +439,17 @@ test('winter offset search supports short UTC notation in dark mode', async ({ p
   await expect(zone).toBeFocused()
   await expect(zone).toContainText('Europe/Kyiv')
   await expect(page.getByText('Unsaved changes')).toHaveCount(0)
+  expect(await fades()).toEqual([])
   await zone.press('Enter')
   await search.fill('AMERICA/new_YORK')
   await search.press('Enter')
   await expect(zone).toContainText('UTC-05:00')
   await expect(zone).toBeFocused()
+  await expect.poll(fades).toEqual([180])
+  await zone.press('Enter')
+  await search.press('Enter')
+  await expect(zone).toBeFocused()
+  await expect.poll(fades).toEqual([180])
 })
 
 test('the active time zone scrolls above the phone keyboard without changing the draft', async ({
