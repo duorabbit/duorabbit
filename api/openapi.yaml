@@ -295,7 +295,8 @@ paths:
       description: |
         `from` and `to` are days in the time zone of the project, and both belong to the period. A day begins at
         midnight there, or at the first moment after it when the clock skips midnight. An event belongs to the
-        day of the current time zone: after a change of the zone the days before are divided anew.
+        day of the current time zone: after a change of the zone the days before are divided anew. The days older
+        than the retention of events on the server have zeros, also before the hourly cleanup erases their events.
 
         A period that ends before it begins or has more than 366 days gives `invalid_period`, and that comes
         before `project_not_found`. A project that waits for its erase has its statistics too.

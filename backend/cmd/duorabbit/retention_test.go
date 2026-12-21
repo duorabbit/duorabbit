@@ -204,3 +204,46 @@ func TestFailedEraseOfOutlivedEventsLeavesTheOtherStepsAndIsRepeatedAfterAnHour(
 		}
 	})
 }
+
+func TestStatsHaveZerosForADayBeyondTheRetentionBeforeTheCleanup(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		request, data := startWithStorage(t, io.Discard, 1)
+		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
+		id := createInMemory(t, request, session, "Asia/Kolkata")
+
+		time.Sleep(18 * time.Hour) // 23:30 on 1 January in Kolkata
+		sendFrom(t, request, id, "203.0.113.7")
+		time.Sleep(time.Hour) // 00:30 on 2 January
+		sendFrom(t, request, id, "203.0.113.7")
+		waitForTheWrite()
+		// 1 January is out at midnight on 3 January there, 18:30 UTC, and the cleanup comes at 19:00.
+		time.Sleep(23*time.Hour + 45*time.Minute - time.Second)
+		wantReply(t, request("GET", "/api/projects/"+id+"/stats?from=2000-01-01&to=2000-01-02", "", session),
+			http.StatusOK,
+			`[{"date":"2000-01-01","pageviews":0,"visitors":0},{"date":"2000-01-02","pageviews":1,"visitors":1}]`)
+		eventsIn(t, data.duckdb, id, 2)
+	})
+}
+
+func TestRetentionBeginsWhereTheStatsDayBeginsWhenTheClockSkipsMidnight(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		request := startInMemory(t, 1)
+		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
+		id := createInMemory(t, request, session, "Atlantic/Azores")
+
+		// The Azores went from 00:00 to 01:00 on 26 March 2000, the first skipped midnight after the fake time begins:
+		// 26 March began at 01:00 UTC.
+		time.Sleep(time.Date(2000, 3, 26, 0, 59, 59, 0, time.UTC).Sub(time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)))
+		sendFrom(t, request, id, "203.0.113.7") // the last moment of 25 March
+		time.Sleep(time.Second)
+		sendFrom(t, request, id, "203.0.113.7") // the first moment of 26 March
+		waitForTheWrite()
+		time.Sleep(24 * time.Hour)                                        // 27 March, so 26 March is the oldest kept day
+		session = sessionOf(request("POST", "/api/login", setupFor, nil)) // the first one is over
+		wantReply(t, request("GET", "/api/projects/"+id+"/stats?from=2000-03-25&to=2000-03-26", "", session),
+			http.StatusOK,
+			`[{"date":"2000-03-25","pageviews":0,"visitors":0},{"date":"2000-03-26","pageviews":1,"visitors":1}]`)
+	})
+}
