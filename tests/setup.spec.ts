@@ -426,9 +426,10 @@ test('Appearance returns to the first draft and scroll position in the ordinary 
   const name = page.getByLabel('Project name')
   await name.fill('Shop')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
-  await page.evaluate(() => {
-    window.scrollTo(0, 120)
-  })
+  // Wait for the initial navigation to finish scrolling before moving down the form.
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
+  await page.mouse.wheel(0, 120)
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(120)
   await page.getByRole('button', { name: 'Profile' }).click()
   await page.getByRole('link', { name: 'Settings', exact: true }).press('Enter')
   const release = Promise.withResolvers<undefined>()
