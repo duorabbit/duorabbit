@@ -49,7 +49,7 @@ i {
   font: inherit;
 }
 .done {
-  color: var(--accent);
+  color: var(--accent-text);
   border-color: currentColor;
 }
 [aria-current] {

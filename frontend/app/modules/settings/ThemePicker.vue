@@ -11,10 +11,10 @@ import {
   DialogPortal,
 } from 'reka-ui'
 import { t } from '~/shared/i18n'
-import { useTheme } from './theme'
+import { useAppearance } from './theme'
 
 const props = defineProps<{ masked: boolean }>()
-const theme = useTheme()
+const theme = useAppearance()
 const open = ref(false)
 watch(
   () => props.masked,
@@ -23,7 +23,6 @@ watch(
   },
 )
 const icons = { system: IconDeviceDesktop, light: IconSun, dark: IconMoon }
-useHead(() => ({ htmlAttrs: { 'data-theme': theme.choice } }))
 
 const picker = useTemplateRef<HTMLDivElement>('picker')
 function focusChoice() {

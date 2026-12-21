@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { IconCheck, IconDeviceDesktop, IconMoon, IconSun } from '@tabler/icons-vue'
 import { t } from '~/shared/i18n'
-import { useTheme } from './theme'
-const theme = useTheme()
+import { useAppearance } from './theme'
+const theme = useAppearance()
 const emit = defineEmits<{ select: [] }>()
 const menu = useTemplateRef<HTMLDivElement>('menu')
 const options = {
@@ -45,6 +45,6 @@ function move(index: number) {
 }
 [aria-checked='true'] {
   background: var(--field);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 </style>

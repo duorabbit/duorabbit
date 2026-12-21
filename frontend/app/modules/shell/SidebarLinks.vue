@@ -47,7 +47,7 @@ button[aria-current] {
   color: var(--muted);
 }
 button[aria-current] {
-  color: var(--accent);
+  color: var(--accent-text);
   background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 nav button[aria-disabled] {

@@ -129,31 +129,37 @@ test('sign-out cancels a late login confirmation and Back cannot restore project
   await expect(page.getByText(owner)).toBeVisible()
 })
 
-test('another tab signing out discards the project draft before the next login', async ({
-  page,
-  context,
-}) => {
-  await page.goto('/')
-  const create = page.getByRole('button', { name: 'New project' })
-  await create.click()
-  const name = page.getByLabel('Project name')
-  await name.fill('Private draft')
-  const other = await context.newPage()
-  await other.route('/api/logout', (route) => route.fulfill({ status: 204 }))
-  await other.goto('/')
-  await other.getByRole('button', { name: 'Profile' }).click()
-  await other.getByRole('button', { name: 'Sign out' }).click()
-  await other.getByRole('button', { name: 'Sign out' }).click()
-  await expect(page.getByLabel('Email')).toBeVisible()
-  await expect(name).toHaveCount(0)
-  await page.route('/api/login', (route) => route.fulfill({ json: { email: owner } }))
-  await page.getByLabel('Email').fill(owner)
-  await page.getByLabel('Password', { exact: true }).fill('example password')
-  await page.getByRole('button', { name: 'Sign in' }).click()
-  await create.click()
-  await expect(name).toHaveValue('')
-})
-
+for (const screen of ['Projects', 'Appearance']) {
+  test(`another tab signing out discards the draft on ${screen} before the next login`, async ({
+    page,
+    context,
+  }) => {
+    await page.goto('/')
+    const create = page.getByRole('button', { name: 'New project' })
+    await create.click()
+    const name = page.getByLabel('Project name')
+    await name.fill('Private draft')
+    if (screen === 'Appearance') {
+      await page.getByRole('button', { name: 'Profile' }).click()
+      await page.getByRole('link', { name: 'Settings', exact: true }).click()
+      await expect(page.getByRole('heading', { name: 'Appearance' })).toBeVisible()
+    }
+    const other = await context.newPage()
+    await other.route('/api/logout', (route) => route.fulfill({ status: 204 }))
+    await other.goto('/')
+    await other.getByRole('button', { name: 'Profile' }).click()
+    await other.getByRole('button', { name: 'Sign out' }).click()
+    await other.getByRole('button', { name: 'Sign out' }).click()
+    await expect(page.getByLabel('Email')).toBeVisible()
+    await expect(name).toHaveCount(0)
+    await page.route('/api/login', (route) => route.fulfill({ json: { email: owner } }))
+    await page.getByLabel('Email').fill(owner)
+    await page.getByLabel('Password', { exact: true }).fill('example password')
+    await page.getByRole('button', { name: 'Sign in' }).click()
+    await create.click()
+    await expect(name).toHaveValue('')
+  })
+}
 for (const outcome of ['401', 'success']) {
   test(`a new login with the same email supersedes a pending ${outcome} in another tab`, async ({
     page,
