@@ -73,15 +73,24 @@ time zone of a project, the visitors are approximate.
 Everything has a default. The settings are environment variables; for the container, set them in
 `compose.yaml`.
 
-| Variable          | Default                    | In the container | Meaning                                                             |
-| ----------------- | -------------------------- | ---------------- | ------------------------------------------------------------------- |
-| `HTTP_ADDR`       | `127.0.0.1:8090`           | `:8090`          | Host and port; without a host, every address of the machine         |
-| `DATA_DIR`        | `data`                     | `/data`          | Folder of the databases; its path has no `?`, `%` or `#`            |
-| `LOG_FORMAT`      | `text`                     | `json`           | `text` or `json`                                                    |
-| `LOG_LEVEL`       | `info`                     | `info`           | `debug`, `info`, `warn` or `error`                                  |
-| `TRUSTED_PROXIES` | local and private networks | the same         | Addresses and networks of proxies, separated by commas; empty: none |
+| Variable               | Default                    | In the container | Meaning                                                             |
+| ---------------------- | -------------------------- | ---------------- | ------------------------------------------------------------------- |
+| `HTTP_ADDR`            | `127.0.0.1:8090`           | `:8090`          | Host and port; without a host, every address of the machine         |
+| `DATA_DIR`             | `data`                     | `/data`          | Folder of the databases; its path has no `?`, `%` or `#`            |
+| `LOG_FORMAT`           | `text`                     | `json`           | `text` or `json`                                                    |
+| `LOG_LEVEL`            | `info`                     | `info`           | `debug`, `info`, `warn` or `error`                                  |
+| `EVENT_RETENTION_DAYS` | `730`                      | the same         | Whole days before today whose events stay, from 1 to 3660           |
+| `TRUSTED_PROXIES`      | local and private networks | the same         | Addresses and networks of proxies, separated by commas; empty: none |
 
 With `make run`, give `DATA_DIR` as a full path: a relative one starts in `backend/`.
+
+At the start and then every hour the server erases the events that came before the first of the
+`EVENT_RETENTION_DAYS` whole days before today, in the time zone of each project. After that many days the
+database stops growing, but its file does not shrink: DuckDB reuses the space of erased events, and only a
+copy of the database makes the file small again, see
+[Reclaiming space](https://duckdb.org/docs/2.0/operations_manual/footprint_of_duckdb/reclaiming_space). Copies
+of erased events can stay in the file until their space is reused. A lower value erases the older events at
+the next cleanup, that is right after the start, and there is no way to get them back.
 
 A visitor is counted by the address that a trusted proxy names in `X-Forwarded-For`. The default trusts
 `127.0.0.0/8`, `::1/128`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` and `fc00::/7`, so Caddy on the same

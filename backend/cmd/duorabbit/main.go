@@ -74,7 +74,7 @@ func start(ctx context.Context, version string, cfg config, files fs.FS, logger 
 		return err
 	}
 	projects := project.New(data.sqlite)
-	events := event.New(data.duckdb, data.sqlite, projects, logger)
+	events := event.New(data.duckdb, data.sqlite, projects, cfg.RetentionDays, logger)
 	router, err := server.NewRouter(
 		version, cfg.TrustedProxies, account.New(data.sqlite), projects, events, files, logger)
 	if err != nil {
@@ -167,6 +167,7 @@ func cleanUp(ctx context.Context, projects *project.Service, events *event.Servi
 			next.Reset(time.Hour)
 			eraseDueProjects(ctx, projects, now, logger)
 			eraseLostEvents(ctx, events, now, logger)
+			eraseOutlivedEvents(ctx, events, now, logger)
 			deleteEndedSalts(ctx, events, now, logger)
 		}
 	}
@@ -193,6 +194,18 @@ func eraseLostEvents(ctx context.Context, events *event.Service, now time.Time, 
 	}
 	if erased > 0 {
 		logger.InfoContext(ctx, "erased the events of projects that are gone", "count", erased)
+	}
+}
+
+// eraseOutlivedEvents stops when ctx is done, like eraseLostEvents.
+func eraseOutlivedEvents(ctx context.Context, events *event.Service, now time.Time, logger *slog.Logger) {
+	erased, err := events.EraseOutlived(ctx, now)
+	if err != nil && ctx.Err() == nil {
+		// The text of an error of DuckDB can quote a row.
+		logger.ErrorContext(ctx, "could not erase the events that outlived their retention")
+	}
+	if erased > 0 {
+		logger.InfoContext(ctx, "erased the events that outlived their retention", "count", erased)
 	}
 }
 

@@ -358,7 +358,7 @@ func TestEventOfABotIsAcceptedButNotCounted(t *testing.T) {
 func TestEventsAreWrittenASecondAfterTheFirstOrAtOnceWhenThereAre500(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		request := startInMemory(t)
+		request := startInMemory(t, defaultRetention)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		id := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
 		send := func() {
@@ -391,7 +391,7 @@ func TestEventThatDuckDBRefusesLeavesTheRestOfTheBatch(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		var log bytes.Buffer
-		request, data := startWithStorage(t, &log)
+		request, data := startWithStorage(t, &log, defaultRetention)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		id := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
 		// The Appender refuses a row whose value is not in an ENUM.
@@ -419,7 +419,7 @@ func TestEventsWaitWhileDuckDBRefusesThemUpTo10000(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		var log sharedLog
-		request, data := startWithStorage(t, &log)
+		request, data := startWithStorage(t, &log, defaultRetention)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		id := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
 		rename := func(from, to string) {
@@ -495,7 +495,7 @@ func TestStopLogsTheEventsThatDuckDBDidNotTake(t *testing.T) {
 			t.Fatal(err)
 		}
 		var log bytes.Buffer
-		s := serveInMemory(t, data, &log, http.NotFound)
+		s := serveInMemory(t, data, &log, http.NotFound, defaultRetention)
 		synctest.Wait() // until the cleanup at the start is over
 		if _, err = data.duckdb.ExecContext(t.Context(), "ALTER TABLE events RENAME TO away"); err != nil {
 			t.Fatal(err)
@@ -532,7 +532,7 @@ func TestStopWritesTheLastEventsAlsoWhenARequestDoesNotEnd(t *testing.T) {
 		s := serveInMemory(t, data, io.Discard, func(http.ResponseWriter, *http.Request) {
 			defer close(ended)
 			time.Sleep(time.Hour)
-		})
+		}, defaultRetention)
 		t.Cleanup(func() { // whatever still runs or is open at the end of synctest.Test is a panic
 			<-ended
 			if closeErr := data.close(); closeErr != nil {
@@ -597,7 +597,7 @@ func postSlowly(t *testing.T, client *http.Client, url string, body io.Reader) (
 func TestEventCountsOnItsDayInTheCurrentZoneOfTheProject(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		request := startInMemory(t)
+		request := startInMemory(t, defaultRetention)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		create := func(zone string) string {
 			t.Helper()
@@ -633,7 +633,7 @@ func TestEventCountsOnItsDayInTheCurrentZoneOfTheProject(t *testing.T) {
 func TestDayBeginsWhenTheClockSkipsMidnight(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		request := startInMemory(t)
+		request := startInMemory(t, defaultRetention)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		create := func(zone string) string {
 			t.Helper()
