@@ -153,6 +153,7 @@ async function submit() {
         v-model:domains="domains"
         v-model:zone="zone"
         v-model:restricted="restricted"
+        :masked="masked"
         :saved-zone="deviceZone"
         :disabled="busy || uncertain"
       />

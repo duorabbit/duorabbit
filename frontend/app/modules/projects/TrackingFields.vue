@@ -1,56 +1,14 @@
 <script setup lang="ts">
 import { IconX } from '@tabler/icons-vue'
+import TimeZonePicker from './TimeZonePicker.vue'
 import { domainHost } from './domains'
 import { t } from '~/shared/i18n'
 import { AppField } from '~/shared/ui'
 
-const props = defineProps<{ savedZone: string; disabled: boolean }>()
+defineProps<{ savedZone: string; disabled: boolean; masked: boolean }>()
 const zone = defineModel<string>('zone', { required: true })
 const restricted = defineModel<boolean>('restricted', { required: true })
 const group = useId()
-const filter = ref('')
-const now = ref(new Date())
-const timer = window.setInterval(() => {
-  now.value = new Date()
-}, 15000)
-onBeforeUnmount(() => {
-  window.clearInterval(timer)
-})
-function local(timeZone: string) {
-  try {
-    const parts = new Intl.DateTimeFormat('en-GB', {
-      timeZone,
-      hour: '2-digit',
-      minute: '2-digit',
-      timeZoneName: 'longOffset',
-    }).formatToParts(now.value)
-    const part = (type: string) => parts.find((p) => p.type === type)?.value ?? ''
-    const offset = part('timeZoneName').slice(3) || '+00:00'
-    return { time: `${part('hour')}:${part('minute')}`, offset }
-  } catch {
-    return undefined
-  }
-}
-const clock = computed(() => local(zone.value))
-const query = computed(() => filter.value.trim().toLowerCase().replaceAll('_', ' '))
-const options = computed(() => {
-  const zones = new Set([
-    props.savedZone,
-    'UTC',
-    'Europe/Kyiv',
-    ...Intl.supportedValuesOf('timeZone'),
-  ])
-  const offset = query.value.match(/^(?:utc\s*)?([+-])(\d{1,2})(?::?(\d{2}))?$/)
-  const prefix = offset
-    ? String(offset[1]) + String(offset[2]).padStart(2, '0') + ':' + (offset[3] ?? '')
-    : ''
-  return [...zones].filter(
-    (z) =>
-      z &&
-      (z.toLowerCase().replaceAll('_', ' ').includes(query.value) ||
-        (prefix && local(z)?.offset.startsWith(prefix))),
-  )
-})
 const domains = defineModel<string[]>('domains', { required: true })
 const entry = defineModel<string>('entry', { required: true })
 const domainError = ref('')
@@ -134,32 +92,15 @@ defineExpose({ validate, reject, validDomains })
 </script>
 <template>
   <div class="grid min-w-0 gap-4">
-    <AppField
-      v-model="filter"
-      :disabled="disabled"
-      :label="t('projects.findZone')"
-      :placeholder="t('projects.zoneSearch')"
-      @keydown.enter.prevent
-    />
-    <AppField
+    <TimeZonePicker
+      v-if="!masked"
       ref="zoneField"
       v-model="zone"
-      :error="zoneError"
-      type="select"
+      :saved-zone="savedZone"
       :disabled="disabled"
-      :label="t('projects.zone')"
-      :hint="t('projects.midnight')"
-      @change="
-        filter = '';
-        zoneError = ''
-      "
-    >
-      <option v-for="item in options" :key="item" :value="item">{{ item }}</option>
-    </AppField>
-    <p v-if="!options.length" role="status">{{ t('projects.noZone') }}</p>
-    <p class="wrap-anywhere">
-      {{ zone }} <span v-if="clock">{{ t('projects.localClock', clock) }}</span>
-    </p>
+      :error="zoneError"
+      @update:model-value="zoneError = ''"
+    />
     <fieldset class="grid min-w-0 gap-2" :disabled="disabled">
       <legend class="mb-2 font-semibold">{{ t('projects.allowed') }}</legend>
       <label
