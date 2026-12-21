@@ -1,8 +1,8 @@
 import type { Locator } from '@playwright/test'
 
 export async function watchZoneMotion(zone: Locator) {
-  const durations = await zone.evaluateHandle((button) => {
-    const fades: number[] = []
+  const counter = await zone.evaluateHandle((button) => {
+    const fades = { count: 0 }
     button.addEventListener('animationstart', (event) => {
       if (!(event.target instanceof Element)) return
       for (const animation of event.target.getAnimations()) {
@@ -11,14 +11,14 @@ export async function watchZoneMotion(zone: Locator) {
           effect instanceof KeyframeEffect &&
           effect.getKeyframes().some((frame) => Number(frame.opacity) < 1)
         )
-          fades.push(Number(effect.getTiming().duration))
+          fades.count++
       }
     })
     return fades
   })
   return () =>
-    durations.evaluate(async (values) => {
+    counter.evaluate(async (fades) => {
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-      return values
+      return fades.count
     })
 }

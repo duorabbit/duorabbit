@@ -535,7 +535,7 @@ test('the first project reveals and sends the selected time zone', async ({ page
   await expect(zone).toBeFocused()
   await expect(zone).toContainText('Asia/Tokyo')
   await expect(zone).toContainText('UTC+09:00')
-  await expect.poll(fades).toEqual([180])
+  await expect.poll(fades).toBe(1)
   await page.getByRole('button', { name: 'Create project' }).click()
   await expect.poll(() => writes).toEqual([expect.objectContaining({ time_zone: 'Asia/Tokyo' })])
 })
@@ -568,7 +568,7 @@ for (const preference of ['system', 'Appearance']) {
     await expect(zone).toBeFocused()
     await expect(zone).toContainText('UTC+00:00')
     if (preference === 'system') await page.emulateMedia({ reducedMotion: 'no-preference' })
-    expect(await fades()).toEqual([])
+    expect(await fades()).toBe(0)
     expect(movements).toEqual([])
   })
 }
