@@ -10,7 +10,6 @@ import TrackingFields from './TrackingFields.vue'
 const props = defineProps<{ first: boolean; masked: boolean }>()
 const emit = defineEmits<{ cancel: []; created: [string] }>()
 const name = ref('')
-const description = ref('')
 const entry = ref('')
 const domains = ref<string[]>([])
 const restricted = ref(true)
@@ -34,7 +33,6 @@ const dirty = computed(
     !done.value &&
     !!(
       name.value ||
-      description.value ||
       entry.value ||
       domains.value.length ||
       !restricted.value ||
@@ -127,7 +125,6 @@ async function submit() {
     busy.value = false
     await nextTick()
     if (problem.code === 'invalid_name') await general.value?.reject('name')
-    else if (problem.code === 'invalid_description') await general.value?.reject('description')
     else if (problem.code) tracking.value.reject(problem.code)
     else {
       uncertain.value = !!problem.uncertain
@@ -145,18 +142,8 @@ async function submit() {
     <SetupSteps v-if="first" step="project" class="mb-6" />
     <h1>{{ t(first ? 'projects.first' : 'projects.new') }}</h1>
     <p class="mt-2 text-(--muted)">{{ t('projects.intro') }}</p>
-    <form
-      ref="form"
-      class="mt-8 grid gap-5 rounded-xl border border-(--line) p-5"
-      @submit.prevent="submit"
-    >
-      <h2>{{ t('projects.general') }}</h2>
-      <GeneralFields
-        ref="general"
-        v-model:name="name"
-        v-model:description="description"
-        :disabled="busy || uncertain"
-      />
+    <form ref="form" class="mt-8 grid gap-5" @submit.prevent="submit">
+      <GeneralFields ref="general" v-model:name="name" creating :disabled="busy || uncertain" />
       <TrackingFields
         ref="tracking"
         v-model:entry="entry"

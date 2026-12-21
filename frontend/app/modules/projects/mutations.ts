@@ -14,7 +14,6 @@ export function creationError(error: unknown) {
   if (error instanceof ApiError) {
     const code = error.code
     if (
-      code === 'invalid_description' ||
       code === 'invalid_name' ||
       code === 'invalid_time_zone' ||
       code === 'invalid_domain' ||

@@ -73,11 +73,8 @@ test('limits count Unicode code points and distinct host names before submitting
   await submit.click()
   await expect(name).toBeFocused()
   await name.fill('🐇'.repeat(100))
-  const description = page.getByLabel('Description')
-  await description.fill('🐇'.repeat(501))
-  await submit.click()
-  await expect(description).toBeFocused()
-  await description.fill('🐇'.repeat(500))
+  await expect(page.getByLabel('Description')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: /^(General|Tracking)$/ })).toHaveCount(0)
   for (const value of ['*.site.org', 'site.org:80', 'site.org.', hosts.join(',') + ',extra.org']) {
     await domains.fill(value)
     await submit.click()
@@ -90,14 +87,26 @@ test('limits count Unicode code points and distinct host names before submitting
   expect(writes).toEqual([
     {
       name: '🐇'.repeat(100),
-      description: '🐇'.repeat(500),
+      description: '',
       allowed_domains: hosts,
       time_zone: 'Europe/Paris',
     },
   ])
 })
 
-test('each server validation error reveals and focuses its field without clearing the draft', async ({
+test('a rejected description focuses the form error and keeps the draft', async ({ page }) => {
+  await openForm(page, (route) =>
+    route.fulfill({ status: 400, json: { code: 'invalid_description' } }),
+  )
+  await page.getByLabel('Project name').fill('Draft')
+  await page.getByLabel('Allow all domains').check()
+  await page.getByRole('button', { name: 'Create project' }).press('Enter')
+  await expect(page.getByRole('alert')).toHaveText('The server could not complete the request.')
+  await expect(page.getByRole('alert')).toBeFocused()
+  await expect(page.getByLabel('Project name')).toHaveValue('Draft')
+})
+
+test('each visible field validation error reveals and focuses its field without clearing the draft', async ({
   page,
 }) => {
   let code = ''
@@ -105,7 +114,6 @@ test('each server validation error reveals and focuses its field without clearin
   await page.getByLabel('Project name').fill('Draft')
   await page.getByLabel('Add domains').fill('site.org')
   for (const [failure, label, message] of [
-    ['invalid_description', 'Description', '500'],
     ['invalid_name', 'Project name', '100'],
     ['invalid_time_zone', 'Time zone', 'time zone'],
     ['invalid_domain', 'Add domains', 'host'],
@@ -166,10 +174,10 @@ test('an expired session on create returns to login', async ({ page }) => {
 
 test.describe('small touch screen', () => {
   test.use({ hasTouch: true, viewport: { width: 320, height: 568 }, colorScheme: 'dark' })
-  test('the expanded form fits and controls have room for touch', async ({ page }) => {
+  test('the creation form fits and controls have room for touch', async ({ page }) => {
     await openForm(page, (route) => route.abort())
-    await page.getByLabel('Description').fill('x'.repeat(500))
-    await expect(page.getByLabel('Description')).toBeVisible()
+    await page.getByLabel('Project name').fill('x'.repeat(100))
+    await expect(page.getByLabel('Description')).toHaveCount(0)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
     for (const target of await page
       .locator('form :is(input:not([type=radio]),select,textarea,button)')
