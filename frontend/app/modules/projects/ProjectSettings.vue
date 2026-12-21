@@ -118,7 +118,7 @@ async function save(overwrite = false) {
     return
   const expected = overwrite ? project.value : base.value
   if (!expected) return
-  const values = await general.value?.validate()
+  const values = general.value?.validate()
   if (!values) return
   if (!tracking.value?.validate()) return
   const saved = await update(expected, {

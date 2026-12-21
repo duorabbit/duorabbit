@@ -107,9 +107,9 @@ async function saveAndLeave() {
   finish(done.value && !props.masked)
 }
 async function submit() {
-  if (busy.value || uncertain.value || props.masked) return
+  if (done.value || busy.value || uncertain.value || props.masked) return
   message.value = ''
-  const values = await general.value?.validate()
+  const values = general.value?.validate()
   if (!values || !tracking.value?.validate()) return
   busy.value = true
   try {
@@ -128,7 +128,7 @@ async function submit() {
     await nextTick()
     if (problem.code === 'invalid_name') await general.value?.reject('name')
     else if (problem.code === 'invalid_description') await general.value?.reject('description')
-    else if (problem.code) tracking.value?.reject(problem.code)
+    else if (problem.code) tracking.value.reject(problem.code)
     else {
       uncertain.value = !!problem.uncertain
       message.value = t(problem.message)

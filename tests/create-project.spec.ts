@@ -311,3 +311,19 @@ for (const failure of ['timeout', 'server error'] as const) {
     expect(writes).toBe(1)
   })
 }
+
+test('simultaneous submissions only create one project', async ({ page }) => {
+  let posts = 0
+  await openForm(page, async (route) => {
+    posts++
+    await route.fulfill({ status: 201, json: project })
+  })
+  await page.getByLabel('Project name').fill('Saved')
+  await page.getByLabel('Add domains').fill('example.org')
+  await page.locator('form').evaluate((form: HTMLFormElement) => {
+    form.requestSubmit()
+    form.requestSubmit()
+  })
+  await expect(page).toHaveURL('/projects/' + project.id + '/settings')
+  expect(posts).toBe(1)
+})

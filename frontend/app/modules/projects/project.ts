@@ -17,7 +17,7 @@ export function isProject(project: Project | null | undefined): project is Proje
 }
 
 export interface GeneralControls {
-  validate(): Promise<{ name: string; description: string } | void>
+  validate(): { name: string; description: string } | undefined
   reject(field: 'name' | 'description'): Promise<void>
 }
 export interface TrackingControls {

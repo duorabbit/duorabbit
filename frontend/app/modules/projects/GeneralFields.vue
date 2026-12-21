@@ -11,7 +11,7 @@ const descriptionError = ref('')
 function trimSpace(value: string) {
   return value.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '')
 }
-async function validate() {
+function validate() {
   const title = trimSpace(name.value)
   const notes = description.value.replaceAll('\r\n', '\n')
   const text = trimSpace(notes)
@@ -23,9 +23,11 @@ async function validate() {
     Array.from(text).length > 500 || /\p{Cc}/u.test(notes.replace(/[\n\t]/g, ''))
       ? t('projects.invalidDescription')
       : ''
-  await nextTick()
-  if (nameError.value) return nameField.value?.focus()
-  if (descriptionError.value) return descriptionField.value?.focus()
+  if (nameError.value || descriptionError.value) {
+    if (nameError.value) nameField.value?.focus()
+    else descriptionField.value?.focus()
+    return
+  }
   return { name: title, description: text }
 }
 async function reject(field: 'name' | 'description') {
