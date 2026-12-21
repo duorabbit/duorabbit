@@ -121,6 +121,9 @@ of the project. The server drops the events over a limit without an error, and t
 before. During an attack a part of the real views of the project is lost too. The server cannot tell made-up
 events that come from many addresses from real ones, but you can block an address in your own proxy.
 
+With the default limit and the longest addresses of pages, an attack on one project takes up to about 1.2 GB of
+the disk a day, and as much for each other project under attack. Ordinary events take a small part of that.
+
 Once an hour and when it stops, the server logs how many events it dropped, if any, as `over_client_limit` for the
 limit of an address and `over_project_limit` for that of a project. Without an attack, many events in
 `over_client_limit` mean that a proxy is missing in `TRUSTED_PROXIES`, so that all its visitors share the limit of
