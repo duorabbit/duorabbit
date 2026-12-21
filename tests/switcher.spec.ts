@@ -100,3 +100,34 @@ test('access masking closes private search and Appearance leaves the shortcut in
   await page.keyboard.press('Control+k')
   await expect(menu).toHaveCount(0)
 })
+
+test('removed projects leave history even after restoration and creation works from settings', async ({
+  page,
+}) => {
+  const path = '/projects/' + site(4).id + '/settings'
+  await page.goto(path)
+  await expect(page.getByRole('heading', { name: 'Site 4' })).toBeVisible()
+  await page.route(
+    '/api/projects',
+    (route) =>
+      route.fulfill({ json: [site(5), { ...site(4), delete_at: '2028-12-27T09:30:00Z' }] }),
+    { times: 1 },
+  )
+  await page.goto('/projects')
+  await page.getByRole('button', { name: 'Switch project' }).click()
+  const menu = page.getByRole('dialog')
+  await menu.getByRole('searchbox').fill('Site 4')
+  await expect(menu.getByText('No matching projects')).toBeVisible()
+  await page.reload()
+  await page.getByRole('button', { name: 'Switch project' }).click()
+  await expect(menu.getByText('Recent projects')).toHaveCount(0)
+  await menu.getByRole('searchbox').fill('Site 4')
+  await menu
+    .getByRole('button', { name: /Site 4 / })
+    .first()
+    .click()
+  await expect(page).toHaveURL(path)
+  await page.getByRole('button', { name: /Switch project/ }).click()
+  await menu.getByRole('button', { name: 'Create project' }).click()
+  await expect(page.getByLabel('Project name')).toBeVisible()
+})
