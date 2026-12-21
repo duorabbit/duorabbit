@@ -384,6 +384,13 @@ test('a fresh login forgets the last choice but honors a settings bookmark', asy
     await page.getByLabel('Password', { exact: true }).fill(' keep spaces ')
     await page.getByRole('button', { name: 'Sign in' }).click()
     await expect(page).toHaveURL(path === '/' ? '/projects' : settings)
+    if (path === '/') {
+      await page.getByRole('button', { name: 'Switch project' }).click()
+      const palette = page.getByRole('dialog', { name: 'Switch project' })
+      await expect(palette).toBeVisible()
+      await expect(palette.getByText('Recent projects')).toHaveCount(0)
+      await page.keyboard.press('Escape')
+    }
   }
 })
 
