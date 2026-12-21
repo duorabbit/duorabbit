@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { IconCheck, IconArrowLeft, IconPalette } from '@tabler/icons-vue'
-import { t, formatNumber } from '~/shared/i18n'
+import { t, formatNumber, dateRangeParts, formatPercent } from '~/shared/i18n'
 import { useAppearance, themes, accents } from './theme'
+import TypographySettings from './TypographySettings.vue'
 defineProps<{ returnTo: string }>()
 const store = useAppearance()
 const router = useRouter()
+const dates = dateRangeParts(Date.UTC(2026, 11, 1), Date.UTC(2026, 11, 7))
 </script>
 <template>
   <div class="settings">
@@ -70,6 +72,7 @@ const router = useRouter()
             </div>
             <p class="mt-2">{{ t(`settings.${store.accent}`) }}</p>
           </fieldset>
+          <TypographySettings />
           <button class="border border-(--line)" @click="store.reset">
             {{ t('settings.reset') }}
           </button>
@@ -80,7 +83,17 @@ const router = useRouter()
             <span>{{ t('settings.sample') }}</span>
           </figcaption>
           <div class="example">
-            <p>{{ t('settings.visitors') }}</p>
+            <p class="flex flex-wrap justify-between gap-1">
+              <span>{{ t('settings.visitors') }}</span>
+              <span
+                ><span
+                  v-for="(part, index) in dates"
+                  :key="index"
+                  :class="{ numeric: part.type === 'day' }"
+                  >{{ part.value }}</span
+                ></span
+              >
+            </p>
             <strong class="text-3xl">{{ formatNumber(24863) }}</strong>
             <svg viewBox="0 0 300 90" class="my-4 w-full" aria-hidden="true">
               <path d="M0 20H300M0 45H300M0 70H300" stroke="var(--line)" />
@@ -92,11 +105,14 @@ const router = useRouter()
               />
             </svg>
             <div
-              v-for="(count, key) in { google: 9050, direct: 6286, github: 2117 }"
+              v-for="(count, key) in { google: 9050, direct: 6286, github: 2117, social: 1382 }"
               :key="key"
-              class="flex justify-between py-2 border-t border-(--line)"
+              class="flex justify-between gap-3 py-2 border-t border-(--line)"
             >
-              {{ t(`settings.${key}`) }}<b>{{ formatNumber(count) }}</b>
+              <span>{{ t(`settings.${key}`) }}</span><b>{{ formatNumber(count) }}</b>
+            </div>
+            <div class="flex justify-between gap-3 py-2 border-t border-(--line)">
+              <span>{{ t('settings.bounce') }}</span><b>{{ formatPercent(0.382) }}</b>
             </div>
           </div>
         </figure>
@@ -187,7 +203,12 @@ nav {
   border-radius: 14px;
   background: var(--field);
   margin-top: 14px;
-  font-variant-numeric: tabular-nums;
+  font-family: var(--chart-labels);
+}
+.example :is(strong, b, .numeric) {
+  white-space: nowrap;
+  font-family: var(--chart-numbers);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 p,
 figcaption span {
