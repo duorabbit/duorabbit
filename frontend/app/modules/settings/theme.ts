@@ -26,6 +26,9 @@ const families = {
 function family(font: keyof typeof families | 'system') {
   return font === 'system' ? 'system-ui' : `"${families[font]} Variable", system-ui`
 }
+export const sidebarOptions = ['classic', 'floating'] as const
+export const densityOptions = ['comfortable', 'compact'] as const
+export const motionOptions = ['system', 'on'] as const
 type Theme = (typeof themes)[number]
 type Accent = (typeof accents)[number]
 
@@ -80,12 +83,30 @@ export const useAppearance = defineStore('appearance', () => {
     accent.value = value
     persist('accent', value)
   }
+  const sidebar = ref(preference('sidebar', sidebarOptions))
+  function setSidebar(value: (typeof sidebarOptions)[number]) {
+    sidebar.value = value
+    persist('sidebar', value)
+  }
+  const density = ref(preference('density', densityOptions))
+  function setDensity(value: (typeof densityOptions)[number]) {
+    density.value = value
+    persist('density', value)
+  }
+  const motion = ref(preference('motion', motionOptions))
+  function setMotion(value: (typeof motionOptions)[number]) {
+    motion.value = value
+    persist('motion', value)
+  }
   function reset() {
     font.value = 'geist'
     labelMode.value = 'font'
     numberMode.value = 'auto'
     select('system')
     setAccent('teal')
+    setMotion('system')
+    setDensity('comfortable')
+    setSidebar('classic')
   }
   return {
     font,
@@ -95,6 +116,12 @@ export const useAppearance = defineStore('appearance', () => {
     numbers,
     typography,
     choice,
+    motion,
+    setMotion,
+    density,
+    setDensity,
+    sidebar,
+    setSidebar,
     accent,
     select,
     setAccent,
