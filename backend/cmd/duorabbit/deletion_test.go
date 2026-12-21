@@ -103,7 +103,7 @@ func TestProjectRestoredDuringAnEraseStays(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		var log bytes.Buffer
-		request, data := startWithStorage(t, &log)
+		request, data := startWithStorage(t, &log, 730)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		id := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
 		request("DELETE", "/api/projects/"+id, "", session)
@@ -133,7 +133,7 @@ func TestFailedEraseIsRepeatedAfterAnHour(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		var log bytes.Buffer
-		request, data := startWithStorage(t, &log)
+		request, data := startWithStorage(t, &log, 730)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		id := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
 		request("DELETE", "/api/projects/"+id, "", session)
@@ -157,7 +157,8 @@ func TestFailedEraseIsRepeatedAfterAnHour(t *testing.T) {
 		// The events go on without the projects, and they need the list of them too.
 		const failed = `level=ERROR msg="could not erase the projects that are due" ` +
 			`error="erase the due projects: SQL logic error: no such table: projects (1)"` + "\n" +
-			`level=ERROR msg="could not erase the events of projects that are gone"` + "\n"
+			`level=ERROR msg="could not erase the events of projects that are gone"` + "\n" +
+			`level=ERROR msg="could not erase the events that outlived their retention"` + "\n"
 		if got := withoutRequests(log.String()); got != failed+erasedOne {
 			t.Errorf("the log is\n%s\nwant\n%s", got, failed+erasedOne)
 		}
@@ -227,7 +228,7 @@ func stopDuringErase(t *testing.T, fail bool) stoppedErase {
 	}
 	blocking := holdWrites(t, data.sqlite)
 	log := slowLog{t: t, data: data, lines: ""}
-	s := serveInMemory(t, data, &log, http.NotFound)
+	s := serveInMemory(t, data, &log, http.NotFound, 730)
 
 	time.Sleep(time.Second)             // the erase waits for 5 seconds at most
 	signaled := time.Now()              //nolint:forbidigo // the test is about the time of the stop
@@ -276,7 +277,7 @@ func TestEraseDoesNotDelayTheStart(t *testing.T) {
 			t.Fatal(err)
 		}
 		blocking := holdWrites(t, data.sqlite)
-		s := serveInMemory(t, data, io.Discard, http.NotFound)
+		s := serveInMemory(t, data, io.Discard, http.NotFound, 730)
 		asked := time.Now() //nolint:forbidigo // the test is about the time of the start
 		status, _, err := fetch(t.Context(), s.client, "http://duorabbit/livez")
 		if status != http.StatusOK || err != nil {
@@ -352,7 +353,7 @@ func TestEventsLeftByAnEraseGoWithinAnHour(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		var log bytes.Buffer
-		request, data := startWithStorage(t, &log)
+		request, data := startWithStorage(t, &log, 730)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		id := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
 		wantAccepted(t, request("POST", "/api/event", pageview(id, "https://example.com/"), asScript()))
@@ -407,7 +408,7 @@ func TestRestoredProjectHasItsEarlierEvents(t *testing.T) {
 func TestDeletedProjectTakesItsEventsAfter7Days(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		request, data := startWithStorage(t, io.Discard)
+		request, data := startWithStorage(t, io.Discard, 730)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		gone := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
 		other := idOf(t, request("POST", "/api/projects", aShop().json(""), session))

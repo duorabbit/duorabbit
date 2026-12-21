@@ -497,7 +497,7 @@ func serveTestRoute(t *testing.T, route http.HandlerFunc) (url string, stop func
 	}
 	var log bytes.Buffer
 	logger := newLogger(config{HTTPAddr: "", DataDir: "", LogFormat: "json", LogLevel: "debug", TrustedProxies: nil}, &log)
-	cancel, stopped := startWithTestRoute(t, listener, logger, data, route)
+	cancel, stopped := startWithTestRoute(t, listener, logger, data, route, 730)
 	stop = sync.OnceValue(func() string {
 		cancel()
 		if err := <-stopped; err != nil {

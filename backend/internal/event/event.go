@@ -49,6 +49,7 @@ type Service struct {
 	duckdb   *sql.DB
 	salts    *queries.Queries
 	projects *project.Service
+	keepDays int // whole days before today whose events stay
 	logger   *slog.Logger
 
 	mu        sync.Mutex
@@ -73,12 +74,13 @@ type pageview struct {
 }
 
 // New needs DuckDB and SQLite with the schemas of the package migrations. Write has to run for the events to reach
-// DuckDB.
-func New(duckdb, sqlite *sql.DB, projects *project.Service, logger *slog.Logger) *Service {
+// DuckDB. EraseOutlived keeps the events of today and of retentionDays whole days before it.
+func New(duckdb, sqlite *sql.DB, projects *project.Service, retentionDays int, logger *slog.Logger) *Service {
 	return &Service{
 		duckdb:    duckdb,
 		salts:     queries.New(sqlite),
 		projects:  projects,
+		keepDays:  retentionDays,
 		logger:    logger,
 		mu:        sync.Mutex{},
 		buffer:    nil,
@@ -456,6 +458,40 @@ func (s *Service) EraseLost(ctx context.Context, now time.Time) (int64, error) {
 		return 0, fmt.Errorf("count the erased events: %w", err)
 	}
 	return count, nil
+}
+
+// EraseOutlived erases the events that came before the retention of their project began at now, and returns how many.
+// The retention begins with the day that is retentionDays before today in the current zone of the project, also of one
+// that waits for its erase. A project whose zone does not load or whose events fail to go is left for the next time,
+// and the others go on.
+func (s *Service) EraseOutlived(ctx context.Context, now time.Time) (int64, error) {
+	projects, err := s.projects.List(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("list the projects: %w", err)
+	}
+	var erased int64
+	var failures []error
+	for _, p := range projects {
+		zone, zoneErr := time.LoadLocation(p.TimeZone)
+		if zoneErr != nil {
+			failures = append(failures, fmt.Errorf("load the time zone: %w", zoneErr))
+			continue
+		}
+		begins := startOfDay(date(now.In(zone)).AddDate(0, 0, -s.keepDays), zone)
+		// One statement for each project: with constants DuckDB skips the blocks of later events by their minimum.
+		result, execErr := s.duckdb.ExecContext(ctx, "DELETE FROM events WHERE project_id = ? AND time < ?", p.ID, begins)
+		if execErr != nil {
+			failures = append(failures, fmt.Errorf("erase the events: %w", execErr))
+			continue
+		}
+		count, countErr := result.RowsAffected()
+		if countErr != nil {
+			failures = append(failures, fmt.Errorf("count the erased events: %w", countErr))
+			continue
+		}
+		erased += count
+	}
+	return erased, errors.Join(failures...)
 }
 
 // Day has the counts of one day.

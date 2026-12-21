@@ -182,7 +182,7 @@ func TestSaltOutlivesARestart(t *testing.T) {
 func TestEventsAtOnceShareOneSalt(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		request, data := startWithStorage(t, io.Discard)
+		request, data := startWithStorage(t, io.Discard, 730)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		id := createInMemory(t, request, session, "UTC")
 		blocking := holdWrites(t, data.sqlite)
@@ -238,7 +238,7 @@ func TestEndedSaltIsGoneAnHourAfterMidnight(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		var log bytes.Buffer
-		request, data := startWithStorage(t, &log)
+		request, data := startWithStorage(t, &log, 730)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		// Midnight there comes between two cleanups.
 		id := createInMemory(t, request, session, "Asia/Kolkata")
