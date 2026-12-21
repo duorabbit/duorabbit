@@ -50,7 +50,11 @@ function leave() {
 }
 defineExpose({ dirty, leave })
 const removeGuard = router.beforeEach((to) => {
-  if (to.path === '/projects/new' || (to.name === 'settings-appearance' && !busy.value)) return true
+  if (
+    to.path === '/projects/new' ||
+    ((to.name === 'settings-appearance' || to.name === 'settings-account') && !busy.value)
+  )
+    return true
   return leave()
 })
 function beforeUnload(event: BeforeUnloadEvent) {

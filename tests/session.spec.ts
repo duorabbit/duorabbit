@@ -508,6 +508,8 @@ test('profile changes theme and allows cancelling sign out with the keyboard', a
   const dialog = page.getByRole('dialog', { name: 'Profile' })
   await expect(dialog).toContainText(owner)
   const theme = dialog.getByRole('button', { name: 'Theme System' })
+  await expect(dialog.getByRole('link', { name: 'Account' })).toBeFocused()
+  await page.keyboard.press('ArrowDown')
   await expect(dialog.getByRole('link', { name: 'Settings' })).toBeFocused()
   await page.keyboard.press('ArrowDown')
   await expect(theme).toBeFocused()

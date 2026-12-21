@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { IconCheck, IconArrowLeft, IconPalette } from '@tabler/icons-vue'
+import { IconCheck } from '@tabler/icons-vue'
 import { t, formatNumber, dateRangeParts, formatPercent } from '~/shared/i18n'
 import TypographySettings from './TypographySettings.vue'
 import {
@@ -11,142 +11,122 @@ import {
   accents,
 } from './theme'
 import LayoutOption from './LayoutOption.vue'
+import PersonalSettings from './PersonalSettings.vue'
 defineProps<{ returnTo: string }>()
 const store = useAppearance()
-const router = useRouter()
 const dates = dateRangeParts(Date.UTC(2026, 11, 1), Date.UTC(2026, 11, 7))
 </script>
 <template>
-  <div class="settings">
-    <nav class="sidebar" :aria-label="t('settings.title')">
-      <a
-        :href="returnTo || '/'"
-        class="flex items-center gap-2 min-h-11"
-        @click.prevent="returnTo ? router.back() : router.replace('/')"
-        ><IconArrowLeft aria-hidden="true" />{{ t('settings.back') }}</a
-      >
-      <div class="hidden md:block">
-        <h2 class="mt-5">{{ t('settings.title') }}</h2>
-        <p class="mt-7 mb-2 text-xs uppercase">{{ t('settings.personal') }}</p>
-        <NuxtLink
-          to="/settings/appearance"
-          aria-current="page"
-          class="current flex items-center gap-2 rounded-lg p-3"
-          ><IconPalette aria-hidden="true" />{{ t('settings.appearance') }}</NuxtLink
-        >
-      </div>
-    </nav>
-    <section class="mx-auto w-full max-w-[1150px] p-4 md:p-8">
-      <h1>{{ t('settings.appearance') }}</h1>
-      <p class="mt-2">{{ t('settings.local') }}</p>
-      <div class="studio">
-        <div>
-          <fieldset>
-            <legend>{{ t('settings.theme') }}</legend>
-            <div class="grid grid-cols-3 gap-1">
-              <label v-for="theme in themes" :key="theme">
-                <input
-                  type="radio"
-                  name="theme"
-                  class="absolute inset-0 cursor-pointer opacity-0"
-                  :checked="theme === store.choice"
-                  @change="store.select(theme)"
-                />
-                <span class="mini" :class="theme"></span>
-                <span class="flex items-center gap-1"
-                  ><IconCheck v-if="theme === store.choice" aria-hidden="true" />{{
-                    t(`settings.${theme}`)
-                  }}</span
-                >
-              </label>
-            </div>
-          </fieldset>
-          <fieldset class="my-6">
-            <legend>{{ t('settings.accent') }}</legend>
-            <div class="flex flex-wrap gap-1">
-              <label v-for="accent in accents" :key="accent" :title="t(`settings.${accent}`)">
-                <input
-                  type="radio"
-                  name="accent"
-                  class="absolute inset-0 cursor-pointer opacity-0"
-                  :aria-label="t(`settings.${accent}`)"
-                  :checked="accent === store.accent"
-                  @change="store.setAccent(accent)"
-                />
-                <span class="tone" :class="`accent-${accent}`"
-                  ><IconCheck v-if="accent === store.accent" aria-hidden="true"
-                /></span>
-              </label>
-            </div>
-            <p class="mt-2">{{ t(`settings.${store.accent}`) }}</p>
-          </fieldset>
-          <TypographySettings />
-          <LayoutOption
-            name="sidebar"
-            :options="sidebarOptions"
-            :selected="store.sidebar"
-            @select="store.setSidebar"
-          />
-          <LayoutOption
-            name="density"
-            :options="densityOptions"
-            :selected="store.density"
-            @select="store.setDensity"
-          />
-          <LayoutOption
-            name="motion"
-            :options="motionOptions"
-            :selected="store.motion"
-            @select="store.setMotion"
-          />
-          <button class="border border-(--line)" @click="store.reset">
-            {{ t('settings.reset') }}
-          </button>
-        </div>
-        <figure>
-          <figcaption class="flex justify-between items-center">
-            <h2>{{ t('settings.preview') }}</h2>
-            <span>{{ t('settings.sample') }}</span>
-          </figcaption>
-          <div class="example">
-            <p class="flex flex-wrap justify-between gap-1">
-              <span>{{ t('settings.visitors') }}</span>
-              <span
-                ><span
-                  v-for="(part, index) in dates"
-                  :key="index"
-                  :class="{ numeric: part.type === 'day' }"
-                  >{{ part.value }}</span
-                ></span
-              >
-            </p>
-            <strong class="text-3xl">{{ formatNumber(24863) }}</strong>
-            <svg viewBox="0 0 300 90" class="my-4 w-full" aria-hidden="true">
-              <path d="M0 20H300M0 45H300M0 70H300" stroke="var(--line)" />
-              <path
-                d="M0 70L25 55 50 62 75 35 100 42 125 26 150 48 175 38 200 44 225 17 250 28 275 22 300 6"
-                stroke="var(--accent)"
-                stroke-width="3"
-                fill="none"
+  <PersonalSettings :return-to="returnTo">
+    <h1>{{ t('settings.appearance') }}</h1>
+    <p class="mt-2">{{ t('settings.local') }}</p>
+    <div class="studio">
+      <div>
+        <fieldset>
+          <legend>{{ t('settings.theme') }}</legend>
+          <div class="grid grid-cols-3 gap-1">
+            <label v-for="theme in themes" :key="theme">
+              <input
+                type="radio"
+                name="theme"
+                class="absolute inset-0 cursor-pointer opacity-0"
+                :checked="theme === store.choice"
+                @change="store.select(theme)"
               />
-            </svg>
-            <div
-              v-for="(count, key) in { google: 9050, direct: 6286, github: 2117, social: 1382 }"
-              :key="key"
-              class="flex justify-between gap-3 py-[var(--preview-padding,8px)] border-t border-(--line)"
-            >
-              <span>{{ t(`settings.${key}`) }}</span><b>{{ formatNumber(count) }}</b>
-            </div>
-            <div
-              class="flex justify-between gap-3 py-[var(--preview-padding,8px)] border-t border-(--line)"
-            >
-              <span>{{ t('settings.bounce') }}</span><b>{{ formatPercent(0.382) }}</b>
-            </div>
+              <span class="mini" :class="theme"></span>
+              <span class="flex items-center gap-1"
+                ><IconCheck v-if="theme === store.choice" aria-hidden="true" />{{
+                  t(`settings.${theme}`)
+                }}</span
+              >
+            </label>
           </div>
-        </figure>
+        </fieldset>
+        <fieldset class="my-6">
+          <legend>{{ t('settings.accent') }}</legend>
+          <div class="flex flex-wrap gap-1">
+            <label v-for="accent in accents" :key="accent" :title="t(`settings.${accent}`)">
+              <input
+                type="radio"
+                name="accent"
+                class="absolute inset-0 cursor-pointer opacity-0"
+                :aria-label="t(`settings.${accent}`)"
+                :checked="accent === store.accent"
+                @change="store.setAccent(accent)"
+              />
+              <span class="tone" :class="`accent-${accent}`"
+                ><IconCheck v-if="accent === store.accent" aria-hidden="true"
+              /></span>
+            </label>
+          </div>
+          <p class="mt-2">{{ t(`settings.${store.accent}`) }}</p>
+        </fieldset>
+        <TypographySettings />
+        <LayoutOption
+          name="sidebar"
+          :options="sidebarOptions"
+          :selected="store.sidebar"
+          @select="store.setSidebar"
+        />
+        <LayoutOption
+          name="density"
+          :options="densityOptions"
+          :selected="store.density"
+          @select="store.setDensity"
+        />
+        <LayoutOption
+          name="motion"
+          :options="motionOptions"
+          :selected="store.motion"
+          @select="store.setMotion"
+        />
+        <button class="border border-(--line)" @click="store.reset">
+          {{ t('settings.reset') }}
+        </button>
       </div>
-    </section>
-  </div>
+      <figure>
+        <figcaption class="flex justify-between items-center">
+          <h2>{{ t('settings.preview') }}</h2>
+          <span>{{ t('settings.sample') }}</span>
+        </figcaption>
+        <div class="example">
+          <p class="flex flex-wrap justify-between gap-1">
+            <span>{{ t('settings.visitors') }}</span>
+            <span
+              ><span
+                v-for="(part, index) in dates"
+                :key="index"
+                :class="{ numeric: part.type === 'day' }"
+                >{{ part.value }}</span
+              ></span
+            >
+          </p>
+          <strong class="text-3xl">{{ formatNumber(24863) }}</strong>
+          <svg viewBox="0 0 300 90" class="my-4 w-full" aria-hidden="true">
+            <path d="M0 20H300M0 45H300M0 70H300" stroke="var(--line)" />
+            <path
+              d="M0 70L25 55 50 62 75 35 100 42 125 26 150 48 175 38 200 44 225 17 250 28 275 22 300 6"
+              stroke="var(--accent)"
+              stroke-width="3"
+              fill="none"
+            />
+          </svg>
+          <div
+            v-for="(count, key) in { google: 9050, direct: 6286, github: 2117, social: 1382 }"
+            :key="key"
+            class="flex justify-between gap-3 py-[var(--preview-padding,8px)] border-t border-(--line)"
+          >
+            <span>{{ t(`settings.${key}`) }}</span><b>{{ formatNumber(count) }}</b>
+          </div>
+          <div
+            class="flex justify-between gap-3 py-[var(--preview-padding,8px)] border-t border-(--line)"
+          >
+            <span>{{ t('settings.bounce') }}</span><b>{{ formatPercent(0.382) }}</b>
+          </div>
+        </div>
+      </figure>
+    </div>
+  </PersonalSettings>
 </template>
 <style scoped>
 legend {
@@ -208,17 +188,6 @@ label:has(:focus-visible) {
   color: var(--on-accent);
 }
 
-nav {
-  background: var(--field);
-  padding: 10px 18px;
-  position: sticky;
-  top: 0;
-  z-index: 1;
-}
-.current {
-  background: color-mix(in srgb, var(--accent) 9%, transparent);
-  color: var(--accent-text);
-}
 .studio {
   display: flex;
   flex-direction: column-reverse;
@@ -241,17 +210,6 @@ nav {
 p,
 figcaption span {
   color: var(--muted);
-}
-@media (min-width: 768px) {
-  .settings {
-    display: grid;
-    grid-template-columns: clamp(196px, 20vw, 248px) 1fr;
-  }
-  nav {
-    top: var(--sidebar-gap, 0px);
-    height: calc(100dvh - 2 * var(--sidebar-gap, 0px));
-    border-right: 1px solid var(--line);
-  }
 }
 @media (min-width: 920px) {
   .studio {
