@@ -1,5 +1,6 @@
+import { setHidden } from './visibility'
 import { watchZoneMotion } from './zone-motion'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 
 const owner = 'owner@example.org'
 const expired = { status: 401, json: { code: 'unauthenticated' } }
@@ -299,14 +300,6 @@ for (const width of [320, 1280]) {
   })
 }
 
-// Headless Chromium keeps every tab visible.
-async function setHidden(page: Page, hidden: boolean) {
-  await page.evaluate((value) => {
-    Object.defineProperty(document, 'hidden', { configurable: true, value })
-    document.dispatchEvent(new Event('visibilitychange'))
-  }, hidden)
-}
-
 for (const width of [320, 1280]) {
   test(`returning offline waits for manual access recovery before refreshing stale data at ${String(width)}px`, async ({
     page,
@@ -583,6 +576,11 @@ test.describe('time zone on a phone', () => {
     await zone.tap()
     await expect(search).toHaveValue('')
     await search.fill('London')
+    await page.getByRole('option', { name: /Europe\/London/ }).tap()
+    await expect(zone).toContainText('Europe/London')
+    await expect.poll(fades).toBe(2)
+    await zone.tap()
+    await search.fill('Tokyo')
     const other = await context.newPage()
     await other.route('/api/projects', (route) => route.fulfill(expired))
     await other.goto('/')

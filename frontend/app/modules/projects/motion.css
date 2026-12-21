@@ -1,0 +1,6 @@
+@keyframes project-appear {
+  from {
+    opacity: 0;
+    transform: translateY(9px);
+  }
+}

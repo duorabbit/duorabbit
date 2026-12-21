@@ -209,13 +209,7 @@ async function submit() {
 
 <style scoped>
 .project-enter-active {
-  animation: appear 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-@keyframes appear {
-  from {
-    opacity: 0;
-    transform: translateY(9px);
-  }
+  animation: project-appear 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .workspace-form {
   width: min(500px, 100% - 44px);

@@ -571,6 +571,7 @@ for (const preference of ['system', 'Appearance']) {
     if (preference === 'system') await page.emulateMedia({ reducedMotion: 'no-preference' })
     expect(await fades()).toBe(0)
     expect(movements).toEqual([])
+    if (preference === 'system') await page.emulateMedia({ reducedMotion: 'reduce' })
     await exerciseDomains(page, true)
   })
 }

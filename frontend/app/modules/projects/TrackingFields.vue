@@ -183,12 +183,6 @@ input:checked::after {
   opacity: 0;
 }
 .host-enter-active {
-  animation: appear 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-@keyframes appear {
-  from {
-    opacity: 0;
-    transform: translateY(9px);
-  }
+  animation: project-appear 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 </style>

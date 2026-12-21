@@ -1,3 +1,4 @@
+import { setHidden } from './visibility'
 import { exerciseDomains } from './domain-controls'
 import { expect, test, type Page, type Route } from '@playwright/test'
 
@@ -162,7 +163,7 @@ test('offline submission is never queued and a lost response offers only a list 
   const creating = page.getByRole('button', { name: 'Creating…', exact: true })
   await expect(creating).toBeDisabled()
   await expect(creating).toHaveAttribute('aria-busy', 'true')
-  await expect(creating.locator('svg[aria-hidden="true"]')).toBeVisible()
+  await expect(creating.locator('[aria-hidden="true"]')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Cancel' })).toBeDisabled()
   release.resolve(undefined)
   await expect(page.getByRole('alert')).toContainText('Check')
@@ -358,7 +359,7 @@ for (const motion of ['normal', 'system', 'Appearance']) {
     })
     await page.getByLabel('Project name').fill('Saved')
     await page.getByRole('button', { name: 'Create project' }).click()
-    const spinner = page.getByRole('button', { name: 'Creating…' }).locator('svg')
+    const spinner = page.getByRole('button', { name: 'Creating…' }).locator('[aria-hidden="true"]')
     await expect(spinner).toBeVisible()
     expect(await spinner.evaluate((icon) => icon.getAnimations().length)).toBe(
       motion === 'normal' ? 1 : 0,
@@ -369,14 +370,15 @@ for (const motion of ['normal', 'system', 'Appearance']) {
     await page.exposeFunction('recordCheck', () => starts++)
     await page.evaluate(() => {
       document.addEventListener('animationstart', (event) => {
-        if (event.target instanceof SVGElement && event.target.closest('[role="status"]'))
+        const icons = document.querySelectorAll('[role="status"] [aria-hidden="true"]')
+        if (Array.from(icons).some((icon) => event.composedPath().includes(icon)))
           (window as Window & typeof globalThis & { recordCheck(): void }).recordCheck()
       })
     })
     release.resolve(undefined)
     await expect(page).toHaveURL('/projects/' + project.id + '/settings')
     await expect(status).toHaveText('Project created')
-    const check = status.locator('svg[aria-hidden="true"]')
+    const check = status.locator('[aria-hidden="true"]')
     await expect(check).toBeVisible()
     const expected = motion === 'normal' ? 1 : 0
     await expect.poll(() => starts).toBe(expected)
@@ -384,10 +386,7 @@ for (const motion of ['normal', 'system', 'Appearance']) {
       await Promise.all(icon.getAnimations().map((animation) => animation.finished))
     })
     for (const hidden of [true, false]) {
-      await page.evaluate((value) => {
-        Object.defineProperty(document, 'hidden', { configurable: true, value })
-        document.dispatchEvent(new Event('visibilitychange'))
-      }, hidden)
+      await setHidden(page, hidden)
       await expect(status).toBeVisible({ visible: !hidden })
     }
     await expect(check).toBeVisible()

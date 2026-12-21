@@ -3,8 +3,10 @@ import type { Locator } from '@playwright/test'
 export async function watchZoneMotion(zone: Locator) {
   const counter = await zone.evaluateHandle((button) => {
     const fades = { count: 0 }
-    button.addEventListener('animationstart', (event) => {
+    const label = button.closest('button')?.labels[0]?.textContent
+    document.addEventListener('animationstart', (event) => {
       if (!(event.target instanceof Element)) return
+      if (!label || event.target.closest('button')?.labels[0]?.textContent !== label) return
       for (const animation of event.target.getAnimations()) {
         const effect = animation.effect
         if (
