@@ -173,7 +173,7 @@ const matches = computed(() => {
   display: grid;
   place-items: center;
   background: color-mix(in srgb, var(--accent) 12%, transparent);
-  color: var(--accent);
+  color: var(--accent-text);
   width: 50px;
   height: 50px;
   border-radius: 13px;

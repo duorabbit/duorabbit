@@ -86,10 +86,12 @@ function shortcut(event: KeyboardEvent) {
     toggle()
   }
 }
-onMounted(() => {
+onActivated(() => {
+  resize()
   window.addEventListener('keydown', shortcut)
 })
-onUnmounted(() => {
+onDeactivated(() => {
+  profile.value = false
   window.removeEventListener('keydown', shortcut)
 })
 </script>
@@ -162,6 +164,12 @@ onUnmounted(() => {
         </div>
         <p class="my-2 text-sm">{{ t('settings.theme') }}</p>
         <slot name="theme" />
+        <NuxtLink
+          class="flex min-h-11 items-center font-medium"
+          to="/settings/appearance"
+          @click="profile = false"
+          >{{ t('settings.title') }}</NuxtLink
+        >
         <button class="mt-3 w-full" @click="ask">{{ t('account.signOut') }}</button>
       </template>
     </AppDialog>
