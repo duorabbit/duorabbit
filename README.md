@@ -67,7 +67,8 @@ project. The identifier is the `id` that `/api/projects` on your server shows wh
 - Put the line on a page once: two copies count every view twice.
 - To see that views arrive, open the network tab of the browser's developer tools on the site and find
   `event`. `202` means that the server took the view, `403` with `domain_not_allowed` that the page is not
-  on a domain of the project, and `404` with `project_not_found` that the identifier is wrong.
+  on a domain of the project, and `404` with `project_not_found` that the identifier is wrong. A bot and a
+  view over the [limit of the project](#settings) get `202` too, but do not count.
 - To leave your own visits out, run `localStorage.duorabbit_ignore = 'true'` in the browser console on
   the site. Automated browsers and page testers such as Lighthouse, also behind PageSpeed Insights, are
   not counted either.
@@ -92,14 +93,15 @@ time zone of a project, the visitors are approximate.
 Everything has a default. The settings are environment variables; for the container, set them in
 `compose.yaml`.
 
-| Variable               | Default                    | In the container | Meaning                                                             |
-| ---------------------- | -------------------------- | ---------------- | ------------------------------------------------------------------- |
-| `HTTP_ADDR`            | `127.0.0.1:8090`           | `:8090`          | Host and port; without a host, every address of the machine         |
-| `DATA_DIR`             | `data`                     | `/data`          | Folder of the databases; its path has no `?`, `%` or `#`            |
-| `LOG_FORMAT`           | `text`                     | `json`           | `text` or `json`                                                    |
-| `LOG_LEVEL`            | `info`                     | `info`           | `debug`, `info`, `warn` or `error`                                  |
-| `EVENT_RETENTION_DAYS` | `730`                      | the same         | Whole days before today whose events stay, from 1 to 3660           |
-| `TRUSTED_PROXIES`      | local and private networks | the same         | Addresses and networks of proxies, separated by commas; empty: none |
+| Variable               | Default                    | In the container | Meaning                                                                               |
+| ---------------------- | -------------------------- | ---------------- | ------------------------------------------------------------------------------------- |
+| `HTTP_ADDR`            | `127.0.0.1:8090`           | `:8090`          | Host and port; without a host, every address of the machine                           |
+| `DATA_DIR`             | `data`                     | `/data`          | Folder of the databases; its path has no `?`, `%` or `#`                              |
+| `LOG_FORMAT`           | `text`                     | `json`           | `text` or `json`                                                                      |
+| `LOG_LEVEL`            | `info`                     | `info`           | `debug`, `info`, `warn` or `error`                                                    |
+| `EVENT_RETENTION_DAYS` | `730`                      | the same         | Whole days before today whose events stay, from 1 to 3660                             |
+| `EVENT_LIMIT_PER_HOUR` | `10000`                    | the same         | Events that each project takes at once, and again over each hour, from 100 to 1000000 |
+| `TRUSTED_PROXIES`      | local and private networks | the same         | Addresses and networks of proxies, separated by commas; empty: none                   |
 
 With `make run`, give `DATA_DIR` as a full path: a relative one starts in `backend/`.
 
@@ -110,6 +112,12 @@ copy of the database makes the file small again, see
 [Reclaiming space](https://duckdb.org/docs/2.0/operations_manual/footprint_of_duckdb/reclaiming_space). Copies
 of erased events can stay in the file until their space is reused. A lower value erases the older events at
 the next cleanup, that is right after the start, and there is no way to get them back.
+
+Anyone who sees the identifier of a project in a page can send made-up views to it. So that they do not fill
+the disk, each project takes `EVENT_LIMIT_PER_HOUR` events at once and then as many again over each hour, evenly.
+The server drops the events over the limit without an error, and the other projects go on as before. During an
+attack a part of the real views of the project is lost too. The server cannot tell made-up events that come from
+many addresses from real ones, but you can block an address in your own proxy.
 
 A visitor is counted by the address that a trusted proxy names in `X-Forwarded-For`. The default trusts
 `127.0.0.0/8`, `::1/128`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` and `fc00::/7`, so Caddy on the same

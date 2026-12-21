@@ -59,8 +59,9 @@ paths:
           description: |
             The server holds the event in memory and writes it within a second or so, or as soon as
             DuckDB takes it again. A bot gets the same answer and does not count, so that the answer does
-            not tell who passes for one. So does an event that finds no room in memory: the script could do
-            nothing about it.
+            not tell who passes for one. So does an event over the limit of the project, so that the answer
+            does not tell when the limit begins to work, and an event that finds no room in memory: the script
+            could do nothing about it.
         default: { $ref: '#/components/responses/Error' }
   /api/setup:
     get:

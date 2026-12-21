@@ -28,7 +28,7 @@ func TestEventGoesAtTheFirstCleanupAfterItsDayOutlivesTheRetention(t *testing.T)
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		var log bytes.Buffer
-		request, data := startWithStorage(t, &log, 1)
+		request, data := startWithStorage(t, &log, 1, defaultEventLimit)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		// Midnight there comes between two cleanups.
 		id := createInMemory(t, request, session, "Asia/Kolkata")
@@ -90,7 +90,7 @@ func TestStartErasesTheEventsThatOutlivedTheRetention(t *testing.T) {
 func TestEachProjectKeepsItsEventsByTheDaysOfItsOwnZone(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		request, data := startWithStorage(t, io.Discard, 1)
+		request, data := startWithStorage(t, io.Discard, 1, defaultEventLimit)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		kolkata := createInMemory(t, request, session, "Asia/Kolkata")
 		newYork := createInMemory(t, request, session, "America/New_York")
@@ -116,7 +116,7 @@ func TestEachProjectKeepsItsEventsByTheDaysOfItsOwnZone(t *testing.T) {
 func TestRetentionFollowsTheNewZoneOfTheProject(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		request, data := startWithStorage(t, io.Discard, 1)
+		request, data := startWithStorage(t, io.Discard, 1, defaultEventLimit)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		id := createInMemory(t, request, session, "UTC")
 
@@ -142,7 +142,7 @@ func TestRetentionFollowsTheNewZoneOfTheProject(t *testing.T) {
 func TestRetentionHoldsForADeletedProject(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		request, data := startWithStorage(t, io.Discard, 1)
+		request, data := startWithStorage(t, io.Discard, 1, defaultEventLimit)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		id := createInMemory(t, request, session, "UTC")
 
@@ -169,7 +169,7 @@ func TestFailedEraseOfOutlivedEventsLeavesTheOtherStepsAndIsRepeatedAfterAnHour(
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		var log bytes.Buffer
-		request, data := startWithStorage(t, &log, 1)
+		request, data := startWithStorage(t, &log, 1, defaultEventLimit)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		id := createInMemory(t, request, session, "UTC")
 		rename := func(from, to string) {
@@ -211,7 +211,7 @@ func TestFailedEraseOfOutlivedEventsLeavesTheOtherStepsAndIsRepeatedAfterAnHour(
 func TestStatsHaveZerosForADayBeyondTheRetentionBeforeTheCleanup(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		request, data := startWithStorage(t, io.Discard, 1)
+		request, data := startWithStorage(t, io.Discard, 1, defaultEventLimit)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		id := createInMemory(t, request, session, "Asia/Kolkata")
 
@@ -232,7 +232,7 @@ func TestStatsHaveZerosForADayBeyondTheRetentionBeforeTheCleanup(t *testing.T) {
 func TestRetentionBeginsWhereTheStatsDayBeginsWhenTheClockSkipsMidnight(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		request := startInMemory(t, 1)
+		request := startInMemory(t, 1, defaultEventLimit)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		id := createInMemory(t, request, session, "Atlantic/Azores")
 

@@ -43,6 +43,7 @@ backend/                the Go module
                         daily salts of their visitors in SQLite and the counts by day
     queries/            the SQL for the salts and the Go code generated from it
   internal/errtype/     the names of the types inside an error, for a log that must not get its text
+  internal/limit/       how often something may happen to a key, counted in memory
   internal/migrations/  the schema of SQLite: numbered SQL files, and the functions that apply both schemas
     duckdb/             the schema of DuckDB, numbered on its own, out of reach of sqlc
   internal/ui/          embeds dist/, where the builds put the dashboard and the tracker
@@ -187,6 +188,11 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
 - The events wait in a buffer, which goes to DuckDB through its `Appender` a second after its first event or at
   once when it has 500. Write it with a context that is never canceled: a canceled one can leave the connection of
   an `Appender` broken.
+- A project takes `EVENT_LIMIT_PER_HOUR` events at once and as many again over each hour, evenly. `Accept` in
+  `backend/internal/event` asks for the limit after the project, the domain and the bot and before the salt and the
+  buffer: what is refused earlier does not use it up. An event over the limit gets 202, like a bot, and is dropped.
+- Every limit in memory on how often something may happen to a key goes through `backend/internal/limit`. It keeps a
+  hash of the key with a random seed of the process, and not the key. After a restart nothing is used up.
 - An event whose row the `Appender` refuses is dropped, and the rest of its batch is written. A batch that DuckDB
   does not take stays in the buffer and is tried again a second later, also when 500 events wait. The buffer holds
   10 000 events and discards the rest, while the answer stays 202. Each failed write is one line in the log with

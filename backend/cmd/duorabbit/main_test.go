@@ -124,6 +124,25 @@ func TestRetentionIsAWholeNumberOfDaysFrom1To3660(t *testing.T) {
 	}
 }
 
+func TestEventLimitIsAWholeNumberOfEventsFrom100To1000000(t *testing.T) {
+	t.Parallel()
+	for _, limit := range []string{"0", "99", "1000001", "abc", "1.5", "-1"} {
+		_, stderr := failToStart(t, nil, map[string]string{"EVENT_LIMIT_PER_HOUR": limit, "LOG_LEVEL": "loud"})
+		for _, problem := range []string{
+			`EVENT_LIMIT_PER_HOUR is "` + limit + `", want a whole number of events from 100 to 1000000`,
+			`LOG_LEVEL is "loud", want debug, info, warn or error`,
+		} {
+			if !strings.Contains(stderr, problem) {
+				t.Errorf("stderr does not say: %s\n%s", problem, stderr)
+			}
+		}
+	}
+	// An empty value is the default, like that of the other settings.
+	for _, limit := range []string{"100", "1000000", "+200", ""} {
+		startProgram(t, map[string]string{"EVENT_LIMIT_PER_HOUR": limit}, fstest.MapFS{}).stop()
+	}
+}
+
 func TestDataDirectoryMayNotHaveWhatADriverTakesForItself(t *testing.T) {
 	t.Parallel()
 	for _, character := range []string{"?", "%", "#"} {
@@ -604,7 +623,7 @@ func stopDuringRequest(t *testing.T, route func(http.ResponseWriter, *http.Reque
 	s := serveInMemory(t, data, io.Discard, func(w http.ResponseWriter, r *http.Request) {
 		defer close(ended)
 		route(w, r, data)
-	}, defaultRetention)
+	}, defaultRetention, defaultEventLimit)
 	t.Cleanup(func() { // whatever still runs or is open at the end of synctest.Test is a panic
 		<-ended
 		if closeErr := data.close(); closeErr != nil {
@@ -636,17 +655,21 @@ func stopDuringRequest(t *testing.T, route func(http.ResponseWriter, *http.Reque
 // defaultRetention is the default of EVENT_RETENTION_DAYS.
 const defaultRetention = 730
 
+// defaultEventLimit is the default of EVENT_LIMIT_PER_HOUR.
+const defaultEventLimit = 10_000
+
 // startInMemory runs the server with its real routes and returns what call is for the real network. Call it
 // inside synctest.Test, for a test in which days pass.
-func startInMemory(t *testing.T, retentionDays int) (request func(method, path, body string, header http.Header) reply) {
+func startInMemory(t *testing.T, retentionDays, eventLimit int) (
+	request func(method, path, body string, header http.Header) reply,
+) {
 	t.Helper()
-	request, _ = startWithStorage(t, io.Discard, retentionDays)
+	request, _ = startWithStorage(t, io.Discard, retentionDays, eventLimit)
 	return request
 }
 
-// startWithStorage is startInMemory for a test that also needs the databases or the log, or a retention of other
-// than defaultRetention.
-func startWithStorage(t *testing.T, log io.Writer, retentionDays int) (
+// startWithStorage is startInMemory for a test that also needs the databases or the log.
+func startWithStorage(t *testing.T, log io.Writer, retentionDays, eventLimit int) (
 	request func(method, path, body string, header http.Header) reply, data storage,
 ) {
 	t.Helper()
@@ -654,7 +677,7 @@ func startWithStorage(t *testing.T, log io.Writer, retentionDays int) (
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := serveInMemory(t, data, log, http.NotFound, retentionDays)
+	s := serveInMemory(t, data, log, http.NotFound, retentionDays, eventLimit)
 	t.Cleanup(func() {
 		s.stop()
 		if err := <-s.stopped; err != nil {
@@ -679,19 +702,21 @@ type memoryServer struct {
 
 // serveInMemory is startWithTestRoute in memory. Call it inside synctest.Test.
 func serveInMemory(
-	t *testing.T, data storage, log io.Writer, route http.HandlerFunc, retentionDays int,
+	t *testing.T, data storage, log io.Writer, route http.HandlerFunc, retentionDays, eventLimit int,
 ) memoryServer {
 	t.Helper()
 	listener := memoryListener{conns: make(chan net.Conn), closed: make(chan struct{})}
 	client := &http.Client{Transport: &http.Transport{DialContext: listener.dial, DisableKeepAlives: true}}
-	stop, stopped := startWithTestRoute(t, listener, slog.New(slog.NewTextHandler(log, nil)), data, route, retentionDays)
+	stop, stopped := startWithTestRoute(
+		t, listener, slog.New(slog.NewTextHandler(log, nil)), data, route, retentionDays, eventLimit)
 	return memoryServer{listener: listener, client: client, stop: stop, stopped: stopped}
 }
 
 // startWithTestRoute runs the HTTP server with one more route, /test, because no real one is slow or fails. The
 // tests of what the start and the stop do with the databases need only the server too, such as a stop during an erase.
 func startWithTestRoute(
-	t *testing.T, listener net.Listener, logger *slog.Logger, data storage, route http.HandlerFunc, retentionDays int,
+	t *testing.T, listener net.Listener, logger *slog.Logger, data storage, route http.HandlerFunc,
+	retentionDays, eventLimit int,
 ) (stop context.CancelFunc, stopped <-chan error) {
 	t.Helper()
 	trustedProxies, err := parseProxies(defaultProxies)
@@ -699,7 +724,7 @@ func startWithTestRoute(
 		t.Fatal(err)
 	}
 	projects := project.New(data.sqlite)
-	events := event.New(data.duckdb, data.sqlite, projects, retentionDays, logger)
+	events := event.New(data.duckdb, data.sqlite, projects, retentionDays, eventLimit, logger)
 	router, err := server.NewRouter("v1.2.3", trustedProxies, account.New(data.sqlite), projects, events,
 		fstest.MapFS{}, slog.New(slog.DiscardHandler))
 	if err != nil {

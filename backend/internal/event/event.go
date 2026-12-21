@@ -27,6 +27,7 @@ import (
 
 	"github.com/duorabbit/duorabbit/backend/internal/errtype"
 	"github.com/duorabbit/duorabbit/backend/internal/event/queries"
+	"github.com/duorabbit/duorabbit/backend/internal/limit"
 	"github.com/duorabbit/duorabbit/backend/internal/project"
 )
 
@@ -50,6 +51,7 @@ type Service struct {
 	salts         *queries.Queries
 	projects      *project.Service
 	retentionDays int // whole days before today whose events stay
+	projectLimit  *limit.Limiter
 	logger        *slog.Logger
 
 	mu        sync.Mutex
@@ -74,13 +76,15 @@ type pageview struct {
 }
 
 // New needs DuckDB and SQLite with the schemas of the package migrations. Write has to run for the events to reach
-// DuckDB. EraseOutlived keeps the events of today and of retentionDays whole days before it.
-func New(duckdb, sqlite *sql.DB, projects *project.Service, retentionDays int, logger *slog.Logger) *Service {
+// DuckDB. EraseOutlived keeps the events of today and of retentionDays whole days before it. Accept takes eventLimit
+// events of a project at once and as many again over each hour.
+func New(duckdb, sqlite *sql.DB, projects *project.Service, retentionDays, eventLimit int, logger *slog.Logger) *Service {
 	return &Service{
 		duckdb:        duckdb,
 		salts:         queries.New(sqlite),
 		projects:      projects,
 		retentionDays: retentionDays,
+		projectLimit:  limit.New(eventLimit, time.Hour),
 		logger:        logger,
 		mu:            sync.Mutex{},
 		buffer:        nil,
@@ -93,7 +97,7 @@ func New(duckdb, sqlite *sql.DB, projects *project.Service, retentionDays int, l
 
 // Accept takes a view of the page at pageURL in the project, seen at now by the client with its User-Agent, after a
 // visit to referrer. It fails with ErrInvalidEvent, then with project.ErrNotFound also when the project waits for its
-// erase, and then with ErrDomainNotAllowed. It leaves out the views of bots.
+// erase, and then with ErrDomainNotAllowed. It leaves out the views of bots, and then those over the limit of the project.
 func (s *Service) Accept(
 	ctx context.Context, projectID, pageURL, referrer string, client netip.Addr, userAgent string, now time.Time,
 ) error {
@@ -117,6 +121,9 @@ func (s *Service) Accept(
 	agent := useragent.Parse(userAgent)
 	if agent.Bot || userAgent == "" || isTester(userAgent) { // every browser names itself
 		return nil // the same answer as for a person, so that a refusal does not tell who passes for a bot
+	}
+	if !s.projectLimit.Allow(projectID, now) {
+		return nil // so that a refusal does not tell when the limit begins to work
 	}
 	visitor, err := s.visitor(ctx, found, host, client, userAgent, now)
 	if err != nil {
