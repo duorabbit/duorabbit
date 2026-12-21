@@ -251,8 +251,9 @@ type PasswordChange struct {
 // Project defines model for Project.
 type Project struct {
 	// AllowedDomains The sites that may send events, each together with its subdomains. An empty list allows every
-	// site. Spaces around a domain, capital letters and repetitions are removed. A domain in another
-	// alphabet needs its `xn--` form.
+	// site, so the list is never taken as empty when it is missing or `null`: that gives
+	// `invalid_domain`. Spaces around a domain, capital letters and repetitions are removed. A domain in
+	// another alphabet needs its `xn--` form.
 	//
 	//
 	// Example: ["example.com"]
@@ -292,8 +293,9 @@ type Project struct {
 // ProjectSettings defines model for ProjectSettings.
 type ProjectSettings struct {
 	// AllowedDomains The sites that may send events, each together with its subdomains. An empty list allows every
-	// site. Spaces around a domain, capital letters and repetitions are removed. A domain in another
-	// alphabet needs its `xn--` form.
+	// site, so the list is never taken as empty when it is missing or `null`: that gives
+	// `invalid_domain`. Spaces around a domain, capital letters and repetitions are removed. A domain in
+	// another alphabet needs its `xn--` form.
 	//
 	//
 	// Example: ["example.com"]

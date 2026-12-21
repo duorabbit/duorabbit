@@ -113,7 +113,7 @@ func (s *Service) Accept(
 		return ErrDomainNotAllowed
 	}
 	agent := useragent.Parse(userAgent)
-	if agent.Bot {
+	if agent.Bot || userAgent == "" || tester(userAgent) { // every browser names itself
 		return nil // the same answer as for a person, so that a refusal does not tell who passes for a bot
 	}
 	visitor, err := s.visitor(ctx, found, host, client, userAgent, now)
@@ -283,6 +283,13 @@ func deviceOf(agent useragent.UserAgent) string {
 	}
 }
 
+// tester is a tool that loads a page in a browser, which useragent takes for a person: Lighthouse, also behind
+// PageSpeed Insights, WebPageTest or PhantomJS.
+func tester(userAgent string) bool {
+	return strings.Contains(userAgent, "Chrome-Lighthouse") || strings.Contains(userAgent, "PTST/") ||
+		strings.Contains(userAgent, "PhantomJS")
+}
+
 // validUTF8 replaces what DuckDB would refuse. A decoded address can have it, such as %FF from anyone or /caf%E9 of an
 // old site.
 func validUTF8(decoded string) string {
@@ -334,17 +341,18 @@ func (s *Service) write(ctx context.Context, last bool) (failed bool) {
 	s.buffer = nil
 	s.writing = len(batch)
 	s.mu.Unlock()
-	var kept []pageview
+	var unwritten []pageview
+	var refused int
 	var refusal, err error
 	if len(batch) > 0 {
 		// A canceled context can leave the connection of an Appender broken.
-		kept, refusal, err = s.append(context.WithoutCancel(ctx), batch)
+		unwritten, refused, refusal, err = s.append(context.WithoutCancel(ctx), batch)
 	}
 	s.mu.Lock()
 	waiting := 0
 	if err != nil {
-		s.buffer = append(kept, s.buffer...)
-		waiting = len(kept)
+		s.buffer = append(unwritten, s.buffer...)
+		waiting = len(unwritten)
 	}
 	if last {
 		waiting = len(s.buffer) // also what a request that has not ended added during the write
@@ -354,7 +362,6 @@ func (s *Service) write(ctx context.Context, last bool) (failed bool) {
 	s.discarded = 0
 	s.mu.Unlock()
 
-	refused := len(batch) - len(kept)
 	if err == nil && refused+discarded+waiting == 0 {
 		return false
 	}
@@ -373,13 +380,15 @@ func (s *Service) write(ctx context.Context, last bool) (failed bool) {
 	return err != nil
 }
 
-// append writes the events of batch that DuckDB takes and returns them, also when it fails to write them, with the
-// error of the first one that it refused.
-func (s *Service) append(ctx context.Context, batch []pageview) (kept []pageview, refusal, err error) {
-	kept = batch
+// append writes the events of batch that DuckDB takes. It returns those that DuckDB would take but did not write, with
+// the error, and how many it refused, with the error of the first of them.
+func (s *Service) append(ctx context.Context, batch []pageview) (
+	unwritten []pageview, refused int, refusal, err error,
+) {
+	unwritten = batch
 	conn, err := s.duckdb.Conn(ctx)
 	if err != nil {
-		return kept, nil, fmt.Errorf("connect to DuckDB: %w", err)
+		return unwritten, 0, nil, fmt.Errorf("connect to DuckDB: %w", err)
 	}
 	defer func() { err = errors.Join(err, conn.Close()) }()
 	err = conn.Raw(func(raw any) error {
@@ -387,29 +396,47 @@ func (s *Service) append(ctx context.Context, batch []pageview) (kept []pageview
 		if !ok {
 			return fmt.Errorf("the connection is a %T", raw)
 		}
-		appender, beginErr := duckdb.NewAppenderFromConn(connection, "", "events")
-		if beginErr != nil {
-			return fmt.Errorf("begin to append events: %w", beginErr)
-		}
-		kept = make([]pageview, 0, len(batch))
-		for _, e := range batch {
-			rowErr := appender.AppendRow(e.project, e.time, e.visitor, e.hostname, e.path,
-				nullIfEmpty(e.referrer), nullIfEmpty(e.utmSource), nullIfEmpty(e.utmMedium), nullIfEmpty(e.utmCampaign),
-				nullIfEmpty(e.utmContent), nullIfEmpty(e.utmTerm), nullIfEmpty(e.browser), nullIfEmpty(e.os),
-				nullIfEmpty(e.device))
-			if rowErr != nil {
-				// The Appender leaves out only this row and goes on.
-				refusal = cmp.Or(refusal, fmt.Errorf("append an event: %w", rowErr))
-				continue
+		// An Appender hands DuckDB a full chunk when it gets the next row, and if that fails, the chunk is lost and
+		// the error comes with the row. With one Appender for each chunk, a failure leaves out only its own rows.
+		for len(unwritten) > 0 {
+			chunk := unwritten[:min(len(unwritten), duckdb.GetDataChunkCapacity())]
+			kept, chunkRefusal, chunkErr := appendChunk(ctx, connection, chunk)
+			refused += len(chunk) - len(kept)
+			refusal = cmp.Or(refusal, chunkRefusal)
+			if chunkErr != nil {
+				unwritten = append(kept, unwritten[len(chunk):]...)
+				return chunkErr
 			}
-			kept = append(kept, e)
-		}
-		if closeErr := appender.CloseWithCancel(ctx); closeErr != nil {
-			return fmt.Errorf("write the events: %w", closeErr)
+			unwritten = unwritten[len(chunk):]
 		}
 		return nil
 	})
-	return kept, refusal, err //nolint:wrapcheck // the function given to Raw wraps its errors
+	return unwritten, refused, refusal, err //nolint:wrapcheck // the function given to Raw wraps its errors
+}
+
+// appendChunk writes events that fit into one chunk of an Appender and returns those that DuckDB takes, also when it
+// fails to write them, with the error of the first one that it refused.
+func appendChunk(ctx context.Context, connection driver.Conn, chunk []pageview) (kept []pageview, refusal, err error) {
+	appender, err := duckdb.NewAppenderFromConn(connection, "", "events")
+	if err != nil {
+		return chunk, nil, fmt.Errorf("begin to append events: %w", err)
+	}
+	kept = make([]pageview, 0, len(chunk))
+	for _, e := range chunk {
+		rowErr := appender.AppendRow(e.project, e.time, e.visitor, e.hostname, e.path,
+			nullIfEmpty(e.referrer), nullIfEmpty(e.utmSource), nullIfEmpty(e.utmMedium), nullIfEmpty(e.utmCampaign),
+			nullIfEmpty(e.utmContent), nullIfEmpty(e.utmTerm), nullIfEmpty(e.browser), nullIfEmpty(e.os),
+			nullIfEmpty(e.device))
+		if rowErr == nil {
+			kept = append(kept, e)
+		} else if refusal == nil { // the Appender leaves out only this row and goes on
+			refusal = fmt.Errorf("append an event: %w", rowErr)
+		}
+	}
+	if err := appender.CloseWithCancel(ctx); err != nil {
+		return kept, refusal, fmt.Errorf("write the events: %w", err)
+	}
+	return kept, refusal, nil
 }
 
 // nullIfEmpty is NULL for an empty value.

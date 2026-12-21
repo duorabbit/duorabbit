@@ -31,7 +31,7 @@ func TestNewProjectKeepsItsSettings(t *testing.T) {
 		`{"name":"Крамниця","description":"Two\nlines","time_zone":"Europe/Kyiv","allowed_domains":["example.com"]}`: {
 			name: `"Крамниця"`, description: `"Two\nlines"`, timeZone: `"Europe/Kyiv"`, domains: `["example.com"]`,
 		},
-		`{"name":"Shop","time_zone":"UTC"}`: aShop(),
+		`{"name":"Shop","time_zone":"UTC","allowed_domains":[]}`: aShop(),
 	} {
 		created := call(t, "POST", p.url+"/api/projects", sent, session)
 		id := idOf(t, created)
@@ -121,14 +121,14 @@ func TestTimeZoneOfAProject(t *testing.T) {
 	for _, zone := range []string{"Europe/Kyiv", "UTC", "America/Argentina/Buenos_Aires", "Etc/GMT+5", "America/Port-au-Prince"} {
 		shop := aShop()
 		shop.timeZone = fmt.Sprintf("%q", zone)
-		created := create(fmt.Sprintf(`{"time_zone":%q,"name":"Shop"}`, zone))
+		created := create(fmt.Sprintf(`{"time_zone":%q,"name":"Shop","allowed_domains":[]}`, zone))
 		wantReply(t, created, http.StatusCreated, shop.json(idOf(t, created)))
 	}
 	for _, zone := range []string{
 		"", "Local", "+02:00", "Europe/Lviv", "Europe//Kyiv", "right/Europe/Kyiv", "europe/kyiv", "posixrules",
 		" Europe/Kyiv", "Europe/Kyiv/", "Europe", "../zoneinfo/UTC",
 	} {
-		refused := create(fmt.Sprintf(`{"time_zone":%q,"name":"Shop"}`, zone))
+		refused := create(fmt.Sprintf(`{"time_zone":%q,"name":"Shop","allowed_domains":[]}`, zone))
 		wantReply(t, refused, http.StatusBadRequest, `{"code":"invalid_time_zone"}`)
 	}
 }
@@ -146,7 +146,6 @@ func TestAllowedDomainsOfAProject(t *testing.T) {
 		`["` + domain253 + `"]`:                                                      `["` + domain253 + `"]`,
 		domains(20):                                                                  domains(20),
 		strings.Replace(domains(20), `]`, `,"1.EXAMPLE.com"]`, 1):                    domains(20),
-		`null`: `[]`,
 	} {
 		shop.domains = sent
 		created := create(shop.json(""))
@@ -163,6 +162,24 @@ func TestAllowedDomainsOfAProject(t *testing.T) {
 	}
 	shop.domains = domains(21)
 	wantReply(t, create(shop.json("")), http.StatusBadRequest, `{"code":"too_many_domains"}`)
+}
+
+func TestProjectWithoutAListOfDomainsIsRefused(t *testing.T) {
+	t.Parallel()
+	p := startProgram(t, map[string]string{}, fstest.MapFS{})
+	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
+	id := createShop(t, p.url, session)
+	// An empty list lets every site in, so a client that leaves the field out must not get one.
+	for _, settings := range []string{
+		`{"name":"Shop","description":"","time_zone":"UTC"}`,
+		`{"name":"Shop","description":"","time_zone":"UTC","allowed_domains":null}`,
+	} {
+		for _, request := range []string{"POST /api/projects", "PUT /api/projects/" + id} {
+			method, path, _ := strings.Cut(request, " ")
+			wantReply(t, call(t, method, p.url+path, settings, session), http.StatusBadRequest,
+				`{"code":"invalid_domain"}`)
+		}
+	}
 }
 
 // domains is a list of n different ones.
@@ -217,7 +234,7 @@ func TestChangeReplacesAllSettingsOfOneProject(t *testing.T) {
 	want(changed)
 	wantReply(t, change(`{"description":"Bags","time_zone":"UTC"}`), http.StatusBadRequest, `{"code":"invalid_name"}`)
 	want(changed)
-	wantReply(t, change(`{"name":" Shop ","time_zone":"UTC"}`), http.StatusOK, aShop().json(id))
+	wantReply(t, change(`{"name":" Shop ","time_zone":"UTC","allowed_domains":[]}`), http.StatusOK, aShop().json(id))
 	want(aShop())
 }
 

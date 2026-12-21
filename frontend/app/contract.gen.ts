@@ -406,8 +406,9 @@ export interface components {
             time_zone: string;
             /**
              * @description The sites that may send events, each together with its subdomains. An empty list allows every
-             *     site. Spaces around a domain, capital letters and repetitions are removed. A domain in another
-             *     alphabet needs its `xn--` form.
+             *     site, so the list is never taken as empty when it is missing or `null`: that gives
+             *     `invalid_domain`. Spaces around a domain, capital letters and repetitions are removed. A domain in
+             *     another alphabet needs its `xn--` form.
              * @example [
              *       "example.com"
              *     ]
@@ -542,7 +543,11 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The server took the event. It counts within a second or so. */
+            /**
+             * @description The server holds the event in memory and writes it within a second or so, or as soon as
+             *     DuckDB takes it again. A bot and an event that finds no room in memory get the same answer and
+             *     do not count, so that the answer does not tell them apart.
+             */
             202: {
                 headers: {
                     [name: string]: unknown;

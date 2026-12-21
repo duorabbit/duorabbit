@@ -23,6 +23,15 @@ access. To check the build version, open http://127.0.0.1:8090/api/version.
 
 - Only your own machine can reach that address.
 - The data is in a Docker volume. `docker compose down` removes the container and keeps the volume.
+- To back it up, stop the container and copy the whole volume: each database belongs with the journal next
+  to it, and a copy of a running server can miss what it has not written yet.
+
+  ```sh
+  docker compose stop
+  docker run --rm -v duorabbit_data:/data -v "$PWD":/backup alpine tar czf /backup/duorabbit.tgz -C /data .
+  docker compose start
+  ```
+
 - To update, run `git pull` and then the last command again. Without `--build` the old version starts,
   and without `VERSION` the API returns `dev`.
 
@@ -45,13 +54,23 @@ Put this line into every page of the site, with the address of your server and t
 project. The identifier is the `id` that `/api/projects` on your server shows while you are signed in.
 
 ```html
-<script defer src="https://stats.example.com/script.js" data-project="k3v5x2mq7tbz"></script>
+<script
+  defer
+  src="https://stats.example.com/script.js"
+  data-project="k3v5x2mq7tbz"
+  referrerpolicy="no-referrer"
+></script>
 ```
 
 - The script sends a view when a page loads and when a single-page application changes the path. Another
   `#…` or other parameters on the same path are not a new view.
+- Put the line on a page once: two copies count every view twice.
+- To see that views arrive, open the network tab of the browser's developer tools on the site and find
+  `event`. `202` means that the server took the view, `403` with `domain_not_allowed` that the page is not
+  on a domain of the project, and `404` with `project_not_found` that the identifier is wrong.
 - To leave your own visits out, run `localStorage.duorabbit_ignore = 'true'` in the browser console on
-  the site. Automated browsers are not counted either.
+  the site. Automated browsers and page testers such as Lighthouse, also behind PageSpeed Insights, are
+  not counted either.
 - `GET /api/projects/{id}/stats?from=2026-12-01&to=2026-12-20` returns the views and visitors of each
   day, in the time zone of the project.
 
@@ -91,8 +110,8 @@ machine works as it is. nginx needs this line next to `proxy_pass`:
 proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 ```
 
-Without it every visitor comes from the proxy, and all those with the same browser count as one a day. Behind
-Cloudflare, add its networks to `TRUSTED_PROXIES`.
+Without it every visitor comes from the proxy, and all those with the same browser count as one a day; the
+log warns of this once. Behind Cloudflare, add its networks to `TRUSTED_PROXIES`.
 
 ## Develop
 

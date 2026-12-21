@@ -93,6 +93,9 @@ func validTimeZone(name string) bool {
 
 // cleanDomains returns the domains in small letters, each once and in the same order.
 func cleanDomains(domains []string) ([]string, error) {
+	if domains == nil { // missing or null: an empty list would let every site in for a client that forgot it
+		return nil, ErrInvalidDomain
+	}
 	var unique []string
 	for _, domain := range domains {
 		domain = strings.TrimSpace(domain)

@@ -345,6 +345,13 @@ func TestEventOfABotIsAcceptedButNotCounted(t *testing.T) {
 			"Chrome/116.0.1938.76 Safari/537.36",
 		"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/143.0.0.0 Safari/537.36",
 		"Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.3; +https://example.com/gptbot)",
+		// Tools that load the page in a browser: Lighthouse, also behind PageSpeed Insights, WebPageTest, PhantomJS.
+		"Mozilla/5.0 (Linux; Android 11; moto g power (2022)) AppleWebKit/537.36 (KHTML, like Gecko) " +
+			"Chrome/140.0.0.0 Mobile Safari/537.36 Chrome-Lighthouse",
+		"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 " +
+			"Safari/537.36 PTST/250101.000000",
+		"Mozilla/5.0 (Unknown; Linux x86_64) AppleWebKit/538.1 (KHTML, like Gecko) PhantomJS/2.1.1 Safari/538.1",
+		"", // the client then sends no User-Agent, and every browser sends one
 	} {
 		header := asScript()
 		header.Set("User-Agent", bot)
@@ -601,7 +608,7 @@ func TestEventCountsOnItsDayInTheCurrentZoneOfTheProject(t *testing.T) {
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		create := func(zone string) string {
 			t.Helper()
-			settings := fmt.Sprintf(`{"name":"Shop","time_zone":%q}`, zone)
+			settings := fmt.Sprintf(`{"name":"Shop","time_zone":%q,"allowed_domains":[]}`, zone)
 			return idOf(t, request("POST", "/api/projects", settings, session))
 		}
 		utc, auckland := create("UTC"), create("Pacific/Auckland")
@@ -624,7 +631,7 @@ func TestEventCountsOnItsDayInTheCurrentZoneOfTheProject(t *testing.T) {
 		days(utc, `[{"date":"1999-12-31","pageviews":0,"visitors":0},{"date":"2000-01-01","pageviews":2,"visitors":1},{"date":"2000-01-02","pageviews":0,"visitors":0}]`)
 		days(auckland, `[{"date":"1999-12-31","pageviews":0,"visitors":0},{"date":"2000-01-01","pageviews":1,"visitors":1},{"date":"2000-01-02","pageviews":1,"visitors":1}]`)
 
-		wantReply(t, request("PUT", "/api/projects/"+utc, `{"name":"Shop","time_zone":"Pacific/Auckland"}`, session),
+		wantReply(t, request("PUT", "/api/projects/"+utc, `{"name":"Shop","time_zone":"Pacific/Auckland","allowed_domains":[]}`, session),
 			http.StatusOK, testProject{`"Shop"`, `""`, `"Pacific/Auckland"`, `[]`}.json(utc))
 		days(utc, `[{"date":"1999-12-31","pageviews":0,"visitors":0},{"date":"2000-01-01","pageviews":1,"visitors":1},{"date":"2000-01-02","pageviews":1,"visitors":1}]`)
 	})
@@ -637,7 +644,7 @@ func TestDayBeginsWhenTheClockSkipsMidnight(t *testing.T) {
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		create := func(zone string) string {
 			t.Helper()
-			settings := fmt.Sprintf(`{"name":"Shop","time_zone":%q}`, zone)
+			settings := fmt.Sprintf(`{"name":"Shop","time_zone":%q,"allowed_domains":[]}`, zone)
 			return idOf(t, request("POST", "/api/projects", settings, session))
 		}
 		days := func(id, from, to, want string) {

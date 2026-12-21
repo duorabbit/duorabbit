@@ -15,7 +15,7 @@ import (
 
 // NewRouter serves the API, which reports the given version, works with accounts, projects and events and believes
 // the trusted proxies about the address of a client, and the dashboard and the tracker from files, which are laid out
-// like ui.Files. It warns if they have no dashboard.
+// like ui.Files. It warns if they have no dashboard, and once if a trusted proxy sends an event without its client.
 func NewRouter(
 	version string, trustedProxies []netip.Prefix, accounts *account.Service, projects *project.Service,
 	events *event.Service, files fs.FS, logger *slog.Logger,
@@ -26,7 +26,7 @@ func NewRouter(
 	}
 	router := http.NewServeMux()
 	router.HandleFunc("GET /livez", live)
-	addAPI(router, api{version: version, accounts: accounts, projects: projects, events: events}, trustedProxies)
+	addAPI(router, api{version: version, accounts: accounts, projects: projects, events: events}, trustedProxies, logger)
 	router.HandleFunc("GET /script.js", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "public, max-age=3600") // ServeFileFS takes it off an error
 		http.ServeFileFS(w, r, files, "dist/tracker/script.js")

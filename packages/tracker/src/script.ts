@@ -45,6 +45,8 @@ if (script && project && !navigator.webdriver && !ignored()) {
       body: JSON.stringify({ project, url: page(), referrer }),
       keepalive: true,
       credentials: 'omit',
+      // The body has what the server may keep, and a Referer would carry the rest of the address to it and its proxies.
+      referrerPolicy: 'no-referrer',
     }).catch(() => undefined)
   }
 

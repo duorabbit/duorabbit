@@ -3,10 +3,12 @@ package server
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/netip"
 	"slices"
 	"strings"
+	"sync/atomic"
 
 	openapi "github.com/oapi-codegen/runtime/types"
 
@@ -56,11 +58,21 @@ func visitOf(ctx context.Context) visit {
 	return seen
 }
 
-// identifyClients gives the context of a request its visit.
-func identifyClients(trustedProxies []netip.Prefix) contract.MiddlewareFunc {
+// noForwardedFor tells the owner of a proxy that the visitors behind it count as one, which no answer shows.
+const noForwardedFor = "an event came from a trusted proxy without X-Forwarded-For, and all visitors behind it count " +
+	"as one: make the proxy add the header"
+
+// identifyClients gives the context of a request its visit. It warns once of an event from a trusted proxy that did
+// not name the client.
+func identifyClients(trustedProxies []netip.Prefix, logger *slog.Logger) contract.MiddlewareFunc {
+	var warned atomic.Bool
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			seen := visit{client: clientAddress(r, trustedProxies), userAgent: r.UserAgent()}
+			if r.Pattern == eventRoute && r.Header.Get("X-Forwarded-For") == "" && trusts(trustedProxies, seen.client) &&
+				warned.CompareAndSwap(false, true) {
+				logger.WarnContext(r.Context(), noForwardedFor)
+			}
 			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), visitKey{}, seen)))
 		})
 	}
@@ -74,11 +86,8 @@ func clientAddress(r *http.Request, trustedProxies []netip.Prefix) netip.Addr {
 	if err != nil {
 		return netip.Addr{} // net/http takes it from a connection of TCP
 	}
-	trusted := func(addr netip.Addr) bool {
-		return slices.ContainsFunc(trustedProxies, func(network netip.Prefix) bool { return network.Contains(addr) })
-	}
 	client := connection.Addr().Unmap()
-	if !trusted(client) {
+	if !trusts(trustedProxies, client) {
 		return client
 	}
 	var hops []string
@@ -90,11 +99,15 @@ func clientAddress(r *http.Request, trustedProxies []netip.Prefix) netip.Addr {
 		if !ok { // no proxy writes this, so the client did
 			return client
 		}
-		if client = addr.Unmap(); !trusted(client) {
+		if client = addr.Unmap(); !trusts(trustedProxies, client) {
 			return client
 		}
 	}
 	return client
+}
+
+func trusts(trustedProxies []netip.Prefix, addr netip.Addr) bool {
+	return slices.ContainsFunc(trustedProxies, func(network netip.Prefix) bool { return network.Contains(addr) })
 }
 
 // hopAddress is the address in an entry of X-Forwarded-For. Some proxies, such as Azure Application Gateway, add its
