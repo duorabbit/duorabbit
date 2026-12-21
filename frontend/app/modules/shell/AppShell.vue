@@ -98,7 +98,7 @@ onDeactivated(() => {
 <template>
   <div :class="{ workspace: !firstVisit, rail: collapsed }">
     <template v-if="!firstVisit">
-      <aside class="sidebar" v-if="!phone && !masked">
+      <aside v-if="!phone && !masked" class="sidebar">
         <div class="flex items-center justify-between">
           <AppBrand v-if="!collapsed" />
           <button
