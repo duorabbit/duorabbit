@@ -126,8 +126,7 @@ function reject(code: 'invalid_time_zone' | 'invalid_domain' | 'too_many_domains
 defineExpose({ validate, reject })
 </script>
 <template>
-  <section class="grid min-w-0 gap-4 border-t border-(--line) pt-5">
-    <h2>{{ t('projects.tracking') }}</h2>
+  <div class="grid min-w-0 gap-4">
     <AppField
       v-model="filter"
       :disabled="disabled"
@@ -193,5 +192,5 @@ defineExpose({ validate, reject })
         </p>
       </template>
     </fieldset>
-  </section>
+  </div>
 </template>
