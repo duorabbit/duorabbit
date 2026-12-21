@@ -20,6 +20,15 @@ test('reopening projects reuses fresh data, refreshes stale data and releases in
     await route.fulfill({
       json: [
         {
+          id: 'a3v5x2mq7tbz',
+          name: 'Removed ' + attempt,
+          allowed_domains: [],
+          time_zone: 'UTC',
+          description: '',
+          has_picture: false,
+          delete_at: '2028-12-27T09:30:00Z',
+        },
+        {
           id: 'k3v5x2mq7tbz',
           name: 'Shop ' + attempt,
           allowed_domains: [],
@@ -41,6 +50,7 @@ test('reopening projects reuses fresh data, refreshes stale data and releases in
     await page.getByText('Open').click()
   }
   await expect(list).toHaveText('Shop 1')
+  await expect(page.locator('aside')).toHaveText('Removed 1')
   await reopen(55000)
   await expect(list).toHaveText('Shop 1')
   expect(reads).toBe(1)
@@ -59,5 +69,6 @@ test('reopening projects reuses fresh data, refreshes stale data and releases in
   await expect(list).toHaveText('Loading')
   reload.resolve()
   await expect(list).toHaveText('Shop 4')
+  await expect(page.locator('aside')).toHaveText('Removed 4')
   expect(reads).toBe(4)
 })

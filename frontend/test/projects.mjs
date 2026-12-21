@@ -4,8 +4,11 @@ import { useProjects } from '../app/modules/projects/queries'
 
 const List = {
   setup() {
-    const { data } = useProjects()
-    return () => h('output', data.value?.[0]?.name ?? 'Loading')
+    const { active, trash } = useProjects()
+    return () => [
+      h('output', active.value?.[0]?.name ?? 'Loading'),
+      h('aside', trash.value?.[0]?.name),
+    ]
   },
 }
 
