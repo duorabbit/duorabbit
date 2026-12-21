@@ -20,7 +20,7 @@ const erasedOne = `level=INFO msg="erased the projects that were due" count=1` +
 func TestDeletedProjectWorksUntilItIsRestored(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		request := startInMemory(t)
+		request := startInMemory(t, 730)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		other := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
 		id := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
@@ -56,7 +56,7 @@ func TestDeletedProjectWorksUntilItIsRestored(t *testing.T) {
 func TestDeletedProjectIsGoneAfter7DaysUnlessItIsRestored(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		request := startInMemory(t)
+		request := startInMemory(t, 730)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		create := func() (id, address string) {
 			id = idOf(t, request("POST", "/api/projects", aShop().json(""), session))
@@ -391,7 +391,7 @@ func TestEventsLeftByAnEraseGoWithinAnHour(t *testing.T) {
 func TestRestoredProjectHasItsEarlierEvents(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		request := startInMemory(t)
+		request := startInMemory(t, 730)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		id := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
 		wantAccepted(t, request("POST", "/api/event", pageview(id, "https://example.com/"), asScript()))

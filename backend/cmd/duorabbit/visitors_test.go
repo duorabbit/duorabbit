@@ -218,7 +218,7 @@ func sendFrom(
 func TestVisitAroundMidnightCountsOnBothDays(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		request := startInMemory(t)
+		request := startInMemory(t, 730)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		id := createInMemory(t, request, session, "Europe/Kyiv")
 
@@ -274,7 +274,7 @@ func TestEndedSaltIsGoneAnHourAfterMidnight(t *testing.T) {
 func TestSaltLastsToMidnightOfTheZoneItWasCreatedIn(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		request := startInMemory(t)
+		request := startInMemory(t, 730)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		id := createInMemory(t, request, session, "UTC")
 		zone := func(name string) {
@@ -307,7 +307,7 @@ func TestSaltLastsToMidnightOfTheZoneItWasCreatedIn(t *testing.T) {
 func TestSaltEndsWhenTheDayBeginsAlsoWhenTheClockSkipsMidnight(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		request := startInMemory(t)
+		request := startInMemory(t, 730)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		id := createInMemory(t, request, session, "America/Santiago")
 

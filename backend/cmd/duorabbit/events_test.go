@@ -358,7 +358,7 @@ func TestEventOfABotIsAcceptedButNotCounted(t *testing.T) {
 func TestEventsAreWrittenASecondAfterTheFirstOrAtOnceWhenThereAre500(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		request := startInMemory(t)
+		request := startInMemory(t, 730)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		id := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
 		send := func() {
@@ -597,7 +597,7 @@ func postSlowly(t *testing.T, client *http.Client, url string, body io.Reader) (
 func TestEventCountsOnItsDayInTheCurrentZoneOfTheProject(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		request := startInMemory(t)
+		request := startInMemory(t, 730)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		create := func(zone string) string {
 			t.Helper()
@@ -633,7 +633,7 @@ func TestEventCountsOnItsDayInTheCurrentZoneOfTheProject(t *testing.T) {
 func TestDayBeginsWhenTheClockSkipsMidnight(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		request := startInMemory(t)
+		request := startInMemory(t, 730)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		create := func(zone string) string {
 			t.Helper()

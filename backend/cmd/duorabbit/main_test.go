@@ -635,9 +635,9 @@ func stopDuringRequest(t *testing.T, route func(http.ResponseWriter, *http.Reque
 
 // startInMemory runs the server with its real routes and returns what call is for the real network. Call it
 // inside synctest.Test, for a test in which days pass.
-func startInMemory(t *testing.T) (request func(method, path, body string, header http.Header) reply) {
+func startInMemory(t *testing.T, retentionDays int) (request func(method, path, body string, header http.Header) reply) {
 	t.Helper()
-	request, _ = startWithStorage(t, io.Discard, 730)
+	request, _ = startWithStorage(t, io.Discard, retentionDays)
 	return request
 }
 
