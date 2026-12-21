@@ -37,6 +37,11 @@ export interface paths {
          *     `domain_not_allowed`. An event that finds no room in memory gives `events_overloaded`, whoever sent
          *     it. The time of the event is when the server takes it.
          *
+         *     After an answer of 500 or above, or without an answer, the same event can be sent again within 10
+         *     minutes. With the same `id` it counts once, also when the server took it the first time. Only the
+         *     memory of one server knows which `id` it took: after a restart, or while it already remembers
+         *     100,000 of them, such an event can count twice.
+         *
          *     The visitor is the address of the client, which a trusted proxy names in `X-Forwarded-For`, and its
          *     `User-Agent`. Neither is kept.
          */
@@ -343,6 +348,12 @@ export interface components {
              * @example https://example.org/
              */
             referrer?: string;
+            /**
+             * @description Random for each view, and the same each time that this view is sent. Without it, or when it is
+             *     empty, every event counts. It is not kept: the server remembers only a hash of it.
+             * @example 0.8314721650389
+             */
+            id?: string | null;
         };
         Day: {
             /**
@@ -553,7 +564,8 @@ export interface operations {
              *     DuckDB takes it again. A process that is killed loses what it holds, and an event that DuckDB
              *     refuses for good is lost too. A bot gets the same answer and does not count, so that the answer
              *     does not tell who passes for one. So does an event over the limit of its address or of the
-             *     project, so that the answer does not tell when a limit begins to work.
+             *     project, so that the answer does not tell when a limit begins to work. An event whose `id` the
+             *     server took for the same project in the last 10 minutes gets it too and does not count again.
              */
             202: {
                 headers: {

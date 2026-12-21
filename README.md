@@ -67,10 +67,10 @@ project. The identifier is the `id` that `/api/projects` on your server shows wh
 - Put the line on a page once: two copies count every view twice.
 - To see that views arrive, open the network tab of the browser's developer tools on the site and find
   `event`. `202` means that the server took the view, `403` with `domain_not_allowed` that the page is not
-  on a domain of the project, and `404` with `project_not_found` that the identifier is wrong. A bot and a
-  view over the [limits](#settings) get `202` too, but do not count. `503` with `events_overloaded` means
-  that the server has no room for the view, because DuckDB does not take events or takes them too slowly:
-  the log of the server tells more.
+  on a domain of the project, and `404` with `project_not_found` that the identifier is wrong. A bot, a
+  view over the [limits](#settings) and a second copy of a view with the same `id` get `202` too, but do not
+  count. `503` with `events_overloaded` means that the server has no room for the view, because DuckDB does
+  not take events or takes them too slowly: the log of the server tells more.
 - To leave your own visits out, run `localStorage.duorabbit_ignore = 'true'` in the browser console on
   the site. Automated browsers and page testers such as Lighthouse, also behind PageSpeed Insights, are
   not counted either.
@@ -82,12 +82,21 @@ server that is stopped writes what waits, but one that is killed loses it: usual
 and up to 10,000 of them while DuckDB does not take events. A view that DuckDB refuses for good is lost after
 its `202` too, and the log counts it as `refused`.
 
+A program that sends views itself can give each one a random `id` and send it again with the same `id` when
+the answer is `500` or above or does not come. Within 10 minutes the server counts such copies once. A view can
+still count twice when the server restarted in between, when the copy comes later, or when the server takes
+more than 100,000 views with an `id` in 10 minutes: it remembers no more of them.
+
 ## What it collects
 
 The script sets no cookies and keeps nothing in the browser. For each view the server keeps its time, the
 host and path of the page, the host and path of the referring site, the five `utm_` parameters, the name
 of the browser and of the operating system, and the type of device. It does not keep the other parameters
 of the address, the IP address or the User-Agent.
+
+A view can have a random `id`, which tells a second copy of it from a new view. It marks the view and not the
+visitor, and it goes neither to the database nor to the log. The server keeps only a hash of it in memory, for
+about 10 minutes, or for a little over an hour when no other views with an `id` come.
 
 A visitor is a hash of the site, the IP address and the User-Agent with a random salt of the project. The
 salt changes every day and is deleted within an hour after midnight in the time zone of the project, so

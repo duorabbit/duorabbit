@@ -594,7 +594,7 @@ func TestEventsThatFindTheBufferFullLeaveBothLimitsAlone(t *testing.T) {
 	})
 }
 
-func TestEventThatLosesTheLastPlaceInTheBufferToAnotherIsRefused(t *testing.T) {
+func TestEventThatLosesTheLastPlaceInTheBufferToAnotherIsRefusedAndCountsLater(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		request, data := startWithStorage(t, io.Discard, defaultRetention, 20_000)
@@ -608,18 +608,27 @@ func TestEventThatLosesTheLastPlaceInTheBufferToAnotherIsRefused(t *testing.T) {
 		// The first event of a project creates its salt, and here it waits for that with one place left.
 		writing := holdWrites(t, data.sqlite)
 		answered := make(chan reply)
-		go func() { answered <- request("POST", "/api/event", pageview(slow, "https://example.com/"), asScript()) }()
+		go func() { answered <- request("POST", "/api/event", attempt(slow, "0.1"), asScript()) }()
 		synctest.Wait()
 		sendFrom(t, request, id, "127.0.0.1")
 		if err := writing.Rollback(); err != nil {
 			t.Fatal(err)
 		}
 		wantEventReply(t, <-answered, http.StatusServiceUnavailable, overloaded)
+		wantEventReply(t, request("POST", "/api/event", attempt(slow, "0.2"), asScript()),
+			http.StatusServiceUnavailable, overloaded)
 
 		renameTable(t, data.duckdb, "away", "events")
 		waitForTheWrite()
 		eventsIn(t, data.duckdb, id, 10_000)
 		eventsIn(t, data.duckdb, slow, 0)
+
+		for range 2 { // the server took neither id, so each counts now, but once
+			wantAccepted(t, request("POST", "/api/event", attempt(slow, "0.1"), asScript()))
+			wantAccepted(t, request("POST", "/api/event", attempt(slow, "0.2"), asScript()))
+		}
+		waitForTheWrite()
+		eventsIn(t, data.duckdb, slow, 2)
 	})
 }
 

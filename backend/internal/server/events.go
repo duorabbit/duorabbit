@@ -23,8 +23,12 @@ func (a api) SendEvent(
 	if sent.Referrer != nil {
 		referrer = *sent.Referrer
 	}
+	id := ""
+	if sent.Id != nil {
+		id = *sent.Id
+	}
 	seen := visitOf(ctx)
-	err := a.events.Accept(ctx, sent.Project, sent.Url, referrer, seen.client, seen.isProxy, seen.userAgent, now())
+	err := a.events.Accept(ctx, sent.Project, id, sent.Url, referrer, seen.client, seen.isProxy, seen.userAgent, now())
 	if err != nil {
 		return nil, fmt.Errorf("take an event: %w", err)
 	}

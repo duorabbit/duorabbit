@@ -40,6 +40,8 @@ const (
 	maxAddress = 2000        // bytes in the address of a page or of where the visitor came from
 
 	clientBurst = 300 // events that a project takes from one client at once, and then one a second
+
+	idMemory = 10 * time.Minute // for which an event with the id of one that was taken is a duplicate
 )
 
 var (
@@ -57,6 +59,7 @@ type Service struct {
 	retentionDays int // whole days before today whose events stay
 	clientLimit   *limit.Limiter
 	projectLimit  *limit.Limiter
+	takenIDs      *limit.Limiter // allows each id of a project once in idMemory
 	logger        *slog.Logger
 
 	overClientLimit, overProjectLimit atomic.Int64 // events that were dropped since the last line in the log
@@ -93,6 +96,7 @@ func New(duckdb, sqlite *sql.DB, projects *project.Service, retentionDays, event
 		retentionDays: retentionDays,
 		clientLimit:   limit.New(clientBurst, clientBurst*time.Second),
 		projectLimit:  limit.New(eventLimit, time.Hour),
+		takenIDs:      limit.New(1, idMemory),
 		logger:        logger,
 
 		overClientLimit:  atomic.Int64{},
@@ -111,9 +115,10 @@ func New(duckdb, sqlite *sql.DB, projects *project.Service, retentionDays, event
 // visit to referrer. It fails with ErrInvalidEvent, then with project.ErrNotFound also when the project waits for its
 // erase, then with ErrDomainNotAllowed, and then with ErrOverloaded when the buffer is full. It leaves out the views of
 // bots, then those over the limit of the client and then those over the limit of the project. A client that is a proxy
-// has no limit: anyone can be behind it.
+// has no limit: anyone can be behind it. Last it leaves out an event whose id, unless it is empty, it took for the same
+// project in the last 10 minutes.
 func (s *Service) Accept(
-	ctx context.Context, projectID, pageURL, referrer string, client netip.Addr, clientIsProxy bool, userAgent string,
+	ctx context.Context, projectID, id, pageURL, referrer string, client netip.Addr, clientIsProxy bool, userAgent string,
 	now time.Time,
 ) error {
 	page, err := url.Parse(pageURL)
@@ -177,6 +182,11 @@ func (s *Service) Accept(
 	if s.isFull() { // another event may have taken the last place meanwhile
 		s.mu.Unlock()
 		return ErrOverloaded
+	}
+	// Last, so that only an event that was taken makes its next attempt a duplicate: one that failed has to count then.
+	if id != "" && !s.takenIDs.Allow(projectID+"\x00"+id, now) {
+		s.mu.Unlock()
+		return nil
 	}
 	s.buffer = append(s.buffer, viewed)
 	size := len(s.buffer)
@@ -274,11 +284,12 @@ func (s *Service) DeleteEndedSalts(ctx context.Context, now time.Time) error {
 	return nil
 }
 
-// ForgetFullLimits forgets the clients and projects whose limits are whole again at now. Without it the hash of an
-// address would stay in memory until the next event.
+// ForgetFullLimits forgets the clients and projects whose limits are whole again at now, and the ids of events that no
+// longer make a duplicate. Without it their hashes would stay in memory until the next event.
 func (s *Service) ForgetFullLimits(now time.Time) {
 	s.clientLimit.Sweep(now)
 	s.projectLimit.Sweep(now)
+	s.takenIDs.Sweep(now)
 }
 
 // LogDropped logs how many events were over each limit since its last line, if there were any.

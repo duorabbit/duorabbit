@@ -226,6 +226,13 @@ type ErrorCode string
 
 // Event defines model for Event.
 type Event struct {
+	// Id Random for each view, and the same each time that this view is sent. Without it, or when it is
+	// empty, every event counts. It is not kept: the server remembers only a hash of it.
+	//
+	//
+	// Example: 0.8314721650389
+	Id *string `json:"id"`
+
 	// Project The identifier of the project.
 	//
 	// Example: k3v5x2mq7tbz

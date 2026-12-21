@@ -185,23 +185,29 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
      the count of erased events when it is not zero.
   4. It deletes the salts whose end has passed, so that none outlives the next hour after midnight in the zone of its
      project. A stop cancels this step.
-  5. It forgets the full buckets of both limits of events, so that without new events a hash of an address goes within
-     about an hour too, and logs one line with how many events were over each limit since the last such line, when
-     there were any. The stop logs it once more after the last write of the buffer and the end of the cleanup: the
-     requests that run after the signal count too.
+  5. It forgets the full buckets of both limits of events and the old `id` of events, so that without new events a
+     hash of an address or of an `id` goes within about an hour too, and logs one line with how many events were over
+     each limit since the last such line, when there were any. The stop logs it once more after the last write of the
+     buffer and the end of the cleanup: the requests that run after the signal count too.
 - The events wait in a buffer, which goes to DuckDB through its `Appender` a second after its first event or at
   once when it has 500. Write it with a context that is never canceled: a canceled one can leave the connection of
   an `Appender` broken.
 - A project takes 300 events from one address at once and then one a second, and from all addresses
   `EVENT_LIMIT_PER_HOUR` events at once and as many again over each hour, evenly. An address in IPv6 is its /64, as in
   the hash of a visitor, and `User-Agent` does not matter. `Accept` in `backend/internal/event` checks the project, the
-  domain, the room in the buffer, the bot, the limit of the address, the limit of the project, and then come the salt
-  and the buffer: what is refused earlier does not use up what comes later. An event over a limit gets 202, like a
-  bot, and is dropped.
+  domain, the room in the buffer, the bot, the limit of the address, the limit of the project, and then come the salt,
+  the duplicate and the buffer: what is refused earlier does not use up what comes later. An event over a limit gets
+  202, like a bot, and is dropped.
 - An event that finds the buffer full gets 503 with `events_overloaded`. The check comes before the bot and the limits,
   so that the answer tells nothing about them and a refusal uses up no limit. Another event can take the last place
   after it, so the room is checked again under the lock that adds the event. Only one refused there has used up its
   place in both limits.
+- An event can have an `id`, random for each view. One whose project and `id` the server took in the last 10 minutes is
+  a duplicate: it gets 202 and does not count, but uses up its place in both limits. The `id` is remembered last, under
+  the lock that adds the event and after the room is checked. Otherwise an event that got 500 or 503, or was over a
+  limit, would be a duplicate when it is sent again, and the view would be lost. The memory is a third
+  `limit.Limiter`, with one token that comes back in 10 minutes, and the `id` is not in DuckDB: after a restart, or when
+  there is no room for a new key, a view that is sent again counts twice.
 - The limit of an address does not hold when the client is in `TRUSTED_PROXIES`, with `X-Forwarded-For` or without it:
   it is a proxy then, and all visitors can be behind it. The limit of the project holds.
 - Every limit in memory on how often something may happen to a key goes through `backend/internal/limit`. It keeps a
@@ -273,7 +279,8 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
   passwords, which setups, logins and password changes cost a hash or a score, a password that changes during a
   login or another change, the removal of ended sessions and of ended counters of attempts.
 - The tests of `backend/internal/limit` are one more, only for what happens when there is no room for a new key and
-  for `Sweep`.
+  for `Sweep`. So is the one inside `backend/internal/event`, for the cleanup that forgets the old `id` of events: only
+  the room that it makes shows it, and using that up over HTTP takes a minute.
 - The last one is the two tests of `openSQLite` with tables of their own: what its parameters promise to every
   transaction and connection.
 - A test of an exit code or a signal starts the program as a process of its own, with `startProcess` or,
@@ -291,8 +298,9 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
 The product promises privacy-first, cookieless analytics, and the logs keep that promise at every level,
 `debug` included. A log line never holds the IP address of a client, the email address of a user, the name,
 description, domains or identifier of a project, `User-Agent`, `Referer`, the path or parameters of a
-request, its headers, cookies or body, the hash of a visitor or a salt. Log the pattern of the route instead
-of the path. The text of an error or a panic can quote a request too, so check it before you log it.
+request, its headers, cookies or body, the `id` of an event or its hash, the hash of a visitor or a salt.
+Nor does it tell how many duplicates came. Log the pattern of the route instead of the path. The text of an
+error or a panic can quote a request too, so check it before you log it.
 
 - `server.Supervise` writes the line of each request: method, route, status, duration. A method that HTTP
   does not know is `OTHER`. `unmatched` is an address that the router does not match and every `CONNECT`.
