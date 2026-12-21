@@ -2,7 +2,13 @@
 import { AppShell } from '~/modules/shell'
 import { useLogout } from '~/modules/account'
 import { ThemeOptions } from '~/modules/settings'
-import { useRecentProjects, useProjects, ProjectsScreen, ProjectSettings } from '~/modules/projects'
+import {
+  ProjectAvatar,
+  useRecentProjects,
+  useProjects,
+  ProjectsScreen,
+  ProjectSettings,
+} from '~/modules/projects'
 definePageMeta({ alias: ['/', '/projects/:id([a-z0-9]+)/settings'], key: 'projects' })
 const route = useRoute()
 const id = computed(() => (typeof route.params.id === 'string' ? route.params.id : undefined))
@@ -51,6 +57,7 @@ async function logout() {
     @sign-out="logout"
     @clear="message = ''"
   >
+    <template #avatar="{ site }"><ProjectAvatar :project="site" /></template>
     <template #theme><ThemeOptions /></template>
     <ProjectSettings v-if="id" :id="id" ref="editor" :key="id" :masked="masked" />
     <ProjectsScreen

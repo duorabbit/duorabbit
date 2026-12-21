@@ -1,3 +1,4 @@
+export { default as ProjectAvatar } from './ProjectAvatar.vue'
 export { default as ProjectsScreen } from './ProjectsScreen.vue'
 export { useProjects } from './queries'
 export { clearProjectSelection, useRecentProjects } from './selection'

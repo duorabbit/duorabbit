@@ -43,3 +43,41 @@ export async function replaceProject(
     throw new ApiError('unknown', response.status)
   return data
 }
+
+const picturePath = '/api/projects/{id}/picture'
+
+export async function writePicture(id: string, file: Blob | null, signal: AbortSignal) {
+  const params = { path: { id } }
+  const { response } = file
+    ? await request(signal, (api, attempt) =>
+        api.PUT(picturePath, {
+          params,
+          signal: attempt,
+          headers: { 'Content-Type': file.type },
+          // OpenAPI models binary data as a string. The serializer sends the Blob unchanged.
+          body: file as unknown as string,
+          bodySerializer: () => file,
+        }),
+      )
+    : await request(signal, (api, attempt) => api.DELETE(picturePath, { params, signal: attempt }))
+  if (response.status !== 204) throw new ApiError('unknown', response.status)
+}
+
+export async function readPicture(id: string, signal: AbortSignal) {
+  const { data, response } = await request(signal, (api, attempt) =>
+    api.GET(picturePath, {
+      params: { path: { id } },
+      parseAs: 'blob',
+      signal: attempt,
+      cache: 'no-store',
+    }),
+  )
+  if (
+    response.status !== 200 ||
+    !(data instanceof Blob) ||
+    !data.size ||
+    !['image/png', 'image/jpeg', 'image/webp'].includes(data.type)
+  )
+    throw new ApiError('unknown', response.status)
+  return data
+}

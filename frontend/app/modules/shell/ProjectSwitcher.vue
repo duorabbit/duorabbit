@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { IconCheck, IconFolders, IconPlus, IconWorld } from '@tabler/icons-vue'
+import { IconCheck, IconFolders, IconPlus } from '@tabler/icons-vue'
 import { AppDialog } from '~/shared/ui'
 import { t } from '~/shared/i18n'
 const props = defineProps<{
   recent: string[]
-  sites: { id: string; name: string; allowed_domains: string[] }[]
+  sites: { id: string; name: string; has_picture: boolean; allowed_domains: string[] }[]
   current?: string
   anchor?: DOMRect
   previous?: HTMLElement
@@ -63,7 +63,7 @@ function select(id?: string) {
           :aria-current="site.id === current || undefined"
           @click="select(site.id)"
         >
-          <IconWorld aria-hidden="true" />
+          <slot name="avatar" :site="site" />
           <span class="min-w-0 wrap-anywhere"
             >{{ site.name }}<small>{{ site.allowed_domains.join(', ') }}</small
             ><small>{{ site.id }}</small></span
