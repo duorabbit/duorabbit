@@ -142,7 +142,7 @@ func TestRetentionFollowsTheNewZoneOfTheProject(t *testing.T) {
 func TestRetentionHoldsForADeletedProject(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		request := startInMemory(t, 1)
+		request, data := startWithStorage(t, io.Discard, 1)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		id := createInMemory(t, request, session, "UTC")
 
@@ -152,6 +152,9 @@ func TestRetentionHoldsForADeletedProject(t *testing.T) {
 		waitForTheWrite()
 		request("DELETE", "/api/projects/"+id, "", session)
 		time.Sleep(24 * time.Hour) // the cleanup at midnight on 3 January
+		synctest.Wait()
+		// The stats would show the zeros without the cleanup too.
+		eventsIn(t, data.duckdb, id, 1)
 		restored := request("POST", "/api/projects/"+id+"/restore", "", session)
 		if restored.status != http.StatusOK {
 			t.Fatalf("%s = %d %s, want 200", restored.request, restored.status, restored.body)
