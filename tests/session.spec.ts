@@ -1,3 +1,4 @@
+import { watchZoneMotion } from './zone-motion'
 import { expect, test, type Page } from '@playwright/test'
 
 const owner = 'owner@example.org'
@@ -556,10 +557,14 @@ test.describe('time zone on a phone', () => {
     await page.getByRole('button', { name: 'New project' }).tap()
     const zone = page.getByLabel('Time zone', { exact: true })
     const search = page.getByRole('combobox', { name: 'Find a time zone' })
+    const fades = await watchZoneMotion(zone)
     await zone.tap()
     await search.fill('Tokyo')
     await page.getByRole('option', { name: /Asia\/Tokyo/ }).tap()
     await expect(zone).toContainText('Asia/Tokyo')
+    await expect(zone).toContainText('UTC+09:00')
+    await expect.poll(fades).toBe(1)
+    await expect(zone).toBeFocused()
     await zone.tap()
     await search.fill('London')
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
@@ -572,6 +577,8 @@ test.describe('time zone on a phone', () => {
     await setHidden(page, false)
     await expect(zone).toBeVisible()
     await expect(zone).toContainText('Asia/Tokyo')
+    await expect(zone).toContainText('UTC+09:00')
+    await expect.poll(fades).toBe(1)
     await expect(zone).toHaveAttribute('aria-expanded', 'false')
     await zone.tap()
     await expect(search).toHaveValue('')

@@ -1,4 +1,5 @@
 import { exerciseDomains } from './domain-controls'
+import { watchZoneMotion } from './zone-motion'
 import { serveAccountPage } from './account-page'
 import { expect, test, type Page } from '@playwright/test'
 
@@ -523,6 +524,23 @@ async function firstProject(page: Page) {
   return writes
 }
 
+test('the first project reveals and sends the selected time zone', async ({ page }) => {
+  const writes = await firstProject(page)
+  await page.getByLabel('Project name').fill('Shop')
+  const zone = page.getByLabel('Time zone', { exact: true })
+  const fades = await watchZoneMotion(zone)
+  await zone.press('Enter')
+  const search = page.getByRole('combobox', { name: 'Find a time zone' })
+  await search.fill('Tokyo')
+  await search.press('Enter')
+  await expect(zone).toBeFocused()
+  await expect(zone).toContainText('Asia/Tokyo')
+  await expect(zone).toContainText('UTC+09:00')
+  await expect.poll(fades).toBe(1)
+  await page.getByRole('button', { name: 'Create project' }).click()
+  await expect.poll(() => writes).toEqual([expect.objectContaining({ time_zone: 'Asia/Tokyo' })])
+})
+
 for (const preference of ['system', 'Appearance']) {
   test(`first project opens without motion when reduced by ${preference}`, async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 568 })
@@ -544,6 +562,14 @@ for (const preference of ['system', 'Appearance']) {
     await expect(page.getByRole('group', { name: 'First setup' })).toContainText('Completed')
     await page.keyboard.press('Tab')
     await expect(page.getByLabel('Project name')).toBeFocused()
+    const zone = page.getByLabel('Time zone', { exact: true })
+    const fades = await watchZoneMotion(zone)
+    await zone.press('Enter')
+    await page.getByRole('option', { name: /^UTC / }).click()
+    await expect(zone).toBeFocused()
+    await expect(zone).toContainText('UTC+00:00')
+    if (preference === 'system') await page.emulateMedia({ reducedMotion: 'no-preference' })
+    expect(await fades()).toBe(0)
     expect(movements).toEqual([])
     await exerciseDomains(page, true)
   })
