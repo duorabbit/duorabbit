@@ -31,7 +31,7 @@ func (a api) SendEvent(
 }
 
 func (a api) GetStats(ctx context.Context, request contract.GetStatsRequestObject) (contract.GetStatsResponseObject, error) {
-	days, err := a.events.Stats(ctx, request.Id, request.Params.From.Time, request.Params.To.Time)
+	days, err := a.events.Stats(ctx, request.Id, request.Params.From.Time, request.Params.To.Time, now())
 	if err != nil {
 		return nil, fmt.Errorf("get the statistics: %w", err)
 	}

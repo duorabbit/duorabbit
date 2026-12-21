@@ -46,10 +46,11 @@ var (
 
 // Service keeps the events in a buffer and then in DuckDB, and the salts of their visitors in SQLite.
 type Service struct {
-	duckdb   *sql.DB
-	salts    *queries.Queries
-	projects *project.Service
-	logger   *slog.Logger
+	duckdb        *sql.DB
+	salts         *queries.Queries
+	projects      *project.Service
+	retentionDays int // whole days before today whose events stay
+	logger        *slog.Logger
 
 	mu        sync.Mutex
 	buffer    []pageview
@@ -73,19 +74,20 @@ type pageview struct {
 }
 
 // New needs DuckDB and SQLite with the schemas of the package migrations. Write has to run for the events to reach
-// DuckDB.
-func New(duckdb, sqlite *sql.DB, projects *project.Service, logger *slog.Logger) *Service {
+// DuckDB. EraseOutlived keeps the events of today and of retentionDays whole days before it.
+func New(duckdb, sqlite *sql.DB, projects *project.Service, retentionDays int, logger *slog.Logger) *Service {
 	return &Service{
-		duckdb:    duckdb,
-		salts:     queries.New(sqlite),
-		projects:  projects,
-		logger:    logger,
-		mu:        sync.Mutex{},
-		buffer:    nil,
-		writing:   0,
-		discarded: 0,
-		waiting:   make(chan struct{}, 1),
-		full:      make(chan struct{}, 1),
+		duckdb:        duckdb,
+		salts:         queries.New(sqlite),
+		projects:      projects,
+		retentionDays: retentionDays,
+		logger:        logger,
+		mu:            sync.Mutex{},
+		buffer:        nil,
+		writing:       0,
+		discarded:     0,
+		waiting:       make(chan struct{}, 1),
+		full:          make(chan struct{}, 1),
 	}
 }
 
@@ -485,6 +487,45 @@ func (s *Service) EraseLost(ctx context.Context, now time.Time) (int64, error) {
 	return count, nil
 }
 
+// EraseOutlived erases the events that came before the retention of their project began at now, and returns how many.
+// The retention begins with the day that is retentionDays before today in the current zone of the project, also of one
+// that waits for its erase. A project whose zone does not load or whose events fail to go is left for the next time,
+// and the others go on.
+func (s *Service) EraseOutlived(ctx context.Context, now time.Time) (int64, error) {
+	projects, err := s.projects.List(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("list the projects: %w", err)
+	}
+	var erased int64
+	var failures []error
+	for _, p := range projects {
+		zone, zoneErr := time.LoadLocation(p.TimeZone)
+		if zoneErr != nil {
+			failures = append(failures, fmt.Errorf("load the time zone: %w", zoneErr))
+			continue
+		}
+		begins := s.retentionBegins(now, zone)
+		// One statement for each project: with constants DuckDB skips the blocks of later events by their minimum.
+		result, execErr := s.duckdb.ExecContext(ctx, "DELETE FROM events WHERE project_id = ? AND time < ?", p.ID, begins)
+		if execErr != nil {
+			failures = append(failures, fmt.Errorf("erase the events: %w", execErr))
+			continue
+		}
+		count, countErr := result.RowsAffected()
+		if countErr != nil {
+			failures = append(failures, fmt.Errorf("count the erased events: %w", countErr))
+			continue
+		}
+		erased += count
+	}
+	return erased, errors.Join(failures...)
+}
+
+// retentionBegins is the start of the day that is retentionDays before the date of now in zone: the events before it go.
+func (s *Service) retentionBegins(now time.Time, zone *time.Location) time.Time {
+	return startOfDay(date(now.In(zone)).AddDate(0, 0, -s.retentionDays), zone)
+}
+
 // Day has the counts of one day.
 type Day struct {
 	Date      time.Time // midnight in UTC
@@ -493,8 +534,9 @@ type Day struct {
 }
 
 // Stats counts the views and the visitors on each day from the date of from to that of to, in the time zone of the
-// project. It fails with ErrInvalidPeriod, and then like project.Service.Find.
-func (s *Service) Stats(ctx context.Context, projectID string, from, to time.Time) ([]Day, error) {
+// project. The days before the retention began at now have zeros, also while the cleanup has not erased their events
+// yet. It fails with ErrInvalidPeriod, and then like project.Service.Find.
+func (s *Service) Stats(ctx context.Context, projectID string, from, to, now time.Time) ([]Day, error) {
 	first, last := date(from), date(to)
 	if last.Before(first) || last.Sub(first) >= maxPeriod*24*time.Hour {
 		return nil, ErrInvalidPeriod
@@ -507,7 +549,11 @@ func (s *Service) Stats(ctx context.Context, projectID string, from, to time.Tim
 	if err != nil {
 		return nil, fmt.Errorf("load the time zone: %w", err)
 	}
-	counts, err := s.countByDay(ctx, found, startOfDay(first, zone), startOfDay(last.AddDate(0, 0, 1), zone))
+	start := startOfDay(first, zone)
+	if begins := s.retentionBegins(now, zone); begins.After(start) {
+		start = begins
+	}
+	counts, err := s.countByDay(ctx, found, start, startOfDay(last.AddDate(0, 0, 1), zone))
 	if err != nil {
 		return nil, err
 	}
