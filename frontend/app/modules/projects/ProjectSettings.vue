@@ -123,6 +123,8 @@ async function save(overwrite = false) {
   }
 }
 const router = useRouter()
+const form = useTemplateRef<HTMLFormElement>('form')
+const invalidField = shallowRef<HTMLElement>()
 const pending = shallowRef<(allow: boolean) => void>()
 function finish(allow = false) {
   const resolve = pending.value
@@ -132,6 +134,7 @@ function finish(allow = false) {
 function leave() {
   if (!dirty.value) return true
   if (busy.value || pending.value) return false
+  invalidField.value = undefined
   return new Promise<boolean>((resolve) => {
     pending.value = resolve
   })
@@ -161,6 +164,10 @@ function abandon() {
 async function saveAndLeave() {
   const request = pending.value
   const ok = await save()
+  if (!ok && !props.masked) {
+    invalidField.value = form.value?.querySelector<HTMLElement>('[aria-invalid=true]') ?? undefined
+    await nextTick()
+  }
   if (request === pending.value) finish(!!ok && !props.masked)
 }
 let away = false
@@ -200,7 +207,7 @@ onActivated(() => {
       <section class="mt-8 rounded-xl border border-(--line) p-5">
         <h2>{{ project.name }}</h2>
         <code class="text-(--muted)">{{ project.id }}</code>
-        <form class="mt-6 grid gap-5" @submit.prevent="save()">
+        <form ref="form" class="mt-6 grid gap-5" @submit.prevent="save()">
           <h2>{{ t('projects.general') }}</h2>
           <AppField
             ref="nameField"
@@ -260,6 +267,7 @@ onActivated(() => {
     <AppDialog
       v-if="!masked && pending"
       :model-value="true"
+      :return-focus="invalidField"
       :title="t('projects.unsaved')"
       @update:model-value="finish()"
     >

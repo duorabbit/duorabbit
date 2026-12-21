@@ -230,3 +230,34 @@ for (const removed of [true, false]) {
     expect(writes).toBe(0)
   })
 }
+
+test('switching project IDs waits for discard and never transfers a draft', async ({ page }) => {
+  const other = { ...project, id: 'a3v5x2mq7tbz', name: 'Garden' }
+  await page.route('/api/projects', (route) => route.fulfill({ json: [project, other] }))
+  await page.route('/api/projects/' + other.id, (route) => route.fulfill({ json: other }))
+  await page.goto(path)
+  const name = page.getByLabel('Project name')
+  await name.fill('Private')
+  await page.getByRole('button', { name: /Switch project/ }).click()
+  const search = page.getByRole('searchbox')
+  await search.fill('Garden')
+  await search.press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'Unsaved changes' })
+  await expect(dialog).toBeVisible()
+  await expect(page).toHaveURL(path)
+  await dialog.getByRole('button', { name: 'Discard' }).click()
+  await expect(page).toHaveURL('/projects/' + other.id + '/settings')
+  await expect(name).toHaveValue('Garden')
+  await expect(page.getByText('Unsaved changes')).toHaveCount(0)
+})
+
+test('invalid changes cancel departure and focus the first field', async ({ page }) => {
+  await page.goto(path)
+  const name = page.getByLabel('Project name')
+  await name.fill(' ')
+  await page.getByRole('button', { name: 'All projects' }).click()
+  await page.getByRole('dialog').getByText('Save changes').click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(name).toBeFocused()
+  await expect(page).toHaveURL(path)
+})
