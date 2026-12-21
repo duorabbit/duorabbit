@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -470,12 +471,6 @@ func TestEventsWaitWhileDuckDBRefusesThemUpTo10000(t *testing.T) {
 		request, data := startWithStorage(t, &log, defaultRetention, 20_000)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		id := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
-		rename := func(from, to string) {
-			t.Helper()
-			if _, err := data.duckdb.ExecContext(t.Context(), "ALTER TABLE "+from+" RENAME TO "+to); err != nil {
-				t.Fatal(err)
-			}
-		}
 		send := func(count int) {
 			t.Helper()
 			for range count {
@@ -492,12 +487,16 @@ func TestEventsWaitWhileDuckDBRefusesThemUpTo10000(t *testing.T) {
 			}
 		}
 
-		rename("events", "away")
+		renameTable(t, data.duckdb, "events", "away")
 		send(1)
 		waitForTheWrite()
 		first := failed + "discarded=0 waiting=1\n"
 		wantLog(first)
-		send(10_004) // a batch and more, and the last 5 do not fit
+		send(9_999) // a batch and more
+		for range 5 {
+			wantEventReply(t, request("POST", "/api/event", pageview(id, "https://example.com/"), asScript()),
+				http.StatusServiceUnavailable, overloaded)
+		}
 		wantLog(first)
 		time.Sleep(time.Second - time.Nanosecond)
 		wantLog(first)
@@ -505,12 +504,130 @@ func TestEventsWaitWhileDuckDBRefusesThemUpTo10000(t *testing.T) {
 		second := first + failed + "discarded=5 waiting=10000\n"
 		wantLog(second)
 
-		rename("away", "events")
+		renameTable(t, data.duckdb, "away", "events")
 		waitForTheWrite()
 		wantLog(second)
 		wantReply(t, request("GET", "/api/projects/"+id+"/stats?from=2000-01-01&to=2000-01-01", "", session),
 			http.StatusOK, `[{"date":"2000-01-01","pageviews":10000,"visitors":1}]`)
+		if strings.Contains(log.String(), "route=/api/event ") {
+			t.Error("the log has requests with events, want none at the level info")
+		}
 	})
+}
+
+func TestFullBufferAnswersEveryoneAlike(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		request, data := startWithStorage(t, io.Discard, defaultRetention, 5000)
+		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
+		shop := aShop()
+		shop.domains = `["example.com"]`
+		id := idOf(t, request("POST", "/api/projects", shop.json(""), session))
+		flooded, other := createInMemory(t, request, session, "UTC"), createInMemory(t, request, session, "UTC")
+		renameTable(t, data.duckdb, "events", "away")
+		for range 300 {
+			sendFrom(t, request, id, "203.0.113.7")
+		}
+		for range 5000 {
+			sendFrom(t, request, flooded, "127.0.0.1") // a proxy has no limit of its own
+		}
+		for range 4700 {
+			sendFrom(t, request, other, "127.0.0.1")
+		}
+
+		const page = "https://example.com/"
+		for _, tt := range []struct {
+			name, project string
+			sent          visit
+			status        int
+			body          string
+		}{
+			{"a person", id, visit{page, "203.0.113.8", firefox}, http.StatusServiceUnavailable, overloaded},
+			{
+				"a bot", id,
+				visit{page, "203.0.113.8", "Mozilla/5.0 (compatible; Googlebot/2.1)"},
+				http.StatusServiceUnavailable, overloaded,
+			},
+			{"an address over its limit", id, visit{page, "203.0.113.7", firefox}, http.StatusServiceUnavailable, overloaded},
+			{"a project over its limit", flooded, visit{page, "203.0.113.8", firefox}, http.StatusServiceUnavailable, overloaded},
+			{
+				"another domain", id,
+				visit{"https://example.org/", "203.0.113.8", firefox},
+				http.StatusForbidden, `{"code":"domain_not_allowed"}`,
+			},
+			{"an unknown project", "unknown", visit{page, "203.0.113.8", firefox}, http.StatusNotFound, unknownProject},
+		} {
+			t.Log(tt.name)
+			got := request("POST", "/api/event", pageview(tt.project, tt.sent.page), tt.sent.header())
+			wantEventReply(t, got, tt.status, tt.body)
+			if after, sent := got.header["Retry-After"]; sent {
+				t.Errorf("%s has Retry-After %q, want none", got.request, after)
+			}
+		}
+	})
+}
+
+func TestEventsThatFindTheBufferFullLeaveBothLimitsAlone(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		request, data := startWithStorage(t, io.Discard, defaultRetention, 10_300)
+		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
+		id := createInMemory(t, request, session, "UTC")
+		renameTable(t, data.duckdb, "events", "away")
+		for range 10_000 {
+			sendFrom(t, request, id, "127.0.0.1") // a proxy has no limit of its own
+		}
+		refused := visit{"https://example.com/", "203.0.113.7", firefox}
+		for range 400 {
+			wantEventReply(t, request("POST", "/api/event", pageview(id, refused.page), refused.header()),
+				http.StatusServiceUnavailable, overloaded)
+		}
+
+		renameTable(t, data.duckdb, "away", "events")
+		waitForTheWrite()
+		for range 300 {
+			sendFrom(t, request, id, refused.address)
+		}
+		waitForTheWrite()
+		wantReply(t, request("GET", "/api/projects/"+id+"/stats?from=2000-01-01&to=2000-01-01", "", session),
+			http.StatusOK, `[{"date":"2000-01-01","pageviews":10300,"visitors":2}]`)
+	})
+}
+
+func TestEventThatLosesTheLastPlaceInTheBufferToAnotherIsRefused(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		request, data := startWithStorage(t, io.Discard, defaultRetention, 20_000)
+		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
+		id, slow := createInMemory(t, request, session, "UTC"), createInMemory(t, request, session, "UTC")
+		renameTable(t, data.duckdb, "events", "away")
+		for range 9_999 {
+			sendFrom(t, request, id, "127.0.0.1") // a proxy has no limit of its own
+		}
+
+		// The first event of a project creates its salt, and here it waits for that with one place left.
+		writing := holdWrites(t, data.sqlite)
+		answered := make(chan reply)
+		go func() { answered <- request("POST", "/api/event", pageview(slow, "https://example.com/"), asScript()) }()
+		synctest.Wait()
+		sendFrom(t, request, id, "127.0.0.1")
+		if err := writing.Rollback(); err != nil {
+			t.Fatal(err)
+		}
+		wantEventReply(t, <-answered, http.StatusServiceUnavailable, overloaded)
+
+		renameTable(t, data.duckdb, "away", "events")
+		waitForTheWrite()
+		eventsIn(t, data.duckdb, id, 10_000)
+		eventsIn(t, data.duckdb, slow, 0)
+	})
+}
+
+func renameTable(t *testing.T, duckdb *sql.DB, from, to string) {
+	t.Helper()
+	if _, err := duckdb.ExecContext(t.Context(), "ALTER TABLE "+from+" RENAME TO "+to); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // sharedLog is a log that the test reads while the server can still write to it.
@@ -558,11 +675,64 @@ func TestStopLogsTheEventsThatDuckDBDidNotTake(t *testing.T) {
 			t.Error(err)
 		}
 		const lost = `level=ERROR msg="lost the events that DuckDB did not take" type="*errors.joinError: ` +
-			`*fmt.wrapError: *fmt.wrapError: *fmt.wrapErrors: *errors.errorString: *duckdb.Error" count=2` + "\n"
+			`*fmt.wrapError: *fmt.wrapError: *fmt.wrapErrors: *errors.errorString: *duckdb.Error" count=2 discarded=0` + "\n"
 		if got := withoutRequests(log.String()); got != lost {
 			t.Errorf("the log is\n%s\nwant\n%s", got, lost)
 		}
 	})
+}
+
+func TestStopCountsTheRefusedEventsApartFromTheLostOnes(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		const lost = `level=ERROR msg="lost the events that DuckDB did not take" type="*errors.joinError: ` +
+			`*fmt.wrapError: *fmt.wrapError: *fmt.wrapErrors: *errors.errorString: *duckdb.Error" count=10000 discarded=3` + "\n"
+		if got := lastLogOfAFullBuffer(t, func(*sql.DB) {}); got != lost {
+			t.Errorf("the log ends with\n%s\nwant\n%s", got, lost)
+		}
+	})
+}
+
+func TestStopThatLosesNoEventStillLogsTheRefusedOnes(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		const refused = `level=ERROR msg="could not write every event" refused=0 discarded=3 waiting=0` + "\n"
+		got := lastLogOfAFullBuffer(t, func(duckdb *sql.DB) { renameTable(t, duckdb, "away", "events") })
+		if got != refused {
+			t.Errorf("the log ends with\n%s\nwant\n%s", got, refused)
+		}
+	})
+}
+
+// lastLogOfAFullBuffer returns what the log gets from the moment when 3 events find the buffer full, because DuckDB
+// refuses the events, until the server has stopped. beforeStop can let DuckDB take them again.
+func lastLogOfAFullBuffer(t *testing.T, beforeStop func(duckdb *sql.DB)) string {
+	t.Helper()
+	data := storageWithShop(t)
+	var log sharedLog
+	s := serveInMemory(t, data, &log, http.NotFound, defaultRetention, 20_000)
+	synctest.Wait() // until the cleanup at the start is over
+	renameTable(t, data.duckdb, "events", "away")
+	send := func() reply {
+		t.Helper()
+		return callWith(t, s.client, "POST", "http://duorabbit/api/event",
+			pageview("shop", "https://example.com/"), asScript())
+	}
+	for range 10_000 {
+		wantAccepted(t, send())
+	}
+	synctest.Wait() // until the first write has failed
+	before := withoutRequests(log.String())
+	for range 3 {
+		wantEventReply(t, send(), http.StatusServiceUnavailable, overloaded)
+	}
+	beforeStop(data.duckdb)
+
+	s.stop()
+	if err := <-s.stopped; err != nil {
+		t.Error(err)
+	}
+	return strings.TrimPrefix(withoutRequests(log.String()), before)
 }
 
 func TestStopWritesTheLastEventsAlsoWhenARequestDoesNotEnd(t *testing.T) {
@@ -772,6 +942,9 @@ func TestStatsCountTheViewsOfEachDay(t *testing.T) {
 func pageview(project, url string) string {
 	return fmt.Sprintf(`{"project":%q,"url":%q}`, project, url)
 }
+
+// overloaded is the answer to an event that finds the buffer full.
+const overloaded = `{"code":"events_overloaded"}`
 
 // wantAccepted checks the answer to an event that the server took.
 func wantAccepted(t *testing.T, got reply) {

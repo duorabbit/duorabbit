@@ -60,6 +60,7 @@ const codes = {
   invalid_period: true,
   invalid_event: true,
   domain_not_allowed: true,
+  events_overloaded: true,
   internal_error: true,
 } satisfies Record<Code, true>
 

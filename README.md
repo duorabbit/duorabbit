@@ -68,12 +68,19 @@ project. The identifier is the `id` that `/api/projects` on your server shows wh
 - To see that views arrive, open the network tab of the browser's developer tools on the site and find
   `event`. `202` means that the server took the view, `403` with `domain_not_allowed` that the page is not
   on a domain of the project, and `404` with `project_not_found` that the identifier is wrong. A bot and a
-  view over the [limits](#settings) get `202` too, but do not count.
+  view over the [limits](#settings) get `202` too, but do not count. `503` with `events_overloaded` means
+  that the server has no room for the view, because DuckDB does not take events or takes them too slowly:
+  the log of the server tells more.
 - To leave your own visits out, run `localStorage.duorabbit_ignore = 'true'` in the browser console on
   the site. Automated browsers and page testers such as Lighthouse, also behind PageSpeed Insights, are
   not counted either.
 - `GET /api/projects/{id}/stats?from=2026-12-01&to=2026-12-20` returns the views and visitors of each
   day, in the time zone of the project.
+
+After `202` the view waits in the memory of the server and reaches the database within about a second. A
+server that is stopped writes what waits, but one that is killed loses it: usually up to a second of views,
+and up to 10,000 of them while DuckDB does not take events. A view that DuckDB refuses for good is lost after
+its `202` too, and the log counts it as `refused`.
 
 ## What it collects
 

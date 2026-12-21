@@ -23,6 +23,7 @@ const (
 	AlreadySetUp       ErrorCode = "already_set_up"
 	CrossOrigin        ErrorCode = "cross_origin"
 	DomainNotAllowed   ErrorCode = "domain_not_allowed"
+	EventsOverloaded   ErrorCode = "events_overloaded"
 	InternalError      ErrorCode = "internal_error"
 	InvalidCredentials ErrorCode = "invalid_credentials"
 	InvalidDescription ErrorCode = "invalid_description"
@@ -55,6 +56,8 @@ func (e ErrorCode) Valid() bool {
 	case CrossOrigin:
 		return true
 	case DomainNotAllowed:
+		return true
+	case EventsOverloaded:
 		return true
 	case InternalError:
 		return true
@@ -173,6 +176,8 @@ type Error struct {
 	//   address with a host, or `url` is longer than 2000 bytes.
 	// - `domain_not_allowed` (403): the host of `url` is neither a domain of the project nor a subdomain
 	//   of one, and the project has domains. `localhost` passes only if it is one of them.
+	// - `events_overloaded` (503): the server has no room for the event, because DuckDB does not take
+	//   events or takes them too slowly. It did not take the event.
 	// - `internal_error` (500): the server failed.
 	Code ErrorCode `json:"code"`
 }
@@ -214,6 +219,8 @@ type Error struct {
 //     address with a host, or `url` is longer than 2000 bytes.
 //   - `domain_not_allowed` (403): the host of `url` is neither a domain of the project nor a subdomain
 //     of one, and the project has domains. `localhost` passes only if it is one of them.
+//   - `events_overloaded` (503): the server has no room for the event, because DuckDB does not take
+//     events or takes them too slowly. It did not take the event.
 //   - `internal_error` (500): the server failed.
 type ErrorCode string
 

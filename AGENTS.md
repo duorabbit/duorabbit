@@ -195,8 +195,13 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
 - A project takes 300 events from one address at once and then one a second, and from all addresses
   `EVENT_LIMIT_PER_HOUR` events at once and as many again over each hour, evenly. An address in IPv6 is its /64, as in
   the hash of a visitor, and `User-Agent` does not matter. `Accept` in `backend/internal/event` checks the project, the
-  domain, the bot, the limit of the address, the limit of the project, and then come the salt and the buffer: what is
-  refused earlier does not use up what comes later. An event over a limit gets 202, like a bot, and is dropped.
+  domain, the room in the buffer, the bot, the limit of the address, the limit of the project, and then come the salt
+  and the buffer: what is refused earlier does not use up what comes later. An event over a limit gets 202, like a
+  bot, and is dropped.
+- An event that finds the buffer full gets 503 with `events_overloaded`. The check comes before the bot and the limits,
+  so that the answer tells nothing about them and a refusal uses up no limit. Another event can take the last place
+  after it, so the room is checked again under the lock that adds the event. Only one refused there has used up its
+  place in both limits.
 - The limit of an address does not hold when the client is in `TRUSTED_PROXIES`, with `X-Forwarded-For` or without it:
   it is a proxy then, and all visitors can be behind it. The limit of the project holds.
 - Every limit in memory on how often something may happen to a key goes through `backend/internal/limit`. It keeps a
@@ -205,8 +210,11 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
   key that finds no room is not limited.
 - An event whose row the `Appender` refuses is dropped, and the rest of its batch is written. A batch that DuckDB
   does not take stays in the buffer and is tried again a second later, also when 500 events wait. The buffer holds
-  10 000 events and discards the rest, while the answer stays 202. Each failed write is one line in the log with
-  the counts of the refused, discarded and waiting events, and a failed last write tells how many are lost.
+  10 000 events, together with the batch that is being written. Each failed write is one line in the log with the
+  counts of the refused, discarded and waiting events: `refused` are those whose row DuckDB did not take, and
+  `discarded` those that got 503 since the last such line. When the last write loses events, `count` in its line has
+  only events that the server took, and `discarded` the refusals. When it loses none but there were refusals, the log
+  gets the ordinary line of a failed write.
 - A request handler ends soon after the context of its request is done. A stop gives the running requests
   8 seconds, cuts the rest off, writes the buffer of events the last time and waits one more second for their
   handlers before it closes the databases. If a handler is still running then, the program ends without closing
@@ -291,7 +299,8 @@ of the path. The text of an error or a panic can quote a request too, so check i
   `aborted` marks an answer that was cut off.
 - The line of `POST /api/event` with a status below 500 is at the level `debug`, like that of `/livez` with 200:
   every view of a site sends one, a refused one too when a stranger has copied the script, and the owner of the
-  site sees the reason in the browser.
+  site sees the reason in the browser. So is the line with 503: while DuckDB takes no events every view gets one, and
+  the failed writes have lines of their own.
 - An expected error of an operation has a status and a code of its own and leaves only the line of the
   request. An unexpected one, and a panic in any handler, give the client a 500 with `internal_error` and
   the log the types of the error and the stack, never the text. Only the text of a panic from Go itself is

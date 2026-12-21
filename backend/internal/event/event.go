@@ -45,6 +45,7 @@ const (
 var (
 	ErrInvalidEvent     = errors.New("the event has no project or no address of a page")
 	ErrDomainNotAllowed = errors.New("the page is not on a domain of the project")
+	ErrOverloaded       = errors.New("the buffer of events is full")
 	ErrInvalidPeriod    = errors.New("the period ends before it begins or is too long")
 )
 
@@ -63,7 +64,7 @@ type Service struct {
 	mu        sync.Mutex
 	buffer    []pageview
 	writing   int           // events taken from the buffer that still count for its limit
-	discarded int           // events that came to a full buffer, since the last line in the log
+	discarded int           // events that a full buffer refused, since the last line in the log
 	waiting   chan struct{} // the buffer has got its first event
 	full      chan struct{} // the buffer has a batch
 }
@@ -108,8 +109,9 @@ func New(duckdb, sqlite *sql.DB, projects *project.Service, retentionDays, event
 
 // Accept takes a view of the page at pageURL in the project, seen at now by the client with its User-Agent, after a
 // visit to referrer. It fails with ErrInvalidEvent, then with project.ErrNotFound also when the project waits for its
-// erase, and then with ErrDomainNotAllowed. It leaves out the views of bots, then those over the limit of the client and
-// then those over the limit of the project. A client that is a proxy has no limit: anyone can be behind it.
+// erase, then with ErrDomainNotAllowed, and then with ErrOverloaded when the buffer is full. It leaves out the views of
+// bots, then those over the limit of the client and then those over the limit of the project. A client that is a proxy
+// has no limit: anyone can be behind it.
 func (s *Service) Accept(
 	ctx context.Context, projectID, pageURL, referrer string, client netip.Addr, clientIsProxy bool, userAgent string,
 	now time.Time,
@@ -130,6 +132,13 @@ func (s *Service) Accept(
 		return host == domain || strings.HasSuffix(host, "."+domain)
 	}) {
 		return ErrDomainNotAllowed
+	}
+	// Before the bots and the limits, so that a refusal tells nothing about them and does not use up the limits.
+	s.mu.Lock()
+	full := s.isFull()
+	s.mu.Unlock()
+	if full {
+		return ErrOverloaded
 	}
 	agent := useragent.Parse(userAgent)
 	if agent.Bot || userAgent == "" || isTester(userAgent) { // every browser names itself
@@ -165,10 +174,9 @@ func (s *Service) Accept(
 		device:      deviceOf(agent),
 	}
 	s.mu.Lock()
-	if s.writing+len(s.buffer) >= maxBuffer {
-		s.discarded++
+	if s.isFull() { // another event may have taken the last place meanwhile
 		s.mu.Unlock()
-		return nil // the script could do nothing about it anyway
+		return ErrOverloaded
 	}
 	s.buffer = append(s.buffer, viewed)
 	size := len(s.buffer)
@@ -180,6 +188,15 @@ func (s *Service) Accept(
 		notify(s.full)
 	}
 	return nil
+}
+
+// isFull reports whether an event finds no room, and counts it as discarded then. Call it with mu locked.
+func (s *Service) isFull() bool {
+	if s.writing+len(s.buffer) < maxBuffer {
+		return false
+	}
+	s.discarded++
+	return true
 }
 
 // visitor is the same number for the same address and browser on the same site of the project, as long as its salt
@@ -419,9 +436,9 @@ func (s *Service) write(ctx context.Context, last bool) (failed bool) {
 		// The text of an error of DuckDB can quote a row.
 		fields = []any{"type", errtype.Of(cause)}
 	}
-	if last {
+	if lost := refused + waiting; last && lost > 0 {
 		s.logger.ErrorContext(ctx, "lost the events that DuckDB did not take",
-			append(fields, "count", refused+discarded+waiting)...)
+			append(fields, "count", lost, "discarded", discarded)...)
 	} else {
 		s.logger.ErrorContext(ctx, "could not write every event",
 			append(fields, "refused", refused, "discarded", discarded, "waiting", waiting)...)

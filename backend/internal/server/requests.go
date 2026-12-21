@@ -62,9 +62,10 @@ func logRequests(next http.Handler, logger *slog.Logger) http.Handler {
 				status := cmp.Or(sent.status, http.StatusOK) // net/http sends it if the handler sent none
 				fields = append(fields, "status", status)
 				// A monitor asks all the time, and so does every view of a site: a refusal too, if a stranger copied
-				// the script. Its owner sees the reason in the browser.
-				if route(r) == "/livez" && status == http.StatusOK ||
-					route(r) == "/api/event" && status < http.StatusInternalServerError {
+				// the script. Its owner sees the reason in the browser. While the buffer of events is full, each view
+				// gets 503, and the failed writes have lines of their own.
+				if route(r) == "/livez" && status == http.StatusOK || route(r) == "/api/event" &&
+					(status < http.StatusInternalServerError || status == http.StatusServiceUnavailable) {
 					level = slog.LevelDebug
 				}
 			}
