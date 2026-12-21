@@ -60,7 +60,9 @@ test('a direct visit keeps the old theme and shares persistent preferences with 
   await page.getByRole('link', { name: 'Settings', exact: true }).click()
   await expect(page.getByRole('radio', { name: 'Dark' })).toBeChecked()
   await page.getByRole('button', { name: 'Reset to defaults' }).click()
-  await expect(page.getByRole('radio', { name: 'System' })).toBeChecked()
+  await expect(
+    page.getByRole('group', { name: 'Theme' }).getByRole('radio', { name: 'System' }),
+  ).toBeChecked()
   await expect(page.getByRole('radio', { name: 'Transformative Teal' })).toBeChecked()
 })
 

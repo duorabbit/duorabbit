@@ -145,7 +145,7 @@ onDeactivated(() => {
         @home="windowScroll"
         @create="emit('create')"
       />
-      <aside v-if="!phone && !masked">
+      <aside v-if="!phone && !masked" class="sidebar">
         <div class="flex items-center justify-between">
           <AppBrand v-if="!collapsed" />
           <button
@@ -247,7 +247,7 @@ onDeactivated(() => {
 <style scoped>
 .workspace {
   --width: 248px;
-  padding-left: var(--width);
+  padding-left: calc(var(--width) + 2 * var(--sidebar-gap, 0px));
   transition: padding-left 0.22s;
 }
 .rail {
@@ -264,7 +264,7 @@ aside {
   width: var(--width);
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: var(--section-gap, 24px);
   background: var(--field);
   border-right: 1px solid var(--line);
   padding: 10px 9px;
@@ -284,7 +284,7 @@ header {
   display: flex;
   align-items: center;
   padding: 0 24px;
-  height: 64px;
+  height: var(--header-height, 64px);
   border-bottom: 1px solid var(--line);
   background: var(--surface);
   font-weight: 550;
