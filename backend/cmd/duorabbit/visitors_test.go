@@ -122,6 +122,8 @@ func TestClientIsTheFirstAddressFromTheRightThatIsNotATrustedProxy(t *testing.T)
 		},
 		{"the same in two headers", []string{"198.51.100.1, 203.0.113.7", "10.0.0.2"}, []string{"203.0.113.7"}, 1},
 		{"what is not an address", []string{"203.0.113.7, unknown, 10.0.0.2"}, []string{"10.0.0.2"}, 1},
+		{"an address with a port", []string{"203.0.113.7:51234, 10.0.0.2"}, []string{"203.0.113.7"}, 1},
+		{"an IPv6 address with a port", []string{"[2001:db8::7]:443, 10.0.0.2"}, []string{"2001:db8::7"}, 1},
 		{"only proxies, the leftmost differs", []string{"10.0.0.3, ::1, 10.0.0.2"}, []string{"10.0.0.4, 10.0.0.2"}, 2},
 	}
 	projects := make([]string, len(tests))

@@ -86,8 +86,8 @@ func clientAddress(r *http.Request, trustedProxies []netip.Prefix) netip.Addr {
 		hops = append(hops, strings.Split(header, ",")...)
 	}
 	for _, hop := range slices.Backward(hops) {
-		addr, err := netip.ParseAddr(strings.TrimSpace(hop))
-		if err != nil { // no proxy writes this, so the client did
+		addr, ok := hopAddress(strings.TrimSpace(hop))
+		if !ok { // no proxy writes this, so the client did
 			return client
 		}
 		if client = addr.Unmap(); !trusted(client) {
@@ -95,4 +95,14 @@ func clientAddress(r *http.Request, trustedProxies []netip.Prefix) netip.Addr {
 		}
 	}
 	return client
+}
+
+// hopAddress is the address in an entry of X-Forwarded-For. Some proxies, such as Azure Application Gateway, add its
+// port.
+func hopAddress(hop string) (netip.Addr, bool) {
+	if withPort, err := netip.ParseAddrPort(hop); err == nil {
+		return withPort.Addr(), true
+	}
+	addr, err := netip.ParseAddr(hop)
+	return addr, err == nil
 }
