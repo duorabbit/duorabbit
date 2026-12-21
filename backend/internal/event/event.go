@@ -46,11 +46,11 @@ var (
 
 // Service keeps the events in a buffer and then in DuckDB, and the salts of their visitors in SQLite.
 type Service struct {
-	duckdb   *sql.DB
-	salts    *queries.Queries
-	projects *project.Service
-	keepDays int // whole days before today whose events stay
-	logger   *slog.Logger
+	duckdb        *sql.DB
+	salts         *queries.Queries
+	projects      *project.Service
+	retentionDays int // whole days before today whose events stay
+	logger        *slog.Logger
 
 	mu        sync.Mutex
 	buffer    []pageview
@@ -77,17 +77,17 @@ type pageview struct {
 // DuckDB. EraseOutlived keeps the events of today and of retentionDays whole days before it.
 func New(duckdb, sqlite *sql.DB, projects *project.Service, retentionDays int, logger *slog.Logger) *Service {
 	return &Service{
-		duckdb:    duckdb,
-		salts:     queries.New(sqlite),
-		projects:  projects,
-		keepDays:  retentionDays,
-		logger:    logger,
-		mu:        sync.Mutex{},
-		buffer:    nil,
-		writing:   0,
-		discarded: 0,
-		waiting:   make(chan struct{}, 1),
-		full:      make(chan struct{}, 1),
+		duckdb:        duckdb,
+		salts:         queries.New(sqlite),
+		projects:      projects,
+		retentionDays: retentionDays,
+		logger:        logger,
+		mu:            sync.Mutex{},
+		buffer:        nil,
+		writing:       0,
+		discarded:     0,
+		waiting:       make(chan struct{}, 1),
+		full:          make(chan struct{}, 1),
 	}
 }
 
@@ -494,9 +494,9 @@ func (s *Service) EraseOutlived(ctx context.Context, now time.Time) (int64, erro
 	return erased, errors.Join(failures...)
 }
 
-// retentionBegins is the start of the day that is keepDays before the date of now in zone: the events before it go.
+// retentionBegins is the start of the day that is retentionDays before the date of now in zone: the events before it go.
 func (s *Service) retentionBegins(now time.Time, zone *time.Location) time.Time {
-	return startOfDay(date(now.In(zone)).AddDate(0, 0, -s.keepDays), zone)
+	return startOfDay(date(now.In(zone)).AddDate(0, 0, -s.retentionDays), zone)
 }
 
 // Day has the counts of one day.
