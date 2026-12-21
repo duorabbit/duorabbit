@@ -24,7 +24,7 @@ async function openForm(
       ? route.fulfill({ json: reads++ ? [project] : initial })
       : post(route),
   )
-  await page.goto('/')
+  await page.goto('/projects')
   await page.getByRole('button', { name: 'New project' }).click()
   await expect(page.getByLabel('Project name')).toBeVisible()
 }
