@@ -2,7 +2,7 @@
 import { useCreateProject, creationError } from './mutations'
 import { t } from '~/shared/i18n'
 import { AppButton, AppDialog } from '~/shared/ui'
-import SetupSteps from '~/shared/ui/SetupSteps.vue'
+import SetupLayout from '~/shared/ui/SetupLayout.vue'
 import type { GeneralControls, TrackingControls } from './project'
 import GeneralFields from './GeneralFields.vue'
 import TrackingFields from './TrackingFields.vue'
@@ -138,11 +138,18 @@ async function submit() {
 }
 </script>
 <template>
-  <section class="mx-auto w-[90%] max-w-3xl pt-12 pb-32">
-    <SetupSteps v-if="first" step="project" class="mb-6" />
+  <SetupLayout
+    :step="first ? 'project' : undefined"
+    :class="{ 'mx-auto w-[90%] max-w-3xl pt-12 pb-32': !first }"
+  >
     <h1>{{ t(first ? 'projects.first' : 'projects.new') }}</h1>
-    <p class="mt-2 text-(--muted)">{{ t('projects.intro') }}</p>
-    <form ref="form" class="mt-8 grid gap-5" @submit.prevent="submit">
+    <p class="mt-2 text-(--muted)">{{ t(first ? 'projects.firstIntro' : 'projects.intro') }}</p>
+    <form
+      ref="form"
+      class="grid gap-5"
+      :class="first ? 'mt-[27px]' : 'mt-8'"
+      @submit.prevent="submit"
+    >
       <GeneralFields ref="general" v-model:name="name" creating :disabled="busy || uncertain" />
       <TrackingFields
         ref="tracking"
@@ -157,11 +164,14 @@ async function submit() {
       <AppButton v-if="uncertain" :busy="busy" @click="view">{{
         t(failedCheck ? 'common.retry' : 'projects.view')
       }}</AppButton>
-      <div v-else class="flex flex-wrap justify-end gap-3">
-        <AppButton :disabled="busy" variant="secondary" @click="emit('cancel')">{{
-          t(first ? 'projects.skip' : 'projects.cancel')
+      <div v-else :class="first ? 'mt-2 grid gap-2' : 'flex flex-wrap justify-end gap-3'">
+        <AppButton v-if="!first" :disabled="busy" variant="secondary" @click="emit('cancel')">{{
+          t('projects.cancel')
         }}</AppButton>
         <AppButton type="submit" :busy="busy">{{ t('projects.submit') }}</AppButton>
+        <AppButton v-if="first" :disabled="busy" variant="secondary" @click="emit('cancel')">{{
+          t('projects.skip')
+        }}</AppButton>
       </div>
     </form>
     <AppDialog
@@ -185,5 +195,5 @@ async function submit() {
         }}</AppButton>
       </div>
     </AppDialog>
-  </section>
+  </SetupLayout>
 </template>

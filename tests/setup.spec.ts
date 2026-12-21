@@ -31,13 +31,31 @@ test('setup preserves spaces and waits for a fresh session before opening Projec
   const field = page.getByLabel('Password', { exact: true })
   await expect(field).toHaveAttribute('type', 'text')
   await expect(field).toHaveAttribute('autocomplete', 'new-password')
+  await page.evaluate(() => document.fonts.ready)
+  const steps = page.getByRole('group', { name: 'First setup' })
+  const logo = page.getByText('duoRabbit', { exact: true }).filter({ visible: true })
+  const sample = page.getByText('Live now')
+  const positions = () => Promise.all([logo, sample, steps].map((item) => item.boundingBox()))
+  const initial = await positions()
+  const emailBox = await page.getByLabel('Email').boundingBox()
   const checking = page.waitForRequest('**/api/me')
   await field.press('Enter')
   await checking
   const projects = page.getByRole('heading', { name: 'Create your first project' })
   await expect(projects).toBeHidden()
+  await expect(page.getByRole('heading', { name: 'Account created' })).toBeVisible()
+  expect(await positions()).toEqual(initial)
   confirmation.resolve(undefined)
   await expect(projects).toBeVisible()
+  expect(await positions()).toEqual(initial)
+  await expect(page.getByText('You can change these settings later.')).toBeVisible()
+  const name = await page.getByLabel('Project name').boundingBox()
+  expect(name?.x).toBe(emailBox?.x)
+  expect(name?.width).toBe(emailBox?.width)
+  const create = await page.getByRole('button', { name: 'Create project' }).boundingBox()
+  const skip = await page.getByRole('button', { name: 'Skip for now' }).boundingBox()
+  expect(create?.width).toBe(name?.width)
+  expect(skip?.y).toBeGreaterThan(create!.y + create!.height)
   await expect(page.getByRole('group', { name: 'First setup' })).toContainText('Completed')
   expect(posts).toEqual([{ email, password }])
   await expect(page).toHaveURL('/projects/new')
@@ -324,4 +342,54 @@ test('a setup timeout keeps the draft when the server still needs an owner', asy
   await expect(page.getByRole('alert')).toHaveText('The request timed out.')
   await expect(page.getByLabel('Password', { exact: true })).toHaveValue(password)
   expect(posts).toBe(1)
+})
+
+test('first project keeps one mobile logo and keyboard access to the profile and actions', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.route('/api/setup', (route) =>
+    route.fulfill(
+      route.request().method() === 'GET'
+        ? { json: { needed: true } }
+        : { status: 201, json: { email } },
+    ),
+  )
+  await page.route('/api/me', (route) => route.fulfill({ json: { email } }))
+  await page.route('/api/projects', (route) => route.fulfill({ json: [] }))
+  await fill(page)
+  await page.getByRole('button', { name: 'Create account' }).press('Enter')
+  const profile = page.getByRole('button', { name: 'Profile' })
+  await expect(profile).toBeInViewport()
+  await expect(page.getByText('duoRabbit', { exact: true }).filter({ visible: true })).toHaveCount(
+    1,
+  )
+  await expect(page.getByText('Live now')).toBeHidden()
+  await expect(page.getByRole('navigation')).toHaveCount(0)
+  await profile.press('Enter')
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('link', { name: 'Appearance' })).toHaveAttribute(
+    'href',
+    '/settings/appearance',
+  )
+  const dark = dialog.getByRole('menuitemradio', { name: 'Dark' })
+  await dark.press('Enter')
+  await expect(dark).toBeChecked()
+  await dialog.getByRole('button', { name: 'Sign out' }).press('Enter')
+  await expect(page.getByRole('dialog', { name: 'Sign out?' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(profile).toBeFocused()
+  await page.getByLabel('Project name').focus()
+  await page.setViewportSize({ width: 320, height: 240 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  const create = page.getByRole('button', { name: 'Create project' })
+  await create.focus()
+  await expect(create).toBeInViewport()
+  await page.keyboard.press('Tab')
+  const skip = page.getByRole('button', { name: 'Skip for now' })
+  await expect(skip).toBeFocused()
+  await expect(skip).toBeInViewport()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL('/projects')
 })

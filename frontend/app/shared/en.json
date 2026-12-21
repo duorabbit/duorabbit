@@ -75,6 +75,7 @@
   "projects.invalidZone": "Choose a valid time zone.",
   "projects.uncertain": "We couldn’t confirm whether the project was created. Check the list before trying again.",
   "projects.skip": "Skip for now",
+  "projects.firstIntro": "You can change these settings later.",
   "projects.first": "Create your first project",
   "projects.intro": "Choose which sites can send events and when each reporting day starts.",
   "projects.name": "Project name",

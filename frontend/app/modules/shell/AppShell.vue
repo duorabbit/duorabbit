@@ -261,9 +261,7 @@ onDeactivated(() => {
         <ProfileButton v-if="phone" compact :email="email" @click="showProfile" />
       </header>
     </template>
-    <header v-else>
-      <AppBrand /><ProfileButton :compact="!wide" :email="email" @click="showProfile" />
-    </header>
+    <ProfileButton v-else compact class="setup-profile" :email="email" @click="showProfile" />
     <AppDialog
       v-if="!masked"
       v-model="profile"
@@ -291,7 +289,7 @@ onDeactivated(() => {
           class="flex min-h-11 items-center font-medium"
           to="/settings/appearance"
           @click="profile = false"
-          >{{ t('settings.title') }}</NuxtLink
+          >{{ t(firstVisit ? 'settings.appearance' : 'settings.title') }}</NuxtLink
         >
         <button class="mt-3 w-full" @click="ask">{{ t('account.signOut') }}</button>
       </template>
@@ -306,6 +304,11 @@ onDeactivated(() => {
   </div>
 </template>
 <style scoped>
+.setup-profile {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+}
 .workspace {
   --width: 248px;
   padding-left: calc(var(--width) + 2 * var(--sidebar-gap, 0px));
