@@ -38,7 +38,6 @@ async function reject(field: 'name' | 'description') {
 defineExpose({ validate, reject })
 </script>
 <template>
-  <h2>{{ t('projects.general') }}</h2>
   <AppField
     ref="nameField"
     v-model="name"

@@ -3,6 +3,7 @@ import { useCreateProject, creationError } from './mutations'
 import { t } from '~/shared/i18n'
 import { AppButton, AppDialog } from '~/shared/ui'
 import SetupSteps from '~/shared/ui/SetupSteps.vue'
+import type { GeneralControls, TrackingControls } from './project'
 import GeneralFields from './GeneralFields.vue'
 import TrackingFields from './TrackingFields.vue'
 
@@ -15,8 +16,8 @@ const domains = ref<string[]>([])
 const restricted = ref(true)
 const deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 const zone = ref(deviceZone)
-const general = useTemplateRef<InstanceType<typeof GeneralFields>>('general')
-const tracking = useTemplateRef<InstanceType<typeof TrackingFields>>('tracking')
+const general = useTemplateRef<GeneralControls>('general')
+const tracking = useTemplateRef<TrackingControls>('tracking')
 const busy = ref(false)
 const uncertain = ref(false)
 const message = ref('')
@@ -109,7 +110,7 @@ async function submit() {
   if (busy.value || uncertain.value || props.masked) return
   message.value = ''
   const values = await general.value?.validate()
-  if (!values || !tracking.value?.validate() || busy.value) return
+  if (!values || !tracking.value?.validate()) return
   busy.value = true
   try {
     const project = await create({
@@ -149,6 +150,7 @@ async function submit() {
       class="mt-8 grid gap-5 rounded-xl border border-(--line) p-5"
       @submit.prevent="submit"
     >
+      <h2>{{ t('projects.general') }}</h2>
       <GeneralFields
         ref="general"
         v-model:name="name"

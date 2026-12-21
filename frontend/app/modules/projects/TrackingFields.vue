@@ -104,6 +104,7 @@ function paste(event: ClipboardEvent) {
   )
 }
 function validate() {
+  zoneError.value = ''
   if (!restricted.value || add(entry.value)) return true
   domainError.value ||= t('projects.requiredHost')
   domainField.value?.focus()

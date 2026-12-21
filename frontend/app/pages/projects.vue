@@ -4,20 +4,25 @@ import { AppShell } from '~/modules/shell'
 import { useLogout } from '~/modules/account'
 import { ThemeOptions } from '~/modules/settings'
 import {
+  ProjectForm,
+  ProjectAvatar,
+  provideTrash,
+  TrashActions,
   useRecentProjects,
   useProjects,
   ProjectsScreen,
-  ProjectForm,
   ProjectSettings,
 } from '~/modules/projects'
 definePageMeta({
-  alias: ['/', '/projects/new', '/projects/:id([a-z0-9]+)/settings'],
+  alias: ['/', '/projects/new', '/projects/trash', '/projects/:id([a-z0-9]+)/settings'],
   key: 'projects',
 })
 const route = useRoute()
+const inTrash = computed(() => route.path === '/projects/trash')
 const id = computed(() => (typeof route.params.id === 'string' ? route.params.id : undefined))
-defineProps<{ email: string; masked: boolean; firstVisit: boolean }>()
-const { active } = useProjects()
+const props = defineProps<{ email: string; masked: boolean; firstVisit: boolean }>()
+provideTrash(() => props.masked)
+const { active, trash } = useProjects()
 const recent = useRecentProjects(active)
 const current = ref<string>()
 watchEffect(() => {
@@ -50,7 +55,9 @@ async function logout() {
 <template>
   <AppShell
     :email="email"
+    :in-trash="inTrash"
     :sites="active"
+    :trash-count="trash?.length"
     :recent="recent"
     :current="current"
     :creating="creating"
@@ -65,6 +72,8 @@ async function logout() {
     @sign-out="logout"
     @clear="message = ''"
   >
+    <template #avatar="{ site }"><ProjectAvatar :project="site" /></template>
+    <TrashActions v-if="!masked" />
     <template #theme><ThemeOptions /></template>
     <p
       v-if="id && created === id"
@@ -82,6 +91,13 @@ async function logout() {
       @cancel="home"
     />
     <ProjectSettings v-else-if="id" :id="id" ref="editor" :key="id" :masked="masked" />
-    <ProjectsScreen v-else @create="create" :landing="route.path === '/'" :masked="masked" />
+    <ProjectsScreen
+      v-else
+      :key="String(inTrash)"
+      :in-trash="inTrash"
+      :landing="route.path === '/'"
+      :masked="masked"
+      @create="create"
+    />
   </AppShell>
 </template>

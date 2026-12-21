@@ -1,6 +1,9 @@
 import en from './en.json'
 
 export const parameters = {
+  'projects.days': ['count'],
+  'projects.hours': ['count'],
+  'projects.minutes': ['count'],
   'settings.pair': ['labels', 'numbers'],
   'shell.soon': ['report'],
   'errors.retryAfter.one': ['seconds'],

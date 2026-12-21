@@ -15,3 +15,12 @@ export function isProject(project: Project | null | undefined): project is Proje
     project.allowed_domains.every((domain: unknown) => typeof domain === 'string')
   )
 }
+
+export interface GeneralControls {
+  validate(): Promise<{ name: string; description: string } | void>
+  reject(field: 'name' | 'description'): Promise<void>
+}
+export interface TrackingControls {
+  validate(): boolean
+  reject(code: 'invalid_time_zone' | 'invalid_domain' | 'too_many_domains'): void
+}

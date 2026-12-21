@@ -17,8 +17,10 @@ import { t } from '~/shared/i18n'
 const props = defineProps<{
   dirty?: boolean | undefined
   recent: string[]
-  sites?: { id: string; name: string; allowed_domains: string[] }[]
+  sites?: { id: string; name: string; has_picture: boolean; allowed_domains: string[] }[]
   current?: string
+  inTrash?: boolean
+  trashCount?: number
   detail: boolean
   creating: boolean
   firstVisit: boolean
@@ -152,7 +154,8 @@ onDeactivated(() => {
         :previous="previous"
         @home="windowScroll"
         @create="emit('create')"
-      />
+        ><template #avatar="{ site }"><slot name="avatar" :site="site" /></template
+      ></ProjectSwitcher>
       <aside v-if="!phone && !masked" class="sidebar">
         <div class="flex items-center justify-between">
           <AppBrand v-if="!collapsed" />
@@ -172,7 +175,10 @@ onDeactivated(() => {
           :aria-label="[t('shell.switch'), selected?.name].join(' ').trim()"
           @click="open"
         >
-          <IconWorld aria-hidden="true" /><template v-if="!collapsed"
+          <slot v-if="selected" name="avatar" :site="selected" /><IconWorld
+            v-else
+            aria-hidden="true"
+          /><template v-if="!collapsed"
             ><span class="truncate">{{ selected?.name || t('shell.switch') }}</span
             ><IconSelector class="ml-auto" aria-hidden="true"
           /></template>
@@ -186,8 +192,11 @@ onDeactivated(() => {
           <IconPlus aria-hidden="true" /><span v-if="!collapsed">{{ t('projects.submit') }}</span>
         </button>
         <SidebarLinks
-          :current="!creating && !detail"
+          :in-trash="inTrash"
+          :trash-count="trashCount"
+          :current="!creating && !detail && !inTrash"
           :collapsed="collapsed"
+          @trash="drawer = false"
           @home="windowScroll"
         /><ProfileButton :email="email" :compact="collapsed" @click="showProfile" />
       </aside>
@@ -197,7 +206,13 @@ onDeactivated(() => {
             <IconX aria-hidden="true" />
           </button>
         </div>
-        <SidebarLinks :current="!creating && !detail" @home="windowScroll" />
+        <SidebarLinks
+          :in-trash="inTrash"
+          :trash-count="trashCount"
+          :current="!creating && !detail && !inTrash"
+          @trash="drawer = false"
+          @home="windowScroll"
+        />
       </AppDialog>
       <header>
         <button v-if="phone" :aria-label="t('shell.expand')" @click="toggle">
@@ -211,16 +226,19 @@ onDeactivated(() => {
           :aria-label="[t('shell.switch'), selected?.name].join(' ').trim()"
           @click="open"
         >
-          <IconWorld aria-hidden="true" /><span class="truncate">{{
-            selected?.name || t('shell.switch')
-          }}</span
+          <slot v-if="selected" name="avatar" :site="selected" /><IconWorld
+            v-else
+            aria-hidden="true"
+          /><span class="truncate">{{ selected?.name || t('shell.switch') }}</span
           ><IconChevronDown aria-hidden="true" />
         </button>
         <nav v-else :aria-label="t('shell.breadcrumb')">
-          <span :aria-current="creating || detail ? undefined : 'page'">{{ t('shell.all') }}</span>
-          <template v-if="creating || detail"
+          <span :aria-current="creating || detail || inTrash ? undefined : 'page'">{{
+            t('shell.all')
+          }}</span>
+          <template v-if="creating || detail || inTrash"
             ><IconChevronRight aria-hidden="true" /><span aria-current="page">{{
-              detail ? t('projects.settings') : t('projects.new')
+              inTrash ? t('projects.trash') : detail ? t('projects.settings') : t('projects.new')
             }}</span></template
           >
         </nav>

@@ -376,8 +376,11 @@ for (const outcome of ['expired', 'changed']) {
       await page.getByLabel('Email').fill(owner)
       await page.getByLabel('Password', { exact: true }).fill('example password')
       await page.getByRole('button', { name: 'Sign in' }).click()
-    } else await expect(page.getByText('another@example.org')).toBeVisible()
-    await create.click()
+      await create.click()
+    } else {
+      await expect(page.getByText('another@example.org')).toBeVisible()
+      await expect(page).toHaveURL('/projects/new')
+    }
     await expect(name).toHaveValue('')
   })
 }

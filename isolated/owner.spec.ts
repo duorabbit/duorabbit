@@ -148,6 +148,35 @@ test('the owner can postpone a project and return to it after signing in', async
   await expect(page.getByLabel('Description')).toHaveValue('Green\nTrees')
   await expect(page.getByLabel('Time zone', { exact: true })).toHaveValue('Asia/Tokyo')
   await expect(page.getByRole('button', { name: 'Remove xn--bcher-kva.de' })).toBeVisible()
+  const upload = page.waitForRequest(
+    (request) => request.method() === 'PUT' && request.url().endsWith('/picture'),
+  )
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'orchard.png',
+    mimeType: 'image/png',
+    buffer: await page.screenshot(),
+  })
+  await button('Save picture').click()
+  const put = await upload
+  await expect(button('Remove picture')).toBeVisible()
+  const picture = await page.request.get(put.url())
+  expect(picture.status()).toBe(200)
+  expect(picture.headers()['content-type']).toBe(put.headers()['content-type'])
+  const bytes = put.postDataBuffer()
+  if (!bytes) throw new Error('Missing picture body')
+  expect((await picture.body()).equals(bytes)).toBe(true)
+  const settings = page.url()
+  await button('Delete project').click()
+  await button('Move to Trash').click()
+  await expect(page).toHaveURL('/projects')
+  await page.goto('/projects/trash')
+  await expect(projects).toContainText('Apple orchard')
+  await expect(projects.locator('img')).toHaveJSProperty('naturalWidth', 512)
+  await button('Restore').click()
+  await expect(page.getByText('Trash is empty')).toBeVisible()
+  await page.goto(settings)
+  await expect(name).toHaveValue('Apple orchard')
+  await expect(page.getByLabel('Time zone', { exact: true })).toHaveValue('Asia/Tokyo')
   expect(errors).toEqual([])
 })
 

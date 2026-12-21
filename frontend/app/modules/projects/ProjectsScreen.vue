@@ -1,15 +1,20 @@
 <script setup lang="ts">
+import ProjectAvatar from './ProjectAvatar.vue'
 import { IconPlus, IconWorld } from '@tabler/icons-vue'
 import { t } from '~/shared/i18n'
-import { AppButton } from '~/shared/ui'
+import ProjectActions from './ProjectActions.vue'
+import RestoreProject from './RestoreProject.vue'
+import { AppBrand, AppButton } from '~/shared/ui'
 import { landingProject } from './selection'
 import { useProjects } from './queries'
 defineEmits<{ create: [] }>()
 const props = defineProps<{
   masked: boolean
+  inTrash?: boolean
   landing: boolean
 }>()
-const { active: projects, isFetching, isPaused, errorKey, refetch } = useProjects()
+const { active, trash, isFetching, isPaused, errorKey, refetch } = useProjects()
+const projects = computed(() => (props.inTrash ? trash.value : active.value))
 const router = useRouter()
 watchEffect(() => {
   if (
@@ -38,8 +43,8 @@ const matches = computed(() => {
 <template>
   <section class="projects">
     <div class="heading">
-      <h1>{{ t('projects.title') }}</h1>
-      <AppButton v-if="projects?.length" @click="$emit('create')"
+      <h1>{{ inTrash ? t('projects.trash') : t('projects.title') }}</h1>
+      <AppButton v-if="!inTrash && projects?.length" @click="$emit('create')"
         ><IconPlus aria-hidden="true" />{{ t('projects.new') }}</AppButton
       >
     </div>
@@ -51,12 +56,21 @@ const matches = computed(() => {
       <AppButton class="mt-4" @click="refetch()">{{ t('common.retry') }}</AppButton>
     </div>
     <div v-else-if="projects?.length === 0" class="empty">
-      <span class="mark"><IconWorld aria-hidden="true" /></span>
-      <h2>{{ t('projects.empty') }}</h2>
-      <p>{{ t('projects.invitation') }}</p>
-      <AppButton @click="$emit('create')"
-        ><IconPlus aria-hidden="true" />{{ t('projects.new') }}</AppButton
+      <template v-if="inTrash"
+        ><AppBrand compact class="justify-center" />
+        <h2 class="my-4">{{ t('projects.emptyTrash') }}</h2>
+        <NuxtLink class="underline" :to="{ path: '/projects', force: true }">{{
+          t('common.goToProjects')
+        }}</NuxtLink></template
       >
+      <template v-else>
+        <span class="mark"><IconWorld aria-hidden="true" /></span>
+        <h2>{{ t('projects.empty') }}</h2>
+        <p>{{ t('projects.invitation') }}</p>
+        <AppButton @click="$emit('create')"
+          ><IconPlus aria-hidden="true" />{{ t('projects.new') }}</AppButton
+        >
+      </template>
     </div>
     <template v-if="!landing && projects?.length">
       <input
@@ -70,21 +84,25 @@ const matches = computed(() => {
     </template>
     <ul v-if="!landing && projects?.length">
       <li v-for="project in matches" :key="project.id">
-        <span class="mark"><IconWorld aria-hidden="true" /></span>
+        <ProjectAvatar :project="project" style="--avatar-size: 50px" />
         <div>
           <h2>
             <NuxtLink
+              v-if="!inTrash"
               :aria-label="project.name + ' ' + project.id"
               class="after:absolute after:inset-0 hover:underline"
               :to="`/projects/${project.id}/settings`"
               >{{ project.name }}</NuxtLink
-            >
+            ><template v-else>{{ project.name }}</template>
           </h2>
           <code>{{ project.id }}</code>
           <p>{{ project.allowed_domains.join(', ') || t('projects.allDomains') }}</p>
-          <p v-if="project.description" class="description">{{ project.description }}</p>
+          <RestoreProject v-if="inTrash" :project="project" />
+          <p v-else-if="project.description" class="description">{{ project.description }}</p>
         </div>
-        <small>{{ project.time_zone }}</small>
+        <small v-if="!inTrash" class="flex flex-wrap items-center gap-2"
+          >{{ project.time_zone }}<ProjectActions v-if="!masked" :project="project"
+        /></small>
       </li>
     </ul>
   </section>
