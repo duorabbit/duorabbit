@@ -190,3 +190,35 @@ test('another tab moving the project to Trash cancels a stale confirmation', asy
   await expect(page.getByText('This project is in Trash')).toBeVisible()
   expect(writes).toBe(1)
 })
+
+test('a masked confirmation cannot submit and offline deletion is never queued', async ({
+  page,
+  context,
+}) => {
+  let writes = 0
+  await page.route('/api/projects', (route) => route.fulfill({ json: [site] }))
+  await page.route(path, (route) => {
+    if (route.request().method() !== 'GET') writes++
+    return route.fulfill({ json: site })
+  })
+  await page.goto('/projects/' + site.id + '/settings')
+  await page.getByRole('button', { name: 'Delete project' }).click()
+  const confirm = page.getByRole('button', { name: 'Move to Trash' })
+  await expect(confirm).toBeVisible()
+  await page.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
+  })
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.keyboard.press('Enter')
+  await page.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+  })
+  await expect(confirm).toBeVisible()
+  await context.setOffline(true)
+  await expect(confirm).toBeDisabled()
+  await context.setOffline(false)
+  await expect(confirm).toBeEnabled()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(writes).toBe(0)
+})
