@@ -334,7 +334,8 @@ export interface components {
              */
             url: string;
             /**
-             * @description Where the visitor came from, up to 2000 bytes.
+             * @description Where the visitor came from. One longer than 2000 bytes is not kept, and the view counts without
+             *     it.
              * @example https://example.org/
              */
             referrer?: string;
@@ -466,7 +467,7 @@ export interface components {
              *       them.
              *     - `invalid_period` (400): `from` is later than `to`, or the period has more than 366 days.
              *     - `invalid_event` (400): the event has no project, or its `url` is not an absolute `http` or `https`
-             *       address with a host, or `url` or `referrer` is longer than 2000 bytes.
+             *       address with a host, or `url` is longer than 2000 bytes.
              *     - `domain_not_allowed` (403): the host of `url` is neither a domain of the project nor a subdomain
              *       of one, and the project has domains. `localhost` passes only if it is one of them.
              *     - `internal_error` (500): the server failed.

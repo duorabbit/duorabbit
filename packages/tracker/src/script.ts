@@ -13,7 +13,7 @@ const page = () => {
   return url.href
 }
 
-// The server keeps only the host and the path of the referrer, and a long search would make it too long to count.
+// The server keeps only the host and the path of the referrer, and a long search would make it too long to keep.
 const referrer = () => {
   if (!document.referrer) return ''
   const { origin, pathname } = new URL(document.referrer)

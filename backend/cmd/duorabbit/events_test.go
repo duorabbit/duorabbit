@@ -55,6 +55,7 @@ func TestEventNeedsAProjectAndAnAddressOfAPage(t *testing.T) {
 		pageview(id, "HTTPS://Example.COM:8443/shoes?size=42#top"),
 		pageview(id, longest),
 		withReferrer(longest),
+		withReferrer(longest + "a"), // counted without where the visitor came from
 		withReferrer(""),
 		`{"title":"Shoes","project":"` + id + `","url":"` + page + `"}`,
 	} {
@@ -71,7 +72,6 @@ func TestEventNeedsAProjectAndAnAddressOfAPage(t *testing.T) {
 		pageview(id, "https:///shoes"),
 		pageview(id, "https://example.com/%zz"),
 		pageview(id, longest+"a"),
-		withReferrer(longest + "a"),
 		pageview("", page),
 		`{"url":"` + page + `"}`,
 		pageview("unknown", "ftp://example.com/"), // the rules come before the project
@@ -204,6 +204,8 @@ func TestEventKeepsTheHostAndThePathThatTheVisitorCameFrom(t *testing.T) {
 	p := startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
 	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
 	id := createShop(t, p.url, session)
+	const elsewhere = "https://example.org/"
+	longest := elsewhere + strings.Repeat("a", 2000-len(elsewhere))
 	referrers := []string{
 		"https://News.Example.ORG:8443/Caf%C3%A9/%FF%20story?id=7#top",
 		"http://example.org",
@@ -216,6 +218,8 @@ func TestEventKeepsTheHostAndThePathThatTheVisitorCameFrom(t *testing.T) {
 		"news.example.org/story",
 		"https:///story",
 		"https://example.org/%zz",
+		longest,
+		longest + "a",
 	}
 	for i, referrer := range referrers {
 		sent := fmt.Sprintf(`{"project":%q,"url":"https://example.com/%02d","referrer":%q}`, id, i, referrer)
@@ -227,7 +231,8 @@ func TestEventKeepsTheHostAndThePathThatTheVisitorCameFrom(t *testing.T) {
 	kept := queryDuckDB(t, dir, `SELECT string_agg(concat_ws(' ', path, coalesce(referrer, 'none')), chr(10)
 		ORDER BY path) FROM events`)
 	want := "/00 news.example.org/Café/\uFFFD story\n/01 example.org/\n/02 www.example.com/\n/03 none\n" +
-		"/04 none\n/05 none\n/06 none\n/07 none\n/08 none\n/09 none\n/10 none"
+		"/04 none\n/05 none\n/06 none\n/07 none\n/08 none\n/09 none\n/10 none\n" +
+		"/11 " + strings.TrimPrefix(longest, "https://") + "\n/12 none"
 	if kept != want {
 		t.Errorf("DuckDB has the events\n%s\nwant\n%s", kept, want)
 	}

@@ -96,7 +96,7 @@ func (s *Service) Accept(
 	ctx context.Context, projectID, pageURL, referrer string, client netip.Addr, userAgent string, now time.Time,
 ) error {
 	page, err := url.Parse(pageURL)
-	if projectID == "" || err != nil || !isWeb(page) || len(pageURL) > maxAddress || len(referrer) > maxAddress {
+	if projectID == "" || err != nil || !isWeb(page) || len(pageURL) > maxAddress {
 		return ErrInvalidEvent
 	}
 	found, err := s.projects.Find(ctx, projectID)
@@ -224,10 +224,10 @@ func (s *Service) DeleteEndedSalts(ctx context.Context, now time.Time) error {
 	return nil
 }
 
-// cameFrom is the host and the path of the page at referrer, unless it is on host.
+// cameFrom is the host and the path of the page at referrer, unless it is on host or too long to keep.
 func cameFrom(referrer, host string) string {
 	previous, err := url.Parse(referrer)
-	if err != nil || !isWeb(previous) {
+	if err != nil || !isWeb(previous) || len(referrer) > maxAddress {
 		return ""
 	}
 	if from := strings.ToLower(previous.Hostname()); from != host {
