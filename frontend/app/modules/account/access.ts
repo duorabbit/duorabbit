@@ -37,7 +37,7 @@ export function useSessionActions() {
   return session
 }
 
-export function useAccess() {
+export function useAccess(enabled: () => boolean) {
   const client = useQueryClient()
   const session = ref(0)
   const channel = coordinateSession(() => {
@@ -89,6 +89,7 @@ export function useAccess() {
     client.removeQueries({ predicate: (query) => query.queryKey[0] !== accountKeys.all[0] })
   }
   const query = useQuery({
+    enabled,
     queryKey: accountKeys.access(),
     staleTime: 0,
     gcTime: 0,
@@ -161,7 +162,7 @@ export function useAccess() {
     if (!waiting.value) retry()
   }
   function retry() {
-    void query.refetch({ cancelRefetch: false })
+    if (enabled()) void query.refetch({ cancelRefetch: false })
   }
   onMounted(() => {
     window.addEventListener('online', connectivityChanged)
