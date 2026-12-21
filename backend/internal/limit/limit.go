@@ -3,9 +3,13 @@ package limit
 
 import (
 	"hash/maphash"
+	"maps"
 	"sync"
 	"time"
 )
+
+// maxKeys bounds the memory of a Limiter, also while requests come from any number of addresses.
+const maxKeys = 100_000
 
 // Limiter gives each key a bucket of tokens that fills up all the time. It keeps no key, only its hash with a seed
 // that never leaves the process, so a key may be personal, such as an address.
@@ -16,6 +20,7 @@ type Limiter struct {
 
 	mu     sync.Mutex
 	fullAt map[uint64]time.Time // when the bucket of a key is full again
+	swept  time.Time            // when Allow last forgot the full buckets
 }
 
 // New returns a Limiter whose buckets hold burst tokens, are full at first and fill up in fill.
@@ -26,16 +31,24 @@ func New(burst int, fill time.Duration) *Limiter {
 		seed:   maphash.MakeSeed(),
 		mu:     sync.Mutex{},
 		fullAt: make(map[uint64]time.Time),
+		swept:  time.Time{},
 	}
 }
 
-// Allow takes a token from the bucket of key and reports whether there was one. Take now from time.Now: with its
-// monotonic reading a clock that is set back does not block a key.
+// Allow takes a token from the bucket of key and reports whether there was one. A new key that finds no room passes and
+// is not remembered. Take now from time.Now: with its monotonic reading a clock that is set back does not block a key.
 func (l *Limiter) Allow(key string, now time.Time) bool {
 	hash := maphash.String(l.seed, key)
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	fullAt := l.fullAt[hash]
+	if now.Sub(l.swept) >= time.Minute { // it goes through all keys, too much for each call
+		maps.DeleteFunc(l.fullAt, func(_ uint64, fullAt time.Time) bool { return !fullAt.After(now) })
+		l.swept = now
+	}
+	fullAt, known := l.fullAt[hash]
+	if !known && len(l.fullAt) >= maxKeys {
+		return true
+	}
 	if fullAt.Before(now) {
 		fullAt = now
 	}

@@ -37,6 +37,8 @@ const (
 	maxBuffer  = 10_000      // events that wait for DuckDB: up to 40 MB with the longest addresses
 	maxPeriod  = 366         // days in the statistics
 	maxAddress = 2000        // bytes in the address of a page or of where the visitor came from
+
+	clientBurst = 300 // events that a project takes from one client at once, and then one a second
 )
 
 var (
@@ -51,6 +53,7 @@ type Service struct {
 	salts         *queries.Queries
 	projects      *project.Service
 	retentionDays int // whole days before today whose events stay
+	clientLimit   *limit.Limiter
 	projectLimit  *limit.Limiter
 	logger        *slog.Logger
 
@@ -84,6 +87,7 @@ func New(duckdb, sqlite *sql.DB, projects *project.Service, retentionDays, event
 		salts:         queries.New(sqlite),
 		projects:      projects,
 		retentionDays: retentionDays,
+		clientLimit:   limit.New(clientBurst, clientBurst*time.Second),
 		projectLimit:  limit.New(eventLimit, time.Hour),
 		logger:        logger,
 		mu:            sync.Mutex{},
@@ -97,9 +101,11 @@ func New(duckdb, sqlite *sql.DB, projects *project.Service, retentionDays, event
 
 // Accept takes a view of the page at pageURL in the project, seen at now by the client with its User-Agent, after a
 // visit to referrer. It fails with ErrInvalidEvent, then with project.ErrNotFound also when the project waits for its
-// erase, and then with ErrDomainNotAllowed. It leaves out the views of bots, and then those over the limit of the project.
+// erase, and then with ErrDomainNotAllowed. It leaves out the views of bots, then those over the limit of the client and
+// then those over the limit of the project. A client that is a proxy has no limit: anyone can be behind it.
 func (s *Service) Accept(
-	ctx context.Context, projectID, pageURL, referrer string, client netip.Addr, userAgent string, now time.Time,
+	ctx context.Context, projectID, pageURL, referrer string, client netip.Addr, clientIsProxy bool, userAgent string,
+	now time.Time,
 ) error {
 	page, err := url.Parse(pageURL)
 	if projectID == "" || err != nil || !isWeb(page) || len(pageURL) > maxAddress {
@@ -122,8 +128,11 @@ func (s *Service) Accept(
 	if agent.Bot || userAgent == "" || isTester(userAgent) { // every browser names itself
 		return nil // the same answer as for a person, so that a refusal does not tell who passes for a bot
 	}
-	if !s.projectLimit.Allow(projectID, now) {
+	if !clientIsProxy && !s.clientLimit.Allow(projectID+"\x00"+network(client), now) {
 		return nil // so that a refusal does not tell when the limit begins to work
+	}
+	if !s.projectLimit.Allow(projectID, now) {
+		return nil // for the same reason
 	}
 	visitor, err := s.visitor(ctx, found, host, client, userAgent, now)
 	if err != nil {
@@ -173,13 +182,19 @@ func (s *Service) visitor(
 	if err != nil {
 		return 0, err
 	}
+	hash := hmac.New(sha256.New, salt)
+	hash.Write([]byte(strings.Join([]string{viewed.ID, site(hostname), network(client), userAgent}, "\x00")))
+	return binary.BigEndian.Uint64(hash.Sum(nil)), nil
+}
+
+// network is the address of a client in IPv4, or its /64 in IPv6: a provider gives one to a home, and its devices
+// change the rest of the address.
+func network(client netip.Addr) string {
 	client = client.Unmap()
-	if client.Is6() { // a provider gives a home a /64, and its devices change the rest of the address
+	if client.Is6() {
 		client = netip.PrefixFrom(client, 64).Masked().Addr()
 	}
-	hash := hmac.New(sha256.New, salt)
-	hash.Write([]byte(strings.Join([]string{viewed.ID, site(hostname), client.String(), userAgent}, "\x00")))
-	return binary.BigEndian.Uint64(hash.Sum(nil)), nil
+	return client.String()
 }
 
 // site is the domain that was registered: www.example.com and app.example.com are one site. A host that has none, such

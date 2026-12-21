@@ -152,8 +152,8 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
 - The client of a request is the address of its connection. When that is in `TRUSTED_PROXIES`, `identifyClients` in
   `backend/internal/server` reads `X-Forwarded-For` from the right and takes the first address that is not a trusted
   proxy: what is further left the client could have written itself. An entry that is not an address stops it at the
-  last address it checked. Other headers, such as `Forwarded` or `X-Real-IP`, are not read. The address and
-  `User-Agent` reach an operation in the context of its request.
+  last address it checked. Other headers, such as `Forwarded` or `X-Real-IP`, are not read. The address, whether
+  it is still that of a trusted proxy, and `User-Agent` reach an operation in the context of its request.
 - The body of a request is read before its session is checked, up to 64 KiB. The upload of a picture is the
   exception: the session comes first and then up to 1 MiB, because otherwise anyone could make the server
   hold a megabyte for each request. `readBody` in `backend/internal/server` sets both limits.
@@ -188,11 +188,16 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
 - The events wait in a buffer, which goes to DuckDB through its `Appender` a second after its first event or at
   once when it has 500. Write it with a context that is never canceled: a canceled one can leave the connection of
   an `Appender` broken.
-- A project takes `EVENT_LIMIT_PER_HOUR` events at once and as many again over each hour, evenly. `Accept` in
-  `backend/internal/event` asks for the limit after the project, the domain and the bot and before the salt and the
-  buffer: what is refused earlier does not use it up. An event over the limit gets 202, like a bot, and is dropped.
+- A project takes 300 events from one address at once and then one a second, and from all addresses
+  `EVENT_LIMIT_PER_HOUR` events at once and as many again over each hour, evenly. An address in IPv6 is its /64, as in
+  the hash of a visitor, and `User-Agent` does not matter. `Accept` in `backend/internal/event` checks the project, the
+  domain, the bot, the limit of the address, the limit of the project, and then come the salt and the buffer: what is
+  refused earlier does not use up what comes later. An event over a limit gets 202, like a bot, and is dropped.
+- The limit of an address does not hold when the client is in `TRUSTED_PROXIES`, with `X-Forwarded-For` or without it:
+  it is a proxy then, and all visitors can be behind it. The limit of the project holds.
 - Every limit in memory on how often something may happen to a key goes through `backend/internal/limit`. It keeps a
-  hash of the key with a random seed of the process, and not the key. After a restart nothing is used up.
+  hash of the key with a random seed of the process, and not the key. After a restart nothing is used up. It remembers
+  up to 100 000 keys and forgets the unused ones at most once a minute. A new key that finds no room is not limited.
 - An event whose row the `Appender` refuses is dropped, and the rest of its batch is written. A batch that DuckDB
   does not take stays in the buffer and is tried again a second later, also when 500 events wait. The buffer holds
   10 000 events and discards the rest, while the answer stays 202. Each failed write is one line in the log with
@@ -254,6 +259,7 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
   format of a hash, the queue for hashing and scoring, how a token is stored, the long lists of addresses and
   passwords, which setups, logins and password changes cost a hash or a score, a password that changes during a
   login or another change, the removal of ended sessions and of ended counters of attempts.
+- The test of `backend/internal/limit` is one more, only for what happens when there is no room for a new key.
 - The last one is the two tests of `openSQLite` with tables of their own: what its parameters promise to every
   transaction and connection.
 - A test of an exit code or a signal starts the program as a process of its own, with `startProcess` or,
