@@ -600,3 +600,56 @@ test.describe('time zone on a phone', () => {
     await expect(search).toHaveValue('')
   })
 })
+
+for (const motion of ['normal', 'system', 'Appearance']) {
+  test(`New project preserves the draft without replaying its entrance with ${motion} motion`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: motion === 'system' ? 'reduce' : 'no-preference' })
+    if (motion === 'Appearance') {
+      await page.goto('/settings/appearance')
+      await page.getByRole('radio', { name: 'On', exact: true }).press('Space')
+    }
+    await page.goto('/projects')
+    const entrances = await page.evaluateHandle(() => {
+      const starts: string[] = []
+      document.addEventListener('animationstart', (event) => {
+        const target = event.target
+        if (target instanceof Element && target.querySelector('h1')?.textContent === 'New project')
+          starts.push(event.animationName)
+      })
+      return starts
+    })
+    await page.getByRole('button', { name: 'New project' }).click()
+    const name = page.getByLabel('Project name')
+    await name.fill('Draft')
+    const zone = page.getByLabel('Time zone', { exact: true })
+    await zone.click()
+    await page.getByRole('combobox', { name: 'Find a time zone' }).fill('Tokyo')
+    await page.getByRole('option', { name: /Asia\/Tokyo/ }).click()
+    await page.getByLabel('Restrict to specific domains').check()
+    const domains = page.getByLabel('Add domains')
+    await domains.fill('example.org')
+    await domains.press('Enter')
+    const count = motion === 'normal' ? 1 : 0
+    expect(await entrances.jsonValue()).toHaveLength(count)
+    await setHidden(page, true)
+    await expect(name).toBeHidden()
+    await setHidden(page, false)
+    await expect(name).toBeVisible()
+    await expect(name).toHaveValue('Draft')
+    await expect(zone).toContainText('Asia/Tokyo')
+    await expect(page.getByRole('button', { name: 'Remove example.org' })).toBeVisible()
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+              resolve()
+            }),
+          ),
+        ),
+    )
+    expect(await entrances.jsonValue()).toHaveLength(count)
+  })
+}
