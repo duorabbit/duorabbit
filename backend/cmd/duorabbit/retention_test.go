@@ -124,7 +124,7 @@ func TestRetentionFollowsTheNewZoneOfTheProject(t *testing.T) {
 		sendFrom(t, request, id, "203.0.113.7")
 		waitForTheWrite()
 		time.Sleep(20 * time.Hour) // 08:00 on 2 January
-		changed := request("PUT", "/api/projects/"+id, fmt.Sprintf(`{"name":"Shop","time_zone":%q}`, "Asia/Tokyo"),
+		changed := request("PUT", "/api/projects/"+id, fmt.Sprintf(`{"name":"Shop","time_zone":%q,"allowed_domains":[]}`, "Asia/Tokyo"),
 			session)
 		if changed.status != http.StatusOK {
 			t.Fatalf("%s = %d %s, want 200", changed.request, changed.status, changed.body)
