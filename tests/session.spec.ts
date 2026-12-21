@@ -1,4 +1,6 @@
-import { expect, test, type Page } from '@playwright/test'
+import { setHidden } from './visibility'
+import { watchZoneMotion } from './zone-motion'
+import { expect, test } from '@playwright/test'
 
 const owner = 'owner@example.org'
 const expired = { status: 401, json: { code: 'unauthenticated' } }
@@ -298,14 +300,6 @@ for (const width of [320, 1280]) {
   })
 }
 
-// Headless Chromium keeps every tab visible.
-async function setHidden(page: Page, hidden: boolean) {
-  await page.evaluate((value) => {
-    Object.defineProperty(document, 'hidden', { configurable: true, value })
-    document.dispatchEvent(new Event('visibilitychange'))
-  }, hidden)
-}
-
 for (const width of [320, 1280]) {
   test(`returning offline waits for manual access recovery before refreshing stale data at ${String(width)}px`, async ({
     page,
@@ -544,3 +538,116 @@ test('the breadcrumb follows the project form at 320px', async ({ page }) => {
   await page.getByRole('button', { name: 'Cancel' }).click()
   await expect(trail).toHaveText('All projects')
 })
+
+test.describe('time zone on a phone', () => {
+  test.use({ hasTouch: true, viewport: { width: 320, height: 568 }, timezoneId: 'Europe/Paris' })
+
+  test('access checks close search while preserving only the confirmed session draft', async ({
+    page,
+    context,
+  }) => {
+    await page.goto('/')
+    await page.getByRole('button', { name: 'New project' }).tap()
+    const zone = page.getByLabel('Time zone', { exact: true })
+    const search = page.getByRole('combobox', { name: 'Find a time zone' })
+    const fades = await watchZoneMotion(zone)
+    await zone.tap()
+    await search.fill('Tokyo')
+    await page.getByRole('option', { name: /Asia\/Tokyo/ }).tap()
+    await expect(zone).toContainText('Asia/Tokyo')
+    await expect(zone).toContainText('UTC+09:00')
+    await expect.poll(fades).toBe(1)
+    await expect(zone).toBeFocused()
+    await zone.tap()
+    await search.fill('London')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+    await setHidden(page, true)
+    await expect(page.getByRole('listbox', { includeHidden: true })).toHaveCount(0)
+    await expect(search).toHaveCount(0)
+    await expect(page.locator('body')).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(page.locator('[inert] :focus')).toHaveCount(0)
+    await setHidden(page, false)
+    await expect(zone).toBeVisible()
+    await expect(zone).toContainText('Asia/Tokyo')
+    await expect(zone).toContainText('UTC+09:00')
+    await expect.poll(fades).toBe(1)
+    await expect(zone).toHaveAttribute('aria-expanded', 'false')
+    await zone.tap()
+    await expect(search).toHaveValue('')
+    await search.fill('London')
+    await page.getByRole('option', { name: /Europe\/London/ }).tap()
+    await expect(zone).toContainText('Europe/London')
+    await expect.poll(fades).toBe(2)
+    await zone.tap()
+    await search.fill('Tokyo')
+    const other = await context.newPage()
+    await other.route('/api/projects', (route) => route.fulfill(expired))
+    await other.goto('/')
+    await expect(page.getByLabel('Email')).toBeVisible()
+    await expect(page.getByRole('listbox', { includeHidden: true })).toHaveCount(0)
+    await expect(zone).toHaveCount(0)
+    await other.close()
+    await page.route('/api/login', (route) => route.fulfill({ json: { email: owner } }))
+    await page.getByLabel('Email').fill(owner)
+    await page.getByLabel('Password', { exact: true }).fill('example password')
+    await page.getByRole('button', { name: 'Sign in' }).click()
+    await page.getByRole('button', { name: 'New project' }).tap()
+    await expect(zone).toContainText('Europe/Paris')
+    await zone.tap()
+    await expect(search).toHaveValue('')
+  })
+})
+
+for (const motion of ['normal', 'system', 'Appearance']) {
+  test(`New project preserves the draft without replaying its entrance with ${motion} motion`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: motion === 'system' ? 'reduce' : 'no-preference' })
+    if (motion === 'Appearance') {
+      await page.goto('/settings/appearance')
+      await page.getByRole('radio', { name: 'On', exact: true }).press('Space')
+    }
+    await page.goto('/projects')
+    const entrances = await page.evaluateHandle(() => {
+      const starts: string[] = []
+      document.addEventListener('animationstart', (event) => {
+        const target = event.target
+        if (target instanceof Element && target.querySelector('h1')?.textContent === 'New project')
+          starts.push(event.animationName)
+      })
+      return starts
+    })
+    await page.getByRole('button', { name: 'New project' }).click()
+    const name = page.getByLabel('Project name')
+    await name.fill('Draft')
+    const zone = page.getByLabel('Time zone', { exact: true })
+    await zone.click()
+    await page.getByRole('combobox', { name: 'Find a time zone' }).fill('Tokyo')
+    await page.getByRole('option', { name: /Asia\/Tokyo/ }).click()
+    await page.getByLabel('Restrict to specific domains').check()
+    const domains = page.getByLabel('Add domains')
+    await domains.fill('example.org')
+    await domains.press('Enter')
+    const count = motion === 'normal' ? 1 : 0
+    expect(await entrances.jsonValue()).toHaveLength(count)
+    await setHidden(page, true)
+    await expect(name).toBeHidden()
+    await setHidden(page, false)
+    await expect(name).toBeVisible()
+    await expect(name).toHaveValue('Draft')
+    await expect(zone).toContainText('Asia/Tokyo')
+    await expect(page.getByRole('button', { name: 'Remove example.org' })).toBeVisible()
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+              resolve()
+            }),
+          ),
+        ),
+    )
+    expect(await entrances.jsonValue()).toHaveLength(count)
+  })
+}
