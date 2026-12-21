@@ -24,12 +24,10 @@ test('the root shows the dashboard and talks to its own server alone', async ({
   expect(requested.filter((url) => new URL(url).origin !== baseURL)).toEqual([])
 })
 
-test('any address of the dashboard opens the application directly', async ({ page }) => {
+test('unknown dashboard addresses show a 404', async ({ page }) => {
   const response = await page.goto('/sites/example.com/settings')
   expect(response?.status()).toBe(200)
-  await expect(
-    page.getByRole('heading', { name: /Create your account|Welcome back/ }),
-  ).toBeVisible()
+  await expect(page.getByRole('heading', { name: '404 · Page not found' })).toBeVisible()
 })
 
 for (const path of ['/_nuxt/missing.js', '/_nuxt/', '/_nuxt', '/_nuxt/builds', '/_nuxt/builds/']) {

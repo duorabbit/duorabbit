@@ -1,0 +1,26 @@
+{
+  "title": "UI catalog",
+  "intro": "Use the theme menu to compare light and dark. Examples use local data.",
+  "tokens": "Color tokens",
+  "type": "Typography",
+  "sample": "Visitors over the last seven days",
+  "forms": "Form controls",
+  "actions": "Buttons and notifications",
+  "notify": "Show notification",
+  "notificationType": "Notification type",
+  "notifications": {
+    "success": { "label": "Success", "message": "Preview saved" },
+    "error": { "label": "Error", "message": "Preview failed" },
+    "warning": { "label": "Warning", "message": "Unsaved preview" },
+    "info": { "label": "Info", "message": "Preview ready" }
+  },
+  "menu": "Menu, avatar and dialogs",
+  "drawer": "Open drawer",
+  "tip": "Show a sample status message",
+  "motion": "Loading and motion",
+  "replay": "Replay motion",
+  "experiment": "Color and font experiments",
+  "alternate": "Use violet and serif",
+  "reset": "Restore defaults",
+  "preview": "Sample heading"
+}

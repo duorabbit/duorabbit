@@ -1,26 +1,192 @@
 <script setup lang="ts">
-import { AppBrand, AppButton, AppField } from '~/shared/ui'
+import copy from './catalog.en.json'
+import { ProfileButton } from '~/modules/shell'
+import { ThemeOptions } from '~/modules/settings'
+import { AppToast, AppBrand, AppButton, AppField, AppDialog, AppTooltip } from '~/shared/ui'
+import SetupSteps from '~/shared/ui/SetupSteps.vue'
 import { t } from '~/shared/i18n'
-const email = ref('')
+
+const tokens = [
+  '--surface',
+  '--text',
+  '--accent',
+  '--on-accent',
+  '--muted',
+  '--line',
+  '--field',
+  '--error',
+  '--focus',
+  '--mast',
+]
+const sample = 'mira@example.test'
+const email = ref(sample)
+const profile = ref(false)
+const drawer = ref(false)
+const variant = ref<keyof typeof copy.notifications>('success')
+const notice = ref(false)
+const motion = ref(0)
+const alternate = ref(false)
+const trigger = useTemplateRef<HTMLElement>('trigger')
+function dismiss() {
+  notice.value = false
+  trigger.value?.querySelector('button')?.focus()
+}
 </script>
 <template>
-  <main class="mx-auto grid max-w-md content-start gap-5 px-5 py-16">
-    <AppBrand />
-    <AppField v-model="email" :label="t('common.email')" type="email" autocomplete="off" />
-    <AppField type="password" :label="t('common.password')" disabled />
-    <AppField :label="t('common.domain')" :error="t('errors.domain')" />
-    <AppField
-      :label="t('common.description')"
-      type="textarea"
-      :hint="t('common.descriptionHint')"
-    />
-    <AppField type="select" :label="t('settings.theme')">
-      <option>{{ t('settings.system') }}</option>
-    </AppField>
-    <AppButton>{{ t('account.setup') }}</AppButton>
-    <AppButton busy>{{ t('common.loading') }}</AppButton>
-    <AppButton disabled>{{ t('common.retry') }}</AppButton>
-    <AppButton variant="secondary">{{ t('settings.close') }}</AppButton>
-    <AppButton variant="ghost">{{ t('common.retry') }}</AppButton>
+  <main>
+    <header>
+      <AppBrand />
+      <h1>{{ copy.title }}</h1>
+      <p>{{ copy.intro }}</p>
+    </header>
+    <section>
+      <h2>{{ copy.tokens }}</h2>
+      <ul>
+        <li v-for="token in tokens" :key="token">
+          <i :style="{ background: 'var(' + token + ')' }" />
+          <code>{{ token }}</code>
+        </li>
+      </ul>
+    </section>
+    <section>
+      <h2>{{ copy.type }}</h2>
+      <strong>{{ copy.sample }}</strong>
+      <p>{{ t('common.product') }}</p>
+      <code>{{ email }}</code>
+    </section>
+    <section>
+      <h2>{{ copy.forms }}</h2>
+      <SetupSteps step="project" />
+      <AppField v-model="email" :label="t('common.email')" type="email" autocomplete="off" />
+      <AppField type="password" :label="t('common.password')" disabled />
+      <AppField :label="t('common.domain')" :error="t('errors.domain')" />
+      <AppField
+        :label="t('common.description')"
+        type="textarea"
+        :hint="t('common.descriptionHint')"
+      />
+
+      <AppField type="select" :label="t('settings.theme')">
+        <option value="">{{ t('settings.system') }}</option>
+        <option>{{ t('settings.light') }}</option>
+        <option>{{ t('settings.dark') }}</option>
+      </AppField>
+    </section>
+    <section>
+      <h2>{{ copy.menu }}</h2>
+      <ThemeOptions />
+      <ProfileButton :compact="false" :email="email || sample" @click="profile = true" />
+      <AppDialog v-model="profile" :title="t('shell.profile')">
+        <h2>{{ t('shell.profile') }}</h2>
+        <p>{{ email || sample }}</p>
+        <AppButton @click="profile = false">{{ t('settings.close') }}</AppButton>
+      </AppDialog>
+      <AppButton variant="secondary" @click="drawer = true">{{ copy.drawer }}</AppButton>
+      <AppDialog v-model="drawer" drawer :title="t('shell.navigation')">
+        <AppBrand />
+        <AppButton @click="drawer = false">{{ t('settings.close') }}</AppButton>
+      </AppDialog>
+    </section>
+    <section>
+      <h2>{{ copy.actions }}</h2>
+      <label
+        >{{ copy.notificationType
+        }}<select
+          v-model="variant"
+          class="ml-2 min-h-11 rounded-lg border border-(--line) bg-(--field) px-2"
+        >
+          <option v-for="(notification, key) in copy.notifications" :key="key" :value="key">
+            {{ notification.label }}
+          </option>
+        </select></label
+      >
+      <div ref="trigger">
+        <AppTooltip :label="copy.tip">
+          <AppButton @click="notice = true">{{ copy.notify }}</AppButton>
+        </AppTooltip>
+      </div>
+      <AppToast
+        v-if="notice"
+        :key="variant"
+        :variant="variant"
+        :message="copy.notifications[variant].message"
+        @close="dismiss"
+      />
+      <AppButton disabled>{{ t('common.retry') }}</AppButton>
+    </section>
+    <section>
+      <h2>{{ copy.motion }}</h2>
+      <AppButton busy>{{ t('common.loading') }}</AppButton>
+      <div :key="motion" class="bar"></div>
+      <AppButton variant="ghost" @click="motion++">{{ copy.replay }}</AppButton>
+    </section>
+    <section :class="{ alternate }">
+      <h2>{{ copy.experiment }}</h2>
+      <strong>{{ copy.preview }}</strong>
+      <AppButton @click="alternate = !alternate">{{
+        alternate ? copy.reset : copy.alternate
+      }}</AppButton>
+    </section>
   </main>
 </template>
+<style scoped>
+main {
+  max-width: 920px;
+  margin: auto;
+  padding: 24px 16px;
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+}
+header {
+  grid-column: 1/-1;
+  padding-bottom: 12px;
+}
+h1 {
+  margin: 24px 0 8px;
+}
+header p,
+code {
+  color: var(--muted);
+}
+section {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 16px;
+  padding: 16px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+}
+ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+  gap: 12px;
+}
+i {
+  display: block;
+  height: 32px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+strong {
+  font-size: 26px;
+  letter-spacing: -0.04em;
+}
+.bar {
+  height: 6px;
+  background: var(--accent);
+  transform-origin: left;
+  animation: fill 0.6s ease-out;
+}
+@keyframes fill {
+  from {
+    transform: scaleX(0);
+  }
+}
+.alternate {
+  --accent: light-dark(#6935bf, #cdb5ff);
+  font-family: Georgia, serif;
+}
+</style>

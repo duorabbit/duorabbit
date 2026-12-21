@@ -1,23 +1,196 @@
 <script setup lang="ts">
-import { ThemePicker } from '~/modules/settings'
+import { useAccess } from '~/modules/account'
+import { clearProjectSelection, useProjectUpdates } from '~/modules/projects'
+import { ThemePicker, useAppearance } from '~/modules/settings'
+import { AppButton } from '~/shared/ui'
+import { t } from '~/shared/i18n'
+const appearanceStore = useAppearance()
+useHead(() => ({
+  htmlAttrs: {
+    style: appearanceStore.typography,
+    'data-motion': appearanceStore.motion,
+    'data-density': appearanceStore.density,
+    'data-sidebar': appearanceStore.sidebar,
+    'data-theme': appearanceStore.choice,
+    class: `accent-${appearanceStore.accent}`,
+  },
+}))
+const router = useRouter()
+const route = router.currentRoute
+const catalog = computed(() => import.meta.dev && route.value.name === 'components')
+const { access, masked, session, retry, online, error } = useAccess(() => !catalog.value)
+useProjectUpdates()
+watch(
+  access,
+  (current, previous) => {
+    if (
+      current &&
+      (current.screen !== 'projects' ||
+        (previous &&
+          (previous.screen !== 'projects' || current.user.email !== previous.user.email)))
+    )
+      clearProjectSelection()
+  },
+  { flush: 'sync' },
+)
+const publicPage = computed(() => route.value.name === 'not-found' || catalog.value)
+const appearance = computed(() => route.value.name === 'settings-appearance')
+const onboarding = ref(false)
+const returnTo = ref('')
+watch(session, () => {
+  onboarding.value = false
+  returnTo.value = ''
+})
+watch(route, (current, previous) => {
+  if (previous.path === '/projects/new' && current.path !== previous.path) onboarding.value = false
+  if (current.name === 'settings-appearance') {
+    returnTo.value = previous.name === 'projects' ? previous.fullPath : ''
+  }
+})
+const pageProps = computed(() =>
+  access.value?.screen === 'projects'
+    ? appearance.value
+      ? { returnTo: returnTo.value }
+      : {
+          email: access.value.user.email,
+          masked: masked.value,
+          firstVisit: onboarding.value && route.value.path === '/projects/new',
+        }
+    : {},
+)
+
+watchEffect(() => {
+  const current = route.value
+  const screen = access.value?.screen
+  if (!screen || publicPage.value || masked.value) return
+  if (access.value?.screen === 'projects' && access.value.firstVisit && current.name === 'setup') {
+    onboarding.value = true
+    void router.replace('/projects/new')
+    return
+  }
+  if (screen === 'projects' && current.name === 'login') {
+    const target = current.query.returnTo
+    if (
+      typeof target === 'string' &&
+      /^\/(?:projects(?:\/(?:new|trash|[a-z0-9]+\/settings))?|settings\/appearance)(?:[?#]|$)/.test(
+        target,
+      )
+    ) {
+      void router.replace(target)
+      return
+    }
+  }
+  if (screen === 'projects' && (appearance.value || current.name === 'projects')) return
+  if (current.path === '/' + screen) return
+  const bookmark =
+    screen === 'login' &&
+    (appearance.value || (current.name === 'projects' && current.path !== '/')) &&
+    !session.value
+  void router.replace({
+    path: screen === 'projects' ? '/' : '/' + screen,
+    query: bookmark ? { returnTo: current.fullPath } : {},
+  })
+})
+const failure = useTemplateRef<HTMLElement>('failure')
+watchPostEffect(() => {
+  if (masked.value) failure.value?.querySelector('button')?.focus()
+})
 </script>
-<template><NuxtPage /><ThemePicker /></template>
+<template>
+  <NuxtPage v-if="publicPage" />
+  <main v-else :class="{ pending: masked || !access }">
+    <p v-if="!online" role="status" class="offline">{{ t('common.offline') }}</p>
+    <p v-if="online && !error && (!access || masked)" role="status">{{ t('common.loading') }}</p>
+    <section v-if="error" ref="failure">
+      <p role="alert">{{ t(error) }}</p>
+      <AppButton @click="retry">{{ t('common.retry') }}</AppButton>
+    </section>
+    <div
+      v-if="
+        access && (route.name === access.screen || (access.screen === 'projects' && appearance))
+      "
+      v-show="!masked"
+      :key="session"
+      :inert="masked"
+    >
+      <p v-if="'notice' in access && access.notice" role="alert" class="px-16 pt-5 text-center">
+        {{ access.notice }}
+      </p>
+      <NuxtPage :keepalive="{ max: 2 }" v-bind="pageProps" />
+    </div>
+  </main>
+  <ThemePicker :key="session" :masked="masked || access?.screen === 'projects'" />
+</template>
+<style scoped>
+.offline {
+  position: fixed;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10;
+  background: var(--text);
+  color: var(--surface);
+  padding: 4px 12px;
+  border-radius: 20px;
+  pointer-events: none;
+}
+.pending {
+  display: grid;
+  place-content: center;
+  text-align: center;
+  padding: 68px 24px;
+}
+.pending button {
+  margin: 16px auto 0;
+}
+</style>
+
 <style>
 @import 'tailwindcss';
 @import '@fontsource-variable/geist';
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/manrope';
+@import '@fontsource-variable/plus-jakarta-sans';
+@import '@fontsource-variable/dm-sans';
+@import '@fontsource-variable/geist-mono';
+@import '@fontsource-variable/jetbrains-mono';
+@import '@fontsource-variable/roboto-mono';
+
 :root {
   color-scheme: light dark;
   --surface: light-dark(#fff, #17181c);
   --text: light-dark(#1b1e23, #f7f7fa);
-  --accent: light-dark(#007974, #48dfc5);
-  --on-accent: light-dark(white, #0f201e);
+
   --muted: light-dark(#666c78, #a7acb8);
   --line: light-dark(#dfe2e6, #353840);
   --field: light-dark(#fafbfc, #212328);
   --error: light-dark(#ba3846, #ff999e);
-  --focus: var(--accent);
+  --focus: var(--accent-text);
   --mast: #202329;
   --face: 'Geist Variable', sans-serif;
+}
+:root,
+.tone {
+  --accent: light-dark(#007974, #48dfc5);
+  --on-accent: light-dark(white, #0f201e);
+  --accent-text: var(--accent);
+}
+.accent-orange {
+  --accent: light-dark(#c24d06, #c34c04);
+  --on-accent: white;
+  --accent-text: light-dark(#ac4000, #ffab74);
+}
+.accent-lime {
+  --accent: light-dark(#577708, #c6ff00);
+}
+.accent-blue {
+  --accent: light-dark(#275ddb, #8bb6ff);
+}
+.accent-violet {
+  --accent: light-dark(#7145d0, #b8a1ff);
+}
+.accent-mono {
+  --accent: light-dark(#222326, #f6f6f8);
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
@@ -76,9 +249,38 @@ button:enabled:hover {
   flex: none;
   stroke-width: 1.65;
 }
+html[data-density='compact'] {
+  --page-padding: 32px;
+  --section-gap: 16px;
+  --field-gap: 12px;
+  --row-padding: 9px;
+  --preview-padding: 4px;
+  --header-height: 52px;
+}
+@media (min-width: 768px) {
+  html[data-sidebar='floating'] {
+    --sidebar-gap: 10px;
+  }
+  [data-sidebar='floating'] .sidebar {
+    margin: var(--sidebar-gap);
+    border-radius: 18px;
+    border: 1px solid var(--line);
+    box-shadow: 0 8px 25px #0001;
+  }
+}
 @media (max-width: 660px) {
   h1 {
     font-size: 25px;
+  }
+}
+html[data-motion='on'] {
+  &,
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
   }
 }
 @media (prefers-reduced-motion: reduce) {
