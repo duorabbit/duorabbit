@@ -222,3 +222,196 @@ test('a masked confirmation cannot submit and offline deletion is never queued',
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(writes).toBe(0)
 })
+
+test('permanent deletion requires an exact name and a fresh check in Trash', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  const trashed = { ...site, delete_at: deadline }
+  const calls: string[] = []
+  await page.route('/api/projects', (route) =>
+    route.fulfill({ json: calls.includes('POST') ? [] : [trashed] }),
+  )
+  await page.route(path, (route) => {
+    calls.push(route.request().method())
+    return route.fulfill({ json: trashed })
+  })
+  await page.route(path + '/erase', (route) => {
+    calls.push(route.request().method())
+    return route.fulfill({ status: 204 })
+  })
+  await page.goto('/projects/trash')
+  const name = 'Delete permanently'
+  await page.getByRole('button', { name }).press('Enter')
+  const dialog = page.getByRole('dialog')
+  for (const text of [site.name, site.id, 'shop.example', 'cannot be undone'])
+    await expect(dialog).toContainText(text)
+  const input = dialog.getByRole('textbox')
+  const submit = dialog.getByRole('button', { name })
+  await input.fill('Shop ')
+  await expect(submit).toBeDisabled()
+  await input.fill('shop')
+  await expect(submit).toBeDisabled()
+  await input.fill('Shop')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  await submit.press('Enter')
+  await expect(page.getByText('Trash is empty')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0)
+  expect(calls).toEqual(['GET', 'POST'])
+})
+
+for (const [reason, updated] of Object.entries({
+  restored: site,
+  retrashing: { ...site, delete_at: '2027-01-09T00:00:00Z' },
+  rename: { ...site, delete_at: deadline, name: 'Other' },
+  domains: { ...site, delete_at: deadline, allowed_domains: [] },
+  missing: null,
+  unavailable: undefined,
+  mismatch: { ...site, delete_at: deadline, id: 'a3v5x2mq7tbz' },
+})) {
+  test('permanent deletion stops after ' + reason, async ({ page }) => {
+    let writes = 0
+    let checked = false
+    const original = { ...site, delete_at: deadline }
+    await page.route('/api/projects', (route) =>
+      route.fulfill({
+        json: checked && updated === null ? [] : checked && updated ? [updated] : [original],
+      }),
+    )
+    await page.route(path, (route) => {
+      checked = true
+      if (updated === null)
+        return route.fulfill({ status: 404, json: { code: 'project_not_found' } })
+      if (!updated) return route.fulfill({ status: 500 })
+      return route.fulfill({ json: updated })
+    })
+    await page.route(path + '/erase', (route) => {
+      writes++
+      return route.fulfill({ status: 204 })
+    })
+    await page.goto('/projects/trash')
+    const name = 'Delete permanently'
+    const open = page.getByRole('button', { name })
+    await open.click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByRole('textbox').fill('Shop')
+    await dialog.getByRole('button', { name }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(
+      page.getByText(
+        !updated || reason === 'mismatch'
+          ? /no longer exists|server could not complete/
+          : /project changed/i,
+      ),
+    ).toBeVisible()
+    if (reason === 'restored' || reason === 'missing')
+      await expect(page.getByText('Trash is empty')).toBeVisible()
+    else {
+      await open.click()
+      await expect(dialog.getByRole('textbox')).toHaveValue('')
+    }
+    expect(writes).toBe(0)
+  })
+}
+
+test('a lost erase response allows another read without repeating the write', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' })
+  let reads = 0
+  let writes = 0
+  const original = { ...site, delete_at: deadline }
+  await page.route('/api/projects', (route) =>
+    route.fulfill({ json: reads >= 3 ? [] : [original] }),
+  )
+  await page.route(path, (route) => {
+    reads++
+    if (reads === 1) return route.fulfill({ json: original })
+    if (reads === 2) return route.fulfill({ status: 500 })
+    return route.fulfill({ status: 404, json: { code: 'project_not_found' } })
+  })
+  await page.route(path + '/erase', (route) => {
+    writes++
+    return route.abort()
+  })
+  await page.goto('/projects/trash')
+  const name = 'Delete permanently'
+  await page.getByRole('button', { name }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('textbox').fill(site.name)
+  await dialog.getByRole('button', { name }).click()
+  await page.getByRole('button', { name: 'Check again' }).click()
+  await expect(page.getByText('Trash is empty')).toBeVisible()
+  expect(writes).toBe(1)
+  expect(reads).toBe(3)
+})
+
+test('erase clears the other tab’s confirmation without fetching a deleted picture', async ({
+  page,
+  context,
+}) => {
+  const other = await context.newPage()
+  await other.route('/api/setup', (route) => route.fulfill({ json: { needed: false } }))
+  await other.route('/api/me', (route) => route.fulfill({ json: { email: 'owner@example.org' } }))
+  const trashed = { ...site, delete_at: deadline, has_picture: true }
+  let erased = false
+  let staleReads = 0
+  const png = await page.screenshot()
+  await context.route('/api/projects', (route) => route.fulfill({ json: erased ? [] : [trashed] }))
+  await context.route(path, (route) => route.fulfill({ json: trashed }))
+  await context.route(path + '/picture', (route) => {
+    if (erased) staleReads++
+    return route.fulfill({ contentType: 'image/png', body: png })
+  })
+  await context.route(path + '/erase', (route) => {
+    erased = true
+    return route.fulfill({ status: 204 })
+  })
+  const name = 'Delete permanently'
+  for (const tab of [other, page]) {
+    await tab.goto('/projects/trash')
+    await tab.getByRole('button', { name }).click()
+    const dialog = tab.getByRole('dialog')
+    await expect(dialog.locator('img')).toBeVisible()
+    await dialog.getByRole('textbox').fill(site.name)
+  }
+  await page.getByRole('dialog').getByRole('button', { name }).click()
+  await expect(other.getByRole('dialog')).toHaveCount(0)
+  await expect(other.getByText('Trash is empty')).toBeVisible()
+  expect(staleReads).toBe(0)
+})
+
+test('restoring in another tab cancels a pending erase check', async ({ page, context }) => {
+  const other = await context.newPage()
+  await other.route('/api/setup', (route) => route.fulfill({ json: { needed: false } }))
+  await other.route('/api/me', (route) => route.fulfill({ json: { email: 'owner@example.org' } }))
+  const original = { ...site, delete_at: deadline }
+  let restored = false
+  let writes = 0
+  await context.route('/api/projects', (route) =>
+    route.fulfill({ json: [restored ? site : original] }),
+  )
+  await context.route(path + '/restore', (route) => {
+    restored = true
+    return route.fulfill({ json: site })
+  })
+  await context.route(path + '/erase', (route) => {
+    writes++
+    return route.fulfill({ status: 204 })
+  })
+  const pending = Promise.withResolvers<undefined>()
+  await page.route(path, async (route) => {
+    await pending.promise
+    await route.fulfill({ json: original })
+  })
+  for (const tab of [other, page]) await tab.goto('/projects/trash')
+  const name = 'Delete permanently'
+  await page.getByRole('button', { name }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('textbox').fill(site.name)
+  const checking = page.waitForRequest(path)
+  await dialog.getByRole('button', { name }).click()
+  await checking
+  await other.getByRole('button', { name: 'Restore', exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  pending.resolve(undefined)
+  await expect(page.getByText('Trash is empty')).toBeVisible()
+  await expect(page.getByText(/another tab/i)).toBeVisible()
+  expect(writes).toBe(0)
+})

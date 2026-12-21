@@ -10,6 +10,11 @@ export function useProjectUpdates() {
   const channel = new BroadcastChannel('duorabbit-projects')
   provide(changes, channel)
   function refresh(event: MessageEvent<unknown>) {
+    if (event.data === 'erased') {
+      // Check membership before requesting any pictures. The signal carries no project data.
+      void refreshAfterErase()
+      return
+    }
     if (event.data === 'picture-removed') {
       // Let the metadata hide removed pictures without fetching their missing files.
       void client.invalidateQueries({ queryKey: projectKeys.pictures, refetchType: 'none' })
@@ -20,6 +25,22 @@ export function useProjectUpdates() {
       return
     }
     void client.invalidateQueries({ queryKey: projectKeys.all })
+  }
+  async function refreshAfterErase() {
+    const list = projectKeys.list()
+    await client.cancelQueries({ queryKey: list })
+    await client.invalidateQueries({ queryKey: list, refetchType: 'all' })
+    if (client.getQueryState(list)?.status !== 'success') return
+    const sites = client.getQueryData<Project[]>(list)
+    if (!sites) return
+    const ids = new Set(sites.map((site) => site.id))
+    for (const query of client.getQueryCache().findAll({ queryKey: projectKeys.all })) {
+      const id = query.queryKey[2]
+      if (typeof id !== 'string' || ids.has(id)) continue
+      if (query.isActive() && query.queryKey[1] === projectKeys.detail(id)[1])
+        void client.resetQueries({ queryKey: projectKeys.detail(id) })
+      else client.removeQueries({ queryKey: query.queryKey })
+    }
   }
   channel.onmessage = refresh
   onBeforeUnmount(() => {

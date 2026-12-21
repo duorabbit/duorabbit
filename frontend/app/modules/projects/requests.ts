@@ -93,3 +93,10 @@ export async function changeTrash(id: string, restore: boolean, signal: AbortSig
     throw new ApiError('unknown', response.status)
   return data
 }
+
+export async function eraseProject(id: string, signal: AbortSignal) {
+  const { response } = await request(signal, (api, attempt) =>
+    api.POST('/api/projects/{id}/erase', { params: { path: { id } }, signal: attempt }),
+  )
+  if (response.status !== 204) throw new ApiError('unknown', response.status)
+}
