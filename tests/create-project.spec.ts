@@ -327,3 +327,30 @@ test('simultaneous submissions only create one project', async ({ page }) => {
   await expect(page).toHaveURL('/projects/' + project.id + '/settings')
   expect(posts).toBe(1)
 })
+
+test('confirmed creation refreshes another tab without navigating it or repeating the write', async ({
+  page,
+  context,
+}) => {
+  let writes = 0
+  const other = await context.newPage()
+  await other.route('/api/setup', (route) => route.fulfill({ json: { needed: false } }))
+  await other.route('/api/me', (route) => route.fulfill({ json: { email: 'owner@example.org' } }))
+  await other.route('/api/projects', (route) => {
+    if (route.request().method() !== 'GET') throw new Error('Unexpected write from the list')
+    return route.fulfill({ json: writes ? [project] : [] })
+  })
+  await other.goto('/projects?view=all')
+  await expect(other.getByText('No projects yet')).toBeVisible()
+  await openForm(page, async (route) => {
+    writes++
+    await route.fulfill({ status: 201, json: project })
+  })
+  await page.getByLabel('Project name').fill('Saved')
+  await page.getByLabel('Add domains').fill('example.org')
+  await page.getByRole('button', { name: 'Create project' }).click()
+  await expect(page).toHaveURL('/projects/' + project.id + '/settings')
+  await expect(other.getByRole('listitem')).toContainText('Saved')
+  await expect(other).toHaveURL('/projects?view=all')
+  expect(writes).toBe(1)
+})

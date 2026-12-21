@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { ApiError, requestErrorKey } from '~/shared/api'
 import { useProjects } from './queries'
 import { createProject } from './requests'
+import { changes } from './update'
 
 class UnconfirmedCreation extends Error {}
 
@@ -26,6 +27,7 @@ export function creationError(error: unknown) {
 
 export function useCreateProject(signal: AbortSignal) {
   const client = useQueryClient()
+  const channel = inject(changes)
   const { refetch } = useProjects()
   async function check() {
     // Even an initial list read may have started before the write.
@@ -45,6 +47,7 @@ export function useCreateProject(signal: AbortSignal) {
         (list) => list && [...list.filter((item) => item.id !== project.id), project],
       )
       void client.invalidateQueries({ queryKey })
+      channel?.postMessage(null)
     },
     networkMode: 'always',
     retry: false,
