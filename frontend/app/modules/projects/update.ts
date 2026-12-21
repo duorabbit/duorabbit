@@ -46,7 +46,13 @@ export function useUpdateProject(id: string, masked: () => boolean) {
   onBeforeUnmount(() => {
     window.removeEventListener('online', reconnect)
   })
-  const rejected = ref<'invalid_name' | 'invalid_description'>()
+  const rejected = ref<
+    | 'invalid_name'
+    | 'invalid_description'
+    | 'invalid_time_zone'
+    | 'invalid_domain'
+    | 'too_many_domains'
+  >()
   const unavailable = ref(false)
   const message = ref<ReturnType<typeof requestErrorKey> | ''>('')
   const online = ref(onlineManager.isOnline())
@@ -67,7 +73,11 @@ export function useUpdateProject(id: string, masked: () => boolean) {
     if (signal.aborted) return
     if (
       error instanceof ApiError &&
-      (error.code === 'invalid_name' || error.code === 'invalid_description')
+      (error.code === 'invalid_name' ||
+        error.code === 'invalid_description' ||
+        error.code === 'invalid_time_zone' ||
+        error.code === 'invalid_domain' ||
+        error.code === 'too_many_domains')
     ) {
       rejected.value = error.code
       return
@@ -101,15 +111,7 @@ export function useUpdateProject(id: string, masked: () => boolean) {
     networkMode: 'always',
     retry: false,
     gcTime: 0,
-    async mutationFn({
-      expected,
-      name,
-      description,
-    }: {
-      expected: Project
-      name: string
-      description: string
-    }) {
+    async mutationFn({ expected, body }: { expected: Project; body: Settings }) {
       await client.cancelQueries({ queryKey: key })
       const fresh = await readProject(id, signal)
       signal.throwIfAborted()
@@ -119,12 +121,6 @@ export function useUpdateProject(id: string, masked: () => boolean) {
         return
       }
       if (masked() || !navigator.onLine) return
-      const body = {
-        name,
-        description,
-        time_zone: fresh.time_zone,
-        allowed_domains: fresh.allowed_domains,
-      }
       let saved: Project
       try {
         saved = await replaceProject(id, body, signal)
@@ -142,11 +138,11 @@ export function useUpdateProject(id: string, masked: () => boolean) {
       return saved
     },
   })
-  async function update(expected: Project, name: string, description: string) {
+  async function update(expected: Project, body: Settings) {
     message.value = ''
     rejected.value = undefined
     try {
-      return await mutation.mutateAsync({ expected, name, description })
+      return await mutation.mutateAsync({ expected, body })
     } catch (error) {
       failed(error)
     }
