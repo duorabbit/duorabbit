@@ -14,6 +14,7 @@ test('a new server only offers setup after the check', async ({ page }) => {
   await expect(page.getByRole('main')).toHaveText('Loading…')
   ready.resolve(undefined)
   await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible()
+  await expect(page).toHaveURL('/setup')
   expect(requests).toEqual(['/api/setup'])
 })
 
@@ -30,7 +31,7 @@ test('reload and history wait for a fresh session before showing projects', asyn
         : { status: 401, json: { code: 'unauthenticated' } },
     )
   })
-  await page.goto('/account')
+  await page.goto('/projects?view=previous')
   const heading = page.getByRole('heading', { level: 1 })
   await expect(page.getByRole('main')).toHaveText('Loading…')
   ready.resolve(undefined)
@@ -122,6 +123,7 @@ test('a session check times out after 15 seconds and waits for manual retry', as
   await page.clock.fastForward(1)
   await expect(page.getByRole('alert')).toHaveText('The request timed out.')
   await page.clock.fastForward(60000)
+  await page.clock.resume()
   expect(checks).toBe(1)
   await page.getByRole('button', { name: 'Try again' }).click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Welcome back')

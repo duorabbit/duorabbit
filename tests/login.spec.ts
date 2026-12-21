@@ -52,7 +52,7 @@ test('Enter signs in once and waits for a fresh session after changing theme', a
   ready.resolve(undefined)
   await expect(projects).toBeVisible()
   expect(posts).toEqual([{ email, password }])
-  await expect(page).toHaveURL('/')
+  await expect(page).toHaveURL('/projects')
 })
 
 test('validation and credential errors keep focus and values on the form', async ({ page }) => {
@@ -61,7 +61,7 @@ test('validation and credential errors keep focus and values on the form', async
     attempts++
     return route.fulfill({ status: 401, json: { code: 'invalid_credentials' } })
   })
-  await page.goto('/account')
+  await page.goto('/login')
   const submit = page.getByRole('button', { name: 'Sign in' })
   const address = page.getByLabel('Email')
   const pass = page.getByLabel('Password', { exact: true })
@@ -82,7 +82,7 @@ test('validation and credential errors keep focus and values on the form', async
     await expect(error).toHaveText('Incorrect email or password.')
     await expect(pass).toBeFocused()
     await expect(pass).toHaveValue(password)
-    await expect(page).toHaveURL('/account')
+    await expect(page).toHaveURL('/login')
   }
   expect(attempts).toBe(2)
 })
@@ -186,7 +186,7 @@ test('warn before typing on remote HTTP only', async ({ page, baseURL }) => {
     'http://127.0.0.2',
     'http://[::1]',
   ]) {
-    await page.goto(origin)
+    await page.goto(origin, { waitUntil: 'networkidle' })
     await expect(page.getByLabel('Email')).toBeVisible()
     await expect(page.getByText(/HTTPS.*password.*cookie/)).toHaveCount(
       origin === 'http://analytics.example' ? 1 : 0,
@@ -268,4 +268,24 @@ test('a non-HTTP date in Retry-After does not lock sign-in', async ({ page }) =>
   await submit.click()
   await expect(page.getByRole('alert')).toBeVisible()
   await expect(submit).toBeEnabled()
+})
+
+test('sign-in returns to a projects bookmark and rejects external destinations', async ({
+  page,
+}) => {
+  await page.route('/api/login', (route) => route.fulfill({ json: { email } }))
+  for (const path of [
+    '/projects#saved',
+    '/login?returnTo=//example.org',
+    '/login?returnTo=https://example.org',
+  ]) {
+    await page.goto(path)
+    await expect(page.getByLabel('Email')).toBeVisible()
+    await expect(page).toHaveURL(/\/login(?:\?|$)/)
+    await page.route('/api/me', (route) => route.fulfill({ json: { email } }), { times: 1 })
+    await page.getByLabel('Email').fill(email)
+    await page.getByLabel('Password', { exact: true }).fill(password)
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL(path.startsWith('/projects') ? '/projects#saved' : '/projects')
+  }
 })

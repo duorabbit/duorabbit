@@ -105,7 +105,8 @@ test('the owner can postpone a project and return to it after signing in', async
   const projects = page.getByRole('listitem')
   await expect(projects).toHaveCount(1)
   await expect(projects).toContainText('Orchard')
-  await page.goto('/projects')
+  // Use a distinct URL so Back returns to a protected history entry after sign-out.
+  await page.goto('/projects?view=list')
   await expect(projects).toContainText('Orchard')
   await button('Sign out').click()
   await expect(login).toBeVisible()

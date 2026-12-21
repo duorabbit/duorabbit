@@ -12,8 +12,15 @@ import {
 import { t } from '~/shared/i18n'
 import { useTheme } from './theme'
 
+const props = defineProps<{ masked: boolean }>()
 const theme = useTheme()
 const open = ref(false)
+watch(
+  () => props.masked,
+  (masked) => {
+    if (masked) open.value = false
+  },
+)
 const options = {
   system: { icon: IconDeviceDesktop, label: t('settings.system') },
   light: { icon: IconSun, label: t('settings.light') },
@@ -30,7 +37,7 @@ function move(index: number) {
 }
 </script>
 <template>
-  <DialogRoot v-model:open="open">
+  <DialogRoot v-if="!masked" v-model:open="open">
     <DialogTrigger class="theme-trigger" :aria-label="t('settings.theme')">
       <component :is="options[theme.choice].icon" aria-hidden="true" />
     </DialogTrigger>

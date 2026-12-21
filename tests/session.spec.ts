@@ -85,7 +85,7 @@ test('sign-out cancels a late login confirmation and Back cannot restore project
   await other.goto('/')
   await expect(other.getByText(owner)).toBeVisible()
   await other.route('/api/logout', (route) => route.fulfill({ status: 204 }))
-  await page.goto('/previous')
+  await page.goto('/projects#previous')
   await expect(page.getByText(owner)).toBeVisible()
   await page.route('/api/me', (route) => route.fulfill(expired))
   await page.goto('/')
@@ -399,30 +399,64 @@ test('a paused project retry waits for the access response after reconnect', asy
   expect(reads).toBe(2)
 })
 
-test('a second return replaces a pending session check', async ({ page }) => {
-  await page.goto('/')
-  await expect(page.getByText(owner)).toBeVisible()
-  const first = Promise.withResolvers<undefined>()
-  const delivered = Promise.withResolvers<undefined>()
-  let checks = 0
-  await page.route('/api/me', async (route) => {
-    if (++checks === 1) {
-      await first.promise
-      await route.fulfill({ json: { email: owner } })
-      delivered.resolve(undefined)
-      return
+for (const source of ['history', 'background'])
+  test(`a second return from ${source} replaces a pending session check`, async ({ page }) => {
+    await page.goto('/')
+    await expect(page.getByText(owner)).toBeVisible()
+    const first = Promise.withResolvers<undefined>()
+    const delivered = Promise.withResolvers<undefined>()
+    let checks = 0
+    await page.route('/api/me', async (route) => {
+      if (++checks === 1) {
+        await first.promise
+        await route.fulfill({ json: { email: owner } })
+        delivered.resolve(undefined)
+        return
+      }
+      return route.fulfill(expired)
+    })
+    for (const count of [1, 2]) {
+      if (source === 'history') {
+        await page.evaluate(() => {
+          history.pushState({}, '', '#later')
+        })
+        await page.goBack()
+      } else {
+        await setHidden(page, true)
+        await setHidden(page, false)
+      }
+      await expect.poll(() => checks).toBe(count)
     }
-    return route.fulfill(expired)
+    await expect(page.getByLabel('Email')).toBeVisible()
+    first.resolve(undefined)
+    await delivered.promise
+    await expect(page.getByLabel('Email')).toBeVisible()
+    await expect(page.getByText(owner)).toHaveCount(0)
+    expect(checks).toBe(2)
   })
-  for (const count of [1, 2]) {
-    await setHidden(page, true)
-    await setHidden(page, false)
-    await expect.poll(() => checks).toBe(count)
-  }
-  await expect(page.getByLabel('Email')).toBeVisible()
-  first.resolve(undefined)
-  await delivered.promise
-  await expect(page.getByLabel('Email')).toBeVisible()
-  await expect(page.getByText(owner)).toHaveCount(0)
-  expect(checks).toBe(2)
+
+test('a pending return removes the open dialog and its keyboard controls', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.goto('/projects')
+  await expect(page.getByText(owner)).toBeVisible()
+  await page.getByRole('button', { name: 'Theme' }).press('Enter')
+  await expect(page.getByRole('menuitemradio', { name: 'System' })).toBeFocused()
+  const release = Promise.withResolvers<undefined>()
+  await page.route('/api/me', async (route) => {
+    await release.promise
+    await route.fulfill(expired)
+  })
+  await setHidden(page, true)
+  await setHidden(page, false)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('status')).toHaveText('Loading…')
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('menuitemradio')).toHaveCount(0)
+  await expect(page.getByText(owner)).toBeHidden()
+  expect(await page.locator('body').ariaSnapshot()).not.toContain(owner)
+  release.resolve(undefined)
+  await expect(page).toHaveURL('/login')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
 })

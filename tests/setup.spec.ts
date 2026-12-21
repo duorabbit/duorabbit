@@ -40,7 +40,7 @@ test('setup preserves spaces and waits for a fresh session before opening Projec
   await expect(projects).toBeVisible()
   await expect(page.getByRole('group', { name: 'First setup' })).toContainText('Completed')
   expect(posts).toEqual([{ email, password }])
-  await expect(page).toHaveURL('/')
+  await expect(page).toHaveURL('/projects')
 })
 
 test('server validation focuses the field and preserves the credentials in English', async ({

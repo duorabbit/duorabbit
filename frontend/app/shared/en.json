@@ -1,4 +1,6 @@
 {
+  "common.notFound": "404 · Page not found",
+  "common.goToProjects": "Go to projects",
   "account.expired": "Your session has ended. Sign in again.",
   "account.signOut": "Sign out",
   "errors.signOut": "Could not confirm sign-out. Try signing out again.",

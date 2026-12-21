@@ -1,7 +1,93 @@
 <script setup lang="ts">
+import { useAccess } from '~/modules/account'
 import { ThemePicker } from '~/modules/settings'
+import { AppButton } from '~/shared/ui'
+import { t } from '~/shared/i18n'
+const { access, masked, session, retry, online, error } = useAccess()
+const router = useRouter()
+const route = router.currentRoute
+const publicPage = computed(
+  () =>
+    (route.value.name === 'not-found' && route.value.path !== '/') ||
+    route.value.name === 'components',
+)
+const pageProps = computed(() =>
+  access.value?.screen === 'projects'
+    ? { email: access.value.user.email, firstVisit: !!access.value.firstVisit }
+    : {},
+)
+
+watchEffect(() => {
+  const current = route.value
+  const screen = access.value?.screen
+  if (!screen || publicPage.value || masked.value) return
+  if (screen === 'projects' && current.name === 'login') {
+    const target = current.query.returnTo
+    if (typeof target === 'string' && /^\/projects(?:[?#]|$)/.test(target)) {
+      void router.replace(target)
+      return
+    }
+  }
+  if (current.path === '/' + screen) return
+  const bookmark =
+    screen === 'login' &&
+    current.name === 'projects' &&
+    current.path === '/projects' &&
+    !session.value
+  void router.replace({ path: '/' + screen, query: bookmark ? { returnTo: current.fullPath } : {} })
+})
+const failure = useTemplateRef<HTMLElement>('failure')
+watchPostEffect(() => {
+  if (masked.value) failure.value?.querySelector('button')?.focus()
+})
 </script>
-<template><NuxtPage /><ThemePicker /></template>
+<template>
+  <NuxtPage v-if="publicPage" />
+  <main v-else :class="{ pending: masked || !access }">
+    <p v-if="!online" role="status" class="offline">{{ t('common.offline') }}</p>
+    <p v-if="online && !error && (!access || masked)" role="status">{{ t('common.loading') }}</p>
+    <section v-if="error" ref="failure">
+      <p role="alert">{{ t(error) }}</p>
+      <AppButton @click="retry">{{ t('common.retry') }}</AppButton>
+    </section>
+    <div
+      v-if="access && route.name === access.screen"
+      v-show="!masked"
+      :key="session"
+      :inert="masked"
+    >
+      <p v-if="'notice' in access && access.notice" role="alert" class="px-16 pt-5 text-center">
+        {{ access.notice }}
+      </p>
+      <NuxtPage v-bind="pageProps" />
+    </div>
+  </main>
+  <ThemePicker :key="session" :masked="masked" />
+</template>
+<style scoped>
+.offline {
+  position: fixed;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10;
+  background: var(--text);
+  color: var(--surface);
+  padding: 4px 12px;
+  border-radius: 20px;
+  pointer-events: none;
+}
+.pending {
+  display: grid;
+  place-content: center;
+  text-align: center;
+  padding: 68px 24px;
+}
+.pending button {
+  margin: 16px auto 0;
+}
+</style>
+
 <style>
 @import 'tailwindcss';
 @import '@fontsource-variable/geist';
