@@ -185,10 +185,10 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
      the count of erased events when it is not zero.
   4. It deletes the salts whose end has passed, so that none outlives the next hour after midnight in the zone of its
      project. A stop cancels this step.
-  5. It forgets the full buckets of both limits of events, so that without new events a hash of an address goes
-     within about an hour too, and logs one line with how many events were over each limit since the last such line, when there were any.
-     The stop logs it once more after the last write of the buffer and the end of the cleanup: the requests that run
-     after the signal count too.
+  5. It forgets the full buckets of both limits of events, so that without new events a hash of an address goes within
+     about an hour too, and logs one line with how many events were over each limit since the last such line, when
+     there were any. The stop logs it once more after the last write of the buffer and the end of the cleanup: the
+     requests that run after the signal count too.
 - The events wait in a buffer, which goes to DuckDB through its `Appender` a second after its first event or at
   once when it has 500. Write it with a context that is never canceled: a canceled one can leave the connection of
   an `Appender` broken.

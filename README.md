@@ -114,12 +114,13 @@ of erased events can stay in the file until their space is reused. A lower value
 the next cleanup, that is right after the start, and there is no way to get them back.
 
 Anyone who sees the identifier of a project in a page can send made-up views to it. So that they do not fill
-the disk, each project takes `EVENT_LIMIT_PER_HOUR` events at once and then as many again over each hour, evenly.
-From one address, in IPv6 from one /64 network, it takes 300 events at once and then one a second, so one address
-can add up to 86,700 views a day. An address in `TRUSTED_PROXIES` has only the limit of the project. With `EVENT_LIMIT_PER_HOUR` below 3600 one address can use up the whole limit
-of the project. The server drops the events over a limit without an error, and the other projects go on as
-before. During an attack a part of the real views of the project is lost too. The server cannot tell made-up
-events that come from many addresses from real ones, but you can block an address in your own proxy.
+the disk, each project takes `EVENT_LIMIT_PER_HOUR` events at once and then as many again over each hour,
+evenly. From one address, in IPv6 from one /64 network, it takes 300 events at once and then one a second, so
+one address can add up to 86,700 views a day. An address in `TRUSTED_PROXIES` has only the limit of the
+project. With `EVENT_LIMIT_PER_HOUR` below 3600 one address can use up the whole limit of the project. The
+server drops the events over a limit without an error, and the other projects go on as before. During an
+attack a part of the real views of the project is lost too. The server cannot tell made-up events that come
+from many addresses from real ones, but you can block an address in your own proxy.
 
 With the default limit and the longest addresses of pages, an attack on one project takes up to about 1.2 GB of
 the disk a day, and as much for each other project under attack. Ordinary events take a small part of that.
