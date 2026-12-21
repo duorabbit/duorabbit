@@ -1,4 +1,5 @@
-// Package migrations holds the schema of SQLite as numbered SQL files and brings a database up to it.
+// Package migrations holds the schemas of SQLite and DuckDB as numbered SQL files and brings a database up to
+// its schema.
 package migrations
 
 import (
@@ -11,14 +12,18 @@ import (
 )
 
 //go:embed *.sql
-var files embed.FS
+var sqliteFiles embed.FS
 
-// Apply runs the migrations that db does not have yet, each in a transaction of its own.
+// Apply runs the migrations that db, a SQLite, does not have yet, each in a transaction of its own.
 func Apply(ctx context.Context, db *sql.DB) error {
-	provider, err := goose.NewProvider(goose.DialectSQLite3, db, files)
+	provider, err := goose.NewProvider(goose.DialectSQLite3, db, sqliteFiles)
 	if err != nil {
 		return fmt.Errorf("read the migrations: %w", err)
 	}
+	return up(ctx, provider)
+}
+
+func up(ctx context.Context, provider *goose.Provider) error {
 	current, known, err := provider.GetVersions(ctx)
 	if err != nil {
 		return fmt.Errorf("read the version of the schema: %w", err)

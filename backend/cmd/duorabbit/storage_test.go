@@ -95,7 +95,7 @@ func TestStartCreatesTheTablesOnce(t *testing.T) {
 		wantReply(t, call(t, "GET", p.url+"/api/setup", "", nil), http.StatusOK, `{"needed":true}`)
 		p.stop()
 		const want = "auth_sessions auth_sessions_by_user goose_db_version login_attempts login_attempts_by_window " +
-			"project_pictures projects users"
+			"project_pictures projects salts users"
 		if got := schemaOf(t, dir); got != want {
 			t.Errorf("after the start the database has %q, want %q", got, want)
 		}
@@ -119,7 +119,7 @@ func TestDatabaseWithOnlyAccountsGetsProjects(t *testing.T) {
 	p := startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
 	wantReply(t, call(t, "POST", p.url+"/api/setup", setupFor, nil), http.StatusCreated, me)
 	p.stop()
-	changeSQLite(t, dir, `DROP TABLE project_pictures; DROP TABLE projects;
+	changeSQLite(t, dir, `DROP TABLE salts; DROP TABLE project_pictures; DROP TABLE projects;
 		DELETE FROM goose_db_version WHERE version_id > 1`)
 
 	p = startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
@@ -128,20 +128,51 @@ func TestDatabaseWithOnlyAccountsGetsProjects(t *testing.T) {
 	wantReply(t, call(t, "GET", p.url+"/api/projects", "", sessionOf(signedIn)), http.StatusOK, `[]`)
 }
 
-func TestProgramDoesNotStartOnANewerDatabase(t *testing.T) {
+func TestDuckDBWithoutTablesGetsThemAndTheAccountsStay(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{}).stop()
-	const version = "SELECT max(version_id) FROM goose_db_version"
-	known := querySQLite(t, dir, version)
-	changeSQLite(t, dir, "INSERT INTO goose_db_version (version_id, is_applied) VALUES (("+version+") + 1, 1)")
-	newer := querySQLite(t, dir, version)
+	p := startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
+	wantReply(t, call(t, "POST", p.url+"/api/setup", setupFor, nil), http.StatusCreated, me)
+	p.stop()
+	// The program had no tables in DuckDB before it collected events.
+	changeDuckDB(t, dir, "DROP TABLE events; DROP TABLE goose_db_version")
 
-	stdout, _ := failToStart(t, nil, map[string]string{"HTTP_ADDR": "127.0.0.1:0", "DATA_DIR": dir})
-	want := fmt.Sprintf("open %s: the schema has version %s, and this program knows only versions up to %s",
-		filepath.Join(dir, "duorabbit.sqlite"), newer, known)
-	if !strings.Contains(stdout, want) {
-		t.Errorf("the log does not say: %s\n%s", want, stdout)
+	p = startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{})
+	signedIn := call(t, "POST", p.url+"/api/login", setupFor, nil)
+	wantReply(t, signedIn, http.StatusOK, me)
+	wantReply(t, call(t, "GET", p.url+"/api/projects", "", sessionOf(signedIn)), http.StatusOK, `[]`)
+	p.stop()
+	const tables = "SELECT string_agg(table_name, ' ' ORDER BY table_name) FROM duckdb_tables()"
+	if got, want := queryDuckDB(t, dir, tables), "events goose_db_version"; got != want {
+		t.Errorf("after the start DuckDB has %q, want %q", got, want)
+	}
+}
+
+func TestProgramDoesNotStartOnANewerDatabase(t *testing.T) {
+	t.Parallel()
+	for file, database := range map[string]struct {
+		query  func(t *testing.T, dir, query string) string
+		change func(t *testing.T, dir, statements string)
+	}{
+		"duorabbit.sqlite": {querySQLite, changeSQLite},
+		"duorabbit.duckdb": {queryDuckDB, changeDuckDB},
+	} {
+		t.Run(file, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			startProgram(t, map[string]string{"DATA_DIR": dir}, fstest.MapFS{}).stop()
+			const version = "SELECT max(version_id) FROM goose_db_version"
+			known := database.query(t, dir, version)
+			database.change(t, dir, "INSERT INTO goose_db_version (version_id, is_applied) VALUES (("+version+") + 1, true)")
+			newer := database.query(t, dir, version)
+
+			stdout, _ := failToStart(t, nil, map[string]string{"HTTP_ADDR": "127.0.0.1:0", "DATA_DIR": dir})
+			want := fmt.Sprintf("open %s: the schema has version %s, and this program knows only versions up to %s",
+				filepath.Join(dir, file), newer, known)
+			if !strings.Contains(stdout, want) {
+				t.Errorf("the log does not say: %s\n%s", want, stdout)
+			}
+		})
 	}
 }
 
@@ -188,4 +219,23 @@ func schemaOf(t *testing.T, dir string) string {
 func querySQLite(t *testing.T, dir, query string) string {
 	t.Helper()
 	return queryString(t, "sqlite", "file:"+filepath.Join(dir, "duorabbit.sqlite")+"?mode=ro", query)
+}
+
+// changeDuckDB runs statements on the DuckDB file in dir while no program uses it.
+func changeDuckDB(t *testing.T, dir, statements string) {
+	t.Helper()
+	db, err := sql.Open("duckdb", filepath.Join(dir, "duorabbit.duckdb"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.ExecContext(t.Context(), statements)
+	if err = errors.Join(err, db.Close()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// queryDuckDB reads the DuckDB file in dir while no program uses it.
+func queryDuckDB(t *testing.T, dir, query string) string {
+	t.Helper()
+	return queryString(t, "duckdb", filepath.Join(dir, "duorabbit.duckdb")+"?access_mode=read_only", query)
 }

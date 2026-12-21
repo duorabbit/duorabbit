@@ -9,9 +9,11 @@ require (
 	github.com/caarlos0/env/v11 v11.4.2
 	github.com/ccojocar/zxcvbn-go v1.0.4
 	github.com/duckdb/duckdb-go/v2 v2.20001.0
+	github.com/mileusna/useragent v1.3.5
 	github.com/oapi-codegen/runtime v1.10.0
 	github.com/pressly/goose/v3 v3.30.2
 	golang.org/x/crypto v0.62.0
+	golang.org/x/net v0.65.0
 	modernc.org/sqlite v1.64.0
 )
 

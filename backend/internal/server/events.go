@@ -1,0 +1,108 @@
+package server
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/netip"
+	"slices"
+	"strings"
+
+	openapi "github.com/oapi-codegen/runtime/types"
+
+	"github.com/duorabbit/duorabbit/backend/internal/server/contract"
+)
+
+func (a api) SendEvent(
+	ctx context.Context, request contract.SendEventRequestObject,
+) (contract.SendEventResponseObject, error) {
+	sent := request.Body
+	referrer := ""
+	if sent.Referrer != nil {
+		referrer = *sent.Referrer
+	}
+	seen := visitOf(ctx)
+	if err := a.events.Accept(ctx, sent.Project, sent.Url, referrer, seen.client, seen.userAgent, now()); err != nil {
+		return nil, fmt.Errorf("take an event: %w", err)
+	}
+	return contract.SendEvent202Response{}, nil
+}
+
+func (a api) GetStats(ctx context.Context, request contract.GetStatsRequestObject) (contract.GetStatsResponseObject, error) {
+	days, err := a.events.Stats(ctx, request.Id, request.Params.From.Time, request.Params.To.Time)
+	if err != nil {
+		return nil, fmt.Errorf("get the statistics: %w", err)
+	}
+	list := make(contract.GetStats200JSONResponse, len(days))
+	for i, day := range days {
+		list[i] = contract.Day{Date: openapi.Date{Time: day.Date}, Pageviews: day.Pageviews, Visitors: day.Visitors}
+	}
+	return list, nil
+}
+
+type visitKey struct{}
+
+// visit is what tells one visitor from another.
+type visit struct {
+	client    netip.Addr
+	userAgent string
+}
+
+func visitOf(ctx context.Context) visit {
+	seen, ok := ctx.Value(visitKey{}).(visit)
+	if !ok {
+		panic("a request came past identifyClients")
+	}
+	return seen
+}
+
+// identifyClients gives the context of a request its visit.
+func identifyClients(trustedProxies []netip.Prefix) contract.MiddlewareFunc {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			seen := visit{client: clientAddress(r, trustedProxies), userAgent: r.UserAgent()}
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), visitKey{}, seen)))
+		})
+	}
+}
+
+// clientAddress is the address of the connection, unless a trusted proxy made it. Each proxy adds on the right of
+// X-Forwarded-For the address that it got the request from, and the client can write anything on the left. So the
+// client is the first address from the right that is not trusted.
+func clientAddress(r *http.Request, trustedProxies []netip.Prefix) netip.Addr {
+	connection, err := netip.ParseAddrPort(r.RemoteAddr)
+	if err != nil {
+		return netip.Addr{} // net/http takes it from a connection of TCP
+	}
+	trusted := func(addr netip.Addr) bool {
+		return slices.ContainsFunc(trustedProxies, func(network netip.Prefix) bool { return network.Contains(addr) })
+	}
+	client := connection.Addr().Unmap()
+	if !trusted(client) {
+		return client
+	}
+	var hops []string
+	for _, header := range r.Header.Values("X-Forwarded-For") {
+		hops = append(hops, strings.Split(header, ",")...)
+	}
+	for _, hop := range slices.Backward(hops) {
+		addr, ok := hopAddress(strings.TrimSpace(hop))
+		if !ok { // no proxy writes this, so the client did
+			return client
+		}
+		if client = addr.Unmap(); !trusted(client) {
+			return client
+		}
+	}
+	return client
+}
+
+// hopAddress is the address in an entry of X-Forwarded-For. Some proxies, such as Azure Application Gateway, add its
+// port.
+func hopAddress(hop string) (netip.Addr, bool) {
+	if withPort, err := netip.ParseAddrPort(hop); err == nil {
+		return withPort.Addr(), true
+	}
+	addr, err := netip.ParseAddr(hop)
+	return addr, err == nil
+}

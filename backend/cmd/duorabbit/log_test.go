@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -244,6 +246,57 @@ func TestLogSaysNothingOfAProject(t *testing.T) {
 	wantNone(t, log, "secret", id)
 }
 
+func TestLogSaysNothingOfAnEventAndBelow500OnlyInDebug(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	p := startProgram(t, map[string]string{"DATA_DIR": dir, "LOG_LEVEL": "debug"}, fstest.MapFS{})
+	session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
+	id := createShop(t, p.url, session)
+	const page = "https://secret.example.com/secret?utm_source=secret&utm_medium=secret&utm_campaign=secret&" +
+		"utm_content=secret&utm_term=secret#secret"
+	header := asScript()
+	header["X-Forwarded-For"] = []string{"203.0.113.77"}
+	header["User-Agent"] = []string{"Mozilla/5.0 (secret)"}
+	send := func(body string, want int) {
+		t.Helper()
+		if got := call(t, "POST", p.url+"/api/event", body, header); got.status != want {
+			t.Errorf("%s = %d %s, want %d", got.request, got.status, got.body, want)
+		}
+	}
+	send(pageview(id, page), http.StatusAccepted)
+	send(fmt.Sprintf(`{"project":%q,"url":%q,"referrer":"https://secret.example.org/secret"}`, id, page),
+		http.StatusAccepted)
+	send(pageview("secret", page), http.StatusNotFound)
+	send(pageview(id, "ftp://secret.example.com/secret"), http.StatusBadRequest)
+	send(`{"project":"secret"`, http.StatusBadRequest)
+	send(pageview(id, page)+strings.Repeat(" ", 64<<10), http.StatusRequestEntityTooLarge)
+	waitForToday(t, p.url, session, id, 2)
+	changeSQLite(t, dir, "DROP TABLE project_pictures; DROP TABLE projects")
+	send(pageview(id, page), http.StatusInternalServerError)
+
+	log := p.stop()
+	lines := regexp.MustCompile(`(?m)^.* route=/api/event .*$`).FindAllString(log, -1)
+	if len(lines) != 7 {
+		t.Errorf("the log has %d lines of events, want 7:\n%s", len(lines), log)
+	}
+	for _, line := range lines {
+		if strings.Contains(line, "status=500") != strings.Contains(line, "level=INFO") ||
+			strings.Contains(line, "status=500") == strings.Contains(line, "level=DEBUG") {
+			t.Errorf("the line is %s, want only a failure above debug", line)
+		}
+	}
+	wantAll(t, log, "status=500", "*sqlite.Error")
+	wantNone(t, log, "secret", id, "203.0.113.77")
+	salt := querySQLite(t, dir, "SELECT salt FROM salts")
+	visitor, err := strconv.ParseUint(queryDuckDB(t, dir, "SELECT any_value(visitor) FROM events"), 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantNone(t, log, salt, strconv.Quote(salt), hex.EncodeToString([]byte(salt)), strings.ToUpper(hex.EncodeToString([]byte(salt))),
+		base64.StdEncoding.EncodeToString([]byte(salt)), strconv.FormatUint(visitor, 10), fmt.Sprintf("%x", visitor),
+		fmt.Sprintf("%X", visitor))
+}
+
 func TestPanicFailsOnlyItsOwnRequest(t *testing.T) {
 	t.Parallel()
 	for name, test := range map[string]struct {
@@ -443,7 +496,7 @@ func serveTestRoute(t *testing.T, route http.HandlerFunc) (url string, stop func
 		t.Fatal(err)
 	}
 	var log bytes.Buffer
-	logger := newLogger(config{HTTPAddr: "", DataDir: "", LogFormat: "json", LogLevel: "debug"}, &log)
+	logger := newLogger(config{HTTPAddr: "", DataDir: "", LogFormat: "json", LogLevel: "debug", TrustedProxies: nil}, &log)
 	cancel, stopped := startWithTestRoute(t, listener, logger, data, route)
 	stop = sync.OnceValue(func() string {
 		cancel()

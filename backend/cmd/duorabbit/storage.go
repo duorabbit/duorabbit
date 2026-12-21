@@ -15,6 +15,12 @@ import (
 	"github.com/duorabbit/duorabbit/backend/internal/migrations"
 )
 
+// By default a query can download an extension of DuckDB from the network, and DuckDB takes most of the
+// memory and a thread for every core, each of which needs 125 MB. The limits are those it was measured with.
+// What does not fit goes to duorabbit.duckdb.tmp next to the file, the default of temp_directory.
+const duckdbParams = "?autoinstall_known_extensions=false&autoload_known_extensions=false" +
+	"&memory_limit=512MB&threads=2"
+
 type storage struct {
 	duckdb, sqlite *sql.DB
 }
@@ -25,11 +31,12 @@ func openStorage(ctx context.Context, dir string) (storage, error) {
 	}
 	// DuckDB goes first: it locks its file, so a second copy of the program stops before it touches SQLite.
 	duckdbFile := filepath.Join(dir, "duorabbit.duckdb")
-	// By default a query can download an extension of DuckDB from the network.
-	const noExtensions = "?autoinstall_known_extensions=false&autoload_known_extensions=false"
-	duckdb, err := sql.Open("duckdb", duckdbFile+noExtensions)
+	duckdb, err := sql.Open("duckdb", duckdbFile+duckdbParams)
 	if err != nil {
 		return storage{}, fmt.Errorf("open %s: %w", duckdbFile, err)
+	}
+	if err = migrations.ApplyDuckDB(ctx, duckdb); err != nil {
+		return storage{}, errors.Join(fmt.Errorf("open %s: %w", duckdbFile, err), closeNamed("DuckDB", duckdb))
 	}
 	sqlite, err := openSQLite(ctx, filepath.Join(dir, "duorabbit.sqlite"))
 	if err != nil {

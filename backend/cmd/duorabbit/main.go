@@ -21,6 +21,7 @@ import (
 	"github.com/caarlos0/env/v11"
 
 	"github.com/duorabbit/duorabbit/backend/internal/account"
+	"github.com/duorabbit/duorabbit/backend/internal/event"
 	"github.com/duorabbit/duorabbit/backend/internal/project"
 	"github.com/duorabbit/duorabbit/backend/internal/server"
 	"github.com/duorabbit/duorabbit/backend/internal/ui"
@@ -72,7 +73,10 @@ func start(ctx context.Context, version string, cfg config, files fs.FS, logger 
 	if err != nil {
 		return err
 	}
-	router, err := server.NewRouter(version, account.New(data.sqlite), project.New(data.sqlite), files, logger)
+	projects := project.New(data.sqlite)
+	events := event.New(data.duckdb, data.sqlite, projects, logger)
+	router, err := server.NewRouter(
+		version, cfg.TrustedProxies, account.New(data.sqlite), projects, events, files, logger)
 	if err != nil {
 		return errors.Join(fmt.Errorf("set up the routes: %w", err), data.close())
 	}
@@ -81,13 +85,14 @@ func start(ctx context.Context, version string, cfg config, files fs.FS, logger 
 		return errors.Join(fmt.Errorf("listen on HTTP_ADDR: %w", err), data.close())
 	}
 	logger.InfoContext(ctx, "listening", "addr", listener.Addr().String())
-	return serve(ctx, listener, router, data, logger)
+	return serve(ctx, listener, router, data, events, logger)
 }
 
-// serve answers requests and erases the projects that are due until ctx is done, lets the running requests finish
-// and then closes data.
+// serve answers requests, writes their events and cleans up until ctx is done, lets the running requests finish,
+// writes the last events and then closes data.
 func serve(
-	ctx context.Context, listener net.Listener, handler http.Handler, data storage, logger *slog.Logger,
+	ctx context.Context, listener net.Listener, handler http.Handler, data storage, events *event.Service,
+	logger *slog.Logger,
 ) error {
 	var connections sync.WaitGroup
 	httpServer := &http.Server{
@@ -108,7 +113,10 @@ func serve(
 	server.Supervise(httpServer, logger)
 	erasing, stopErasing := context.WithCancel(ctx)
 	var eraser sync.WaitGroup
-	eraser.Go(func() { eraseDueProjects(erasing, project.New(data.sqlite), logger) })
+	eraser.Go(func() { cleanUp(erasing, project.New(data.sqlite), events, logger) })
+	writing, stopWriting := context.WithCancel(context.WithoutCancel(ctx))
+	var writer sync.WaitGroup
+	writer.Go(func() { events.Write(writing) })
 	failed := make(chan error, 1)
 	go func() { failed <- httpServer.Serve(listener) }()
 	var err error
@@ -130,6 +138,8 @@ func serve(
 		unfinished = fmt.Errorf("finish the running requests: %w", unfinished)
 		err = errors.Join(err, unfinished, closeNamed("the HTTP server", httpServer))
 	}
+	stopWriting() // a request that has not ended can still add an event, and it is lost
+	writer.Wait()
 	eraser.Wait()
 	ended := make(chan struct{})
 	go func() {
@@ -145,8 +155,9 @@ func serve(
 	}
 }
 
-// eraseDueProjects looks for them at once and then every hour, until ctx is done.
-func eraseDueProjects(ctx context.Context, projects *project.Service, logger *slog.Logger) {
+// cleanUp erases what is left to erase at once and then every hour, until ctx is done. Each step runs whatever
+// happened to the one before.
+func cleanUp(ctx context.Context, projects *project.Service, events *event.Service, logger *slog.Logger) {
 	next := time.NewTimer(0)
 	for {
 		select {
@@ -154,13 +165,40 @@ func eraseDueProjects(ctx context.Context, projects *project.Service, logger *sl
 			return
 		case now := <-next.C:
 			next.Reset(time.Hour)
-			erased, err := projects.EraseDue(ctx, now)
-			if err != nil {
-				logger.ErrorContext(ctx, "could not erase the projects that are due", "error", err)
-			}
-			if erased > 0 {
-				logger.InfoContext(ctx, "erased the projects that were due", "count", erased)
-			}
+			eraseDueProjects(ctx, projects, now, logger)
+			eraseLostEvents(ctx, events, now, logger)
+			deleteEndedSalts(ctx, events, now, logger)
 		}
+	}
+}
+
+// eraseDueProjects goes on when ctx is done.
+func eraseDueProjects(ctx context.Context, projects *project.Service, now time.Time, logger *slog.Logger) {
+	erased, err := projects.EraseDue(ctx, now)
+	if err != nil {
+		logger.ErrorContext(ctx, "could not erase the projects that are due", "error", err)
+	}
+	if erased > 0 {
+		logger.InfoContext(ctx, "erased the projects that were due", "count", erased)
+	}
+}
+
+// eraseLostEvents stops when ctx is done: on a small server a scan of all events can outlast the wait of the container
+// for the stop, and the last write of the buffer would die with it. The next hour tries again.
+func eraseLostEvents(ctx context.Context, events *event.Service, now time.Time, logger *slog.Logger) {
+	erased, err := events.EraseLost(ctx, now)
+	if err != nil && ctx.Err() == nil { // a step that the stop canceled is no failure
+		// The text of an error of DuckDB can quote a row.
+		logger.ErrorContext(ctx, "could not erase the events of projects that are gone")
+	}
+	if erased > 0 {
+		logger.InfoContext(ctx, "erased the events of projects that are gone", "count", erased)
+	}
+}
+
+// deleteEndedSalts stops when ctx is done: the next hour tries again.
+func deleteEndedSalts(ctx context.Context, events *event.Service, now time.Time, logger *slog.Logger) {
+	if err := events.DeleteEndedSalts(ctx, now); err != nil && ctx.Err() == nil {
+		logger.ErrorContext(ctx, "could not delete the ended salts", "error", err)
 	}
 }

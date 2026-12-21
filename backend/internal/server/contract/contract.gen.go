@@ -8,25 +8,30 @@ package contract
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"time"
 
 	"github.com/oapi-codegen/runtime"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
 // Defines values for ErrorCode.
 const (
 	AlreadySetUp       ErrorCode = "already_set_up"
 	CrossOrigin        ErrorCode = "cross_origin"
+	DomainNotAllowed   ErrorCode = "domain_not_allowed"
 	InternalError      ErrorCode = "internal_error"
 	InvalidCredentials ErrorCode = "invalid_credentials"
 	InvalidDescription ErrorCode = "invalid_description"
 	InvalidDomain      ErrorCode = "invalid_domain"
 	InvalidEmail       ErrorCode = "invalid_email"
+	InvalidEvent       ErrorCode = "invalid_event"
 	InvalidName        ErrorCode = "invalid_name"
 	InvalidPassword    ErrorCode = "invalid_password"
+	InvalidPeriod      ErrorCode = "invalid_period"
 	InvalidPicture     ErrorCode = "invalid_picture"
 	InvalidRequest     ErrorCode = "invalid_request"
 	InvalidTimeZone    ErrorCode = "invalid_time_zone"
@@ -49,6 +54,8 @@ func (e ErrorCode) Valid() bool {
 		return true
 	case CrossOrigin:
 		return true
+	case DomainNotAllowed:
+		return true
 	case InternalError:
 		return true
 	case InvalidCredentials:
@@ -59,9 +66,13 @@ func (e ErrorCode) Valid() bool {
 		return true
 	case InvalidEmail:
 		return true
+	case InvalidEvent:
+		return true
 	case InvalidName:
 		return true
 	case InvalidPassword:
+		return true
+	case InvalidPeriod:
 		return true
 	case InvalidPicture:
 		return true
@@ -105,6 +116,24 @@ type Credentials struct {
 	Password string `json:"password"`
 }
 
+// Day defines model for Day.
+type Day struct {
+	// Date Example: 2026-12-20
+	Date openapi_types.Date `json:"date"`
+
+	// Pageviews How many views of pages the project had on this day.
+	//
+	// Example: 42
+	Pageviews int `json:"pageviews"`
+
+	// Visitors How many visitors the project had on this day: the same address and browser on the same site count
+	// once. On the day that the time zone of the project changes, one can count twice.
+	//
+	//
+	// Example: 17
+	Visitors int `json:"visitors"`
+}
+
 // Error defines model for Error.
 type Error struct {
 	// Code - `route_not_found` (404): there is no such operation.
@@ -139,6 +168,11 @@ type Error struct {
 	// - `too_many_domains` (400): more than 20 different domains.
 	// - `invalid_picture` (400): the file does not begin like a PNG, a JPEG or a WebP. An SVG is none of
 	//   them.
+	// - `invalid_period` (400): `from` is later than `to`, or the period has more than 366 days.
+	// - `invalid_event` (400): the event has no project, or its `url` is not an absolute `http` or `https`
+	//   address with a host, or `url` is longer than 2000 bytes.
+	// - `domain_not_allowed` (403): the host of `url` is neither a domain of the project nor a subdomain
+	//   of one, and the project has domains. `localhost` passes only if it is one of them.
 	// - `internal_error` (500): the server failed.
 	Code ErrorCode `json:"code"`
 }
@@ -175,8 +209,35 @@ type Error struct {
 //   - `too_many_domains` (400): more than 20 different domains.
 //   - `invalid_picture` (400): the file does not begin like a PNG, a JPEG or a WebP. An SVG is none of
 //     them.
+//   - `invalid_period` (400): `from` is later than `to`, or the period has more than 366 days.
+//   - `invalid_event` (400): the event has no project, or its `url` is not an absolute `http` or `https`
+//     address with a host, or `url` is longer than 2000 bytes.
+//   - `domain_not_allowed` (403): the host of `url` is neither a domain of the project nor a subdomain
+//     of one, and the project has domains. `localhost` passes only if it is one of them.
 //   - `internal_error` (500): the server failed.
 type ErrorCode string
+
+// Event defines model for Event.
+type Event struct {
+	// Project The identifier of the project.
+	//
+	// Example: k3v5x2mq7tbz
+	Project string `json:"project"`
+
+	// Referrer Where the visitor came from. One longer than 2000 bytes is not kept, and the view counts without
+	// it.
+	//
+	//
+	// Example: https://example.org/
+	Referrer *string `json:"referrer,omitempty"`
+
+	// Url The address of the page: absolute, `http` or `https`, with a host, up to 2000 bytes. Only its host,
+	// its path and its five `utm_` parameters are kept.
+	//
+	//
+	// Example: https://example.com/shoes
+	Url string `json:"url"`
+}
 
 // PasswordChange defines model for PasswordChange.
 type PasswordChange struct {
@@ -285,6 +346,18 @@ type LogOutParams struct {
 	Session *string `form:"__Host-session,omitempty" json:"__Host-session,omitempty"`
 }
 
+// GetStatsParams defines parameters for GetStats.
+type GetStatsParams struct {
+	// From The first day of the period.
+	From openapi_types.Date `form:"from" json:"from"`
+
+	// To The last day of the period.
+	To openapi_types.Date `form:"to" json:"to"`
+}
+
+// SendEventJSONRequestBody defines body for SendEvent for application/json ContentType.
+type SendEventJSONRequestBody = Event
+
 // LogInJSONRequestBody defines body for LogIn for application/json ContentType.
 type LogInJSONRequestBody = Credentials
 
@@ -302,6 +375,9 @@ type SetUpJSONRequestBody = Credentials
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// SendEvent Count a view of a page
+	// (POST /api/event)
+	SendEvent(w http.ResponseWriter, r *http.Request)
 	// LogIn Sign in on one more device
 	// (POST /api/login)
 	LogIn(w http.ResponseWriter, r *http.Request)
@@ -344,6 +420,9 @@ type ServerInterface interface {
 	// RestoreProject Keep a project that was deleted
 	// (POST /api/projects/{id}/restore)
 	RestoreProject(w http.ResponseWriter, r *http.Request, id ProjectId)
+	// GetStats The views and the visitors of a project on each day of a period
+	// (GET /api/projects/{id}/stats)
+	GetStats(w http.ResponseWriter, r *http.Request, id ProjectId, params GetStatsParams)
 	// GetSetup Whether the server still needs its first user
 	// (GET /api/setup)
 	GetSetup(w http.ResponseWriter, r *http.Request)
@@ -363,6 +442,20 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// SendEvent operation middleware
+func (siw *ServerInterfaceWrapper) SendEvent(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SendEvent(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // LogIn operation middleware
 func (siw *ServerInterfaceWrapper) LogIn(w http.ResponseWriter, r *http.Request) {
@@ -677,6 +770,61 @@ func (siw *ServerInterfaceWrapper) RestoreProject(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// GetStats operation middleware
+func (siw *ServerInterfaceWrapper) GetStats(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ProjectId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetStatsParams
+
+	// ------------- Required query parameter "from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "from", r.URL.Query(), &params.From, runtime.BindQueryParameterOptions{Type: "string", Format: "date"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "from"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "from", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "to" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "to", r.URL.Query(), &params.To, runtime.BindQueryParameterOptions{Type: "string", Format: "date"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "to"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "to", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetStats(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetSetup operation middleware
 func (siw *ServerInterfaceWrapper) GetSetup(w http.ResponseWriter, r *http.Request) {
 
@@ -840,6 +988,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	}
 
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/version", wrapper.GetVersion)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/event", wrapper.SendEvent)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/setup", wrapper.GetSetup)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/setup", wrapper.SetUp)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/login", wrapper.LogIn)
@@ -853,6 +1002,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/projects/{id}", wrapper.ChangeProject)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/projects/{id}/restore", wrapper.RestoreProject)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/projects/{id}/erase", wrapper.EraseProject)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/projects/{id}/stats", wrapper.GetStats)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/projects/{id}/picture", wrapper.DeletePicture)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/projects/{id}/picture", wrapper.GetPicture)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/projects/{id}/picture", wrapper.SetPicture)
@@ -870,6 +1020,39 @@ type AttemptLimitJSONResponse struct {
 }
 
 type ErrorJSONResponse Error
+
+type SendEventRequestObject struct {
+	Body *SendEventJSONRequestBody
+}
+
+type SendEventResponseObject interface {
+	VisitSendEventResponse(w http.ResponseWriter) error
+}
+
+type SendEvent202Response struct {
+}
+
+func (response SendEvent202Response) VisitSendEventResponse(w http.ResponseWriter) error {
+	w.WriteHeader(202)
+	return nil
+}
+
+type SendEventdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SendEventdefaultJSONResponse) VisitSendEventResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
 
 type LogInRequestObject struct {
 	Body *LogInJSONRequestBody
@@ -1487,6 +1670,46 @@ func (response RestoreProjectdefaultJSONResponse) VisitRestoreProjectResponse(w 
 	return err
 }
 
+type GetStatsRequestObject struct {
+	Id     ProjectId `json:"id"`
+	Params GetStatsParams
+}
+
+type GetStatsResponseObject interface {
+	VisitGetStatsResponse(w http.ResponseWriter) error
+}
+
+type GetStats200JSONResponse []Day
+
+func (response GetStats200JSONResponse) VisitGetStatsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetStatsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetStatsdefaultJSONResponse) VisitGetStatsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetSetupRequestObject struct {
 }
 
@@ -1618,6 +1841,9 @@ func (response GetVersiondefaultJSONResponse) VisitGetVersionResponse(w http.Res
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// SendEvent Count a view of a page
+	// (POST /api/event)
+	SendEvent(ctx context.Context, request SendEventRequestObject) (SendEventResponseObject, error)
 	// LogIn Sign in on one more device
 	// (POST /api/login)
 	LogIn(ctx context.Context, request LogInRequestObject) (LogInResponseObject, error)
@@ -1660,6 +1886,9 @@ type StrictServerInterface interface {
 	// RestoreProject Keep a project that was deleted
 	// (POST /api/projects/{id}/restore)
 	RestoreProject(ctx context.Context, request RestoreProjectRequestObject) (RestoreProjectResponseObject, error)
+	// GetStats The views and the visitors of a project on each day of a period
+	// (GET /api/projects/{id}/stats)
+	GetStats(ctx context.Context, request GetStatsRequestObject) (GetStatsResponseObject, error)
 	// GetSetup Whether the server still needs its first user
 	// (GET /api/setup)
 	GetSetup(ctx context.Context, request GetSetupRequestObject) (GetSetupResponseObject, error)
@@ -1711,6 +1940,37 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
+}
+
+// SendEvent operation middleware
+func (sh *strictHandler) SendEvent(w http.ResponseWriter, r *http.Request) {
+	var request SendEventRequestObject
+
+	var body SendEventJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SendEvent(ctx, request.(SendEventRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SendEvent")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SendEventResponseObject); ok {
+		if err := validResponse.VisitSendEventResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // LogIn operation middleware
@@ -2091,6 +2351,33 @@ func (sh *strictHandler) RestoreProject(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RestoreProjectResponseObject); ok {
 		if err := validResponse.VisitRestoreProjectResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetStats operation middleware
+func (sh *strictHandler) GetStats(w http.ResponseWriter, r *http.Request, id ProjectId, params GetStatsParams) {
+	var request GetStatsRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetStats(ctx, request.(GetStatsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetStats")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetStatsResponseObject); ok {
+		if err := validResponse.VisitGetStatsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

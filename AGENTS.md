@@ -4,9 +4,10 @@ Instructions for AI coding agents and humans working in this repository.
 
 ## Project
 
-duoRabbit is open-source anonymous web analytics in early development: it does not collect anything
-yet. One Go binary serves the dashboard and the tracker, the script that sites embed, and keeps its
-data in SQLite and DuckDB inside the process, so a server runs one container with one volume.
+duoRabbit is open-source, privacy-first, cookieless web analytics in early development: it counts the
+views of pages and the visitors of each day, but the dashboard does not show them yet. One Go binary
+serves the dashboard and the tracker, the script that sites embed, and keeps its data in SQLite and
+DuckDB inside the process, so a server runs one container with one volume.
 
 The licence is AGPL-3.0, except for the tracker: `packages/tracker` is MIT with a `LICENSE` of its own.
 
@@ -30,21 +31,26 @@ The licence is AGPL-3.0, except for the tracker: `packages/tracker` is MIT with 
 ```
 api/openapi.yaml        the contract: every address under /api/
 backend/                the Go module
-  cmd/duorabbit/        the program: reads settings, opens the storage, runs the server and erases the
-                        projects that are due
+  cmd/duorabbit/        the program: reads settings, opens the storage, runs the server, writes the events
+                        and every hour erases what is due
   internal/server/      the HTTP layer: the routes, the request log and what happens after a panic
     contract/           the Go code generated from the contract
   internal/account/     users, passwords and sessions: their rules and their rows in SQLite
     queries/            the SQL for those rows and the Go code generated from it
-  internal/project/     projects, the places that events will go to: their rules and their rows in SQLite
+  internal/project/     projects, the places that events go to: their rules and their rows in SQLite
     queries/            the SQL for those rows and the Go code generated from it
-  internal/migrations/  the schema of SQLite: numbered SQL files and the function that applies them
+  internal/event/       views of pages that sites send: their rules, their buffer, their rows in DuckDB, the
+                        daily salts of their visitors in SQLite and the counts by day
+    queries/            the SQL for the salts and the Go code generated from it
+  internal/errtype/     the names of the types inside an error, for a log that must not get its text
+  internal/migrations/  the schema of SQLite: numbered SQL files, and the functions that apply both schemas
+    duckdb/             the schema of DuckDB, numbered on its own, out of reach of sqlc
   internal/ui/          embeds dist/, where the builds put the dashboard and the tracker
 frontend/               the dashboard, a workspace of the root package.json
   app/contract.gen.ts   the TypeScript types generated from the contract
 packages/tracker/       the script at /script.js, also a workspace
 tests/                  general end-to-end tests for any running server
-isolated/               first setup and real writes on a disposable server
+isolated/               first setup, the tracker and real writes on a disposable server
 frontend/test/          message tests with a test catalog
 tools/                  a Go module for each tool that the Makefile runs, with its version
 playwright.config.ts    starts bin/duorabbit for them, or takes the address of another server
@@ -115,21 +121,34 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
 - Every setting is an environment variable in `backend/cmd/duorabbit/config.go`, checked there, and has a
   row in the table of `README.md`. A bad value stops the start: the message names the variable and the
   allowed values, for all bad ones at once.
-- The start brings SQLite up to the newest migration, and tests get the schema from there too. To change it,
-  add a file with the next number to `backend/internal/migrations`. Never edit one that is in `main`: the
-  databases that have it do not run it again. There is no way back, and a program does not start on a
-  database that is newer than its migrations.
+- The start brings SQLite and DuckDB up to the newest migration, and tests get the schema from there too. To
+  change it, add a file with the next number to `backend/internal/migrations`, or to its `duckdb/` for DuckDB.
+  Never edit one that is in `main`: the databases that have it do not run it again. There is no way back, and
+  a program does not start on a database that is newer than its migrations.
 - The queries of SQLite are in files such as `backend/internal/account/queries/queries.sql`. After a change
   there or in a migration run `make generate`. `sqlc` does not find every mistake, for example a wrong column
   after `ON CONFLICT`, so a test has to run each query. In a transaction use only the queries of `WithTx`.
   With `RETURNING *` next to a computed column it even generates code that reads the columns in the wrong
   order: list them there.
+- The queries of DuckDB are written by hand, because `sqlc` does not support it. A test runs each of them.
+- Count the different values of a whole period, without `GROUP BY`, in a subquery with `DISTINCT` and not with
+  `count(DISTINCT …)`: that one does not spill to disk, and it ran out of memory on 100 million events, where the
+  subquery took a second.
 - Change the API in `api/openapi.yaml` first, then run `make generate`: the compilers show the code
   that does not fit any more. An error is a body with the single field `code`, and every code is in the
   contract.
 - An operation is closed until it is opened: without a session it answers 401. `needsNoSession` in
   `backend/internal/server` lists the open ones. `security: []` in the contract only tells the reader
   about it: the generated code does not have it.
+- `POST /api/event` is the operation that pages of other sites call. It needs no session,
+  `http.CrossOriginProtection` lets it pass, and its body is JSON whatever `Content-Type` says. `openToSites`
+  gives every answer to it `Access-Control-Allow-Origin: *`, those of `readBody` too, so that the owner of a site
+  sees why one is refused. Only a 500 loses it with the other headers.
+- The client of a request is the address of its connection. When that is in `TRUSTED_PROXIES`, `identifyClients` in
+  `backend/internal/server` reads `X-Forwarded-For` from the right and takes the first address that is not a trusted
+  proxy: what is further left the client could have written itself. An entry that is not an address stops it at the
+  last address it checked. Other headers, such as `Forwarded` or `X-Real-IP`, are not read. The address and
+  `User-Agent` reach an operation in the context of its request.
 - The body of a request is read before its session is checked, up to 64 KiB. The upload of a picture is the
   exception: the session comes first and then up to 1 MiB, because otherwise anyone could make the server
   hold a megabyte for each request. `readBody` in `backend/internal/server` sets both limits.
@@ -138,14 +157,33 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
 - An erase is a `DELETE` and nothing more. `secure_delete` in the address of the database wipes most of what it
   deletes, but copies can stay in the file and in the journal next to it, `-wal`. Do not promise that what is erased
   has left the disk: that takes a `VACUUM`, which writes the whole file anew while other writes wait, and an empty
-  journal.
-- At its start and then every hour `serve` in `backend/cmd/duorabbit` erases the projects whose 7 days are over. A
-  failure is one line in the log, and the next hour tries again. A stop does not cancel this `DELETE` and waits for
-  it, at most the 5 seconds that it waits for a lock: the driver can report one as canceled after it has committed
-  it, and then the log would not tell that projects are gone.
+  journal. What DuckDB leaves of erased events in its file and its journal nobody has checked.
+- An erase of a project takes its row in SQLite first and then its events in DuckDB, with the context of the request.
+  In the other order a project restored at that moment would be left without its events. When DuckDB fails, the
+  answer is still 204, because the project is gone, and the log gets one line: the hourly cleanup erases the events.
+- At its start and then every hour `serve` in `backend/cmd/duorabbit` cleans up in steps, and each runs whatever
+  happened to the one before. A failure is one line in the log, and the next hour tries again.
+  1. It erases the projects whose 7 days are over. A stop does not cancel this `DELETE` and waits for it, at most
+     the 5 seconds that it waits for a lock: the driver can report one as canceled after it has committed it, and
+     then the log would not tell that projects are gone.
+  2. It erases the events of the projects that SQLite does not have, also those that the buffer wrote after an
+     erase. The projects that wait for their erase are on the list and keep their events. Only events from before
+     the list was read go: a project created meanwhile keeps its first ones. A stop cancels this step, because on a
+     small server a scan of all events can outlast the wait of the container, and the last write of the buffer would
+     die with it. The log gets the count of erased events when it is not zero.
+  3. It deletes the salts whose end has passed, so that none outlives the next hour after midnight in the zone of its
+     project. A stop cancels this step.
+- The events wait in a buffer, which goes to DuckDB through its `Appender` a second after its first event or at
+  once when it has 500. Write it with a context that is never canceled: a canceled one can leave the connection of
+  an `Appender` broken.
+- An event whose row the `Appender` refuses is dropped, and the rest of its batch is written. A batch that DuckDB
+  does not take stays in the buffer and is tried again a second later, also when 500 events wait. The buffer holds
+  10 000 events and discards the rest, while the answer stays 202. Each failed write is one line in the log with
+  the counts of the refused, discarded and waiting events, and a failed last write tells how many are lost.
 - A request handler ends soon after the context of its request is done. A stop gives the running requests
-  8 seconds, cuts the rest off and waits one more second for their handlers before it closes the
-  databases. If a handler is still running then, the program ends without closing them.
+  8 seconds, cuts the rest off, writes the buffer of events the last time and waits one more second for their
+  handlers before it closes the databases. If a handler is still running then, the program ends without closing
+  them, and an event that it adds is lost.
 - Wrap an error with what was being done: `open <file>: <cause>`. Return it up to `run`, which
   reports it once.
 - Add a package, an option or an interface together with the first code that needs it.
@@ -178,19 +216,23 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
   there, because the address can be the one of a server in use. Intercept writes before they leave
   the browser, even when testing against the container.
 - `make e2e` and CI also run `frontend/test/` and `isolated/` separately. Only `isolated/` may create
-  an owner, change sessions or save projects on a real server. Each test starts its own binary on a
-  free loopback port, takes the address from its output and removes its temporary data after shutdown.
-  Never take the address for writes from `SERVER_ADDR`.
+  an owner, change sessions, save projects or send events to a real server. Each test starts its own
+  binary on a free loopback port, takes the address from its output and removes its temporary data after
+  shutdown. Never take the address for writes from `SERVER_ADDR`.
+- The tracker sends events only in the tests of `isolated/`. They turn `navigator.webdriver` off and set a
+  `userAgent` without `HeadlessChrome`: the tracker is silent in an automated browser, and the server does
+  not count a headless one.
 - Go tests cover the rest: the API with a fresh database for each test, because the first setup works only
   once, and also settings, storage, logs, the stop. They start the whole program through
   `run`, with their own environment, data directory and dashboard files, and talk to it over real HTTP.
   They do not need a built dashboard.
 - One exception is `startWithTestRoute`: the HTTP server with one more route, for a request that is
-  slower than any real route or that fails. Two tests need only the server: a stop during an erase and a start
-  that does not wait for one. `serveInMemory` is the same for fake time, and
+  slower than any real route or that fails. The tests of what the start and the stop do with the databases need
+  only the server too, such as a stop during an erase. `serveInMemory` is the same for fake time, and
   `serveTestRoute` on the real network, with the log. `startInMemory` gives the real routes to a test that needs
   fake time, such as 30 days without a request, and `startWithStorage` also the databases and the log. What a real
-  route can show in real time is tested through `run`.
+  route can show in real time is tested through `run`. A connection in memory comes from `127.0.0.1`, like that of a
+  test on the real network, so `X-Forwarded-For` names the client in both.
 - Another is the tests inside `backend/internal/account`, only for what no answer shows: the
   format of a hash, the queue for hashing and scoring, how a token is stored, the long lists of addresses and
   passwords, which setups, logins and password changes cost a hash or a score, a password that changes during a
@@ -200,6 +242,8 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
 - A test of an exit code or a signal starts the program as a process of its own, with `startProcess` or,
   if the program must refuse to start, with `programProcess`.
 - The databases in tests are real, in a temporary directory.
+- A test of the statistics of today reads those of yesterday and today together: in UTC the day can change during
+  the test.
 - Run the Go tests as an ordinary user: root may write to read-only files, so a test of them fails on
   purpose.
 - Go tests use the standard `testing` package alone.
@@ -207,20 +251,25 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
 
 ## Logs
 
-The product promises anonymity, and the logs keep that promise at every level, `debug` included. A log
-line never holds the IP address of a client, the email address of a user, the name, description, domains or
-identifier of a project, `User-Agent`, `Referer`, the path or parameters of a request, its headers, cookies
-or body. Log the pattern of the route instead of the path. The text of an error or a panic can quote a
-request too, so check it before you log it.
+The product promises privacy-first, cookieless analytics, and the logs keep that promise at every level,
+`debug` included. A log line never holds the IP address of a client, the email address of a user, the name,
+description, domains or identifier of a project, `User-Agent`, `Referer`, the path or parameters of a
+request, its headers, cookies or body, the hash of a visitor or a salt. Log the pattern of the route instead
+of the path. The text of an error or a panic can quote a request too, so check it before you log it.
 
 - `server.Supervise` writes the line of each request: method, route, status, duration. A method that HTTP
   does not know is `OTHER`. `unmatched` is an address that the router does not match and every `CONNECT`.
   `aborted` marks an answer that was cut off.
+- The line of `POST /api/event` with a status below 500 is at the level `debug`, like that of `/livez` with 200:
+  every view of a site sends one, a refused one too when a stranger has copied the script, and the owner of the
+  site sees the reason in the browser.
 - An expected error of an operation has a status and a code of its own and leaves only the line of the
   request. An unexpected one, and a panic in any handler, give the client a 500 with `internal_error` and
   the log the types of the error and the stack, never the text. Only the text of a panic from Go itself is
   there, without its numbers. If the answer has already begun, the connection breaks, so that the client
   does not take a part for the whole.
+- The text of an error of DuckDB never goes to the log, because it can quote a row of events. A failed write of
+  events logs the types that `errtype.Of` names instead.
 - Do not log `debug.Stack()`: it prints the arguments of the calls, and an IP address is readable there.
 - `panic(http.ErrAbortHandler)` ends a request whose client is gone. It is not logged as a failure.
 
