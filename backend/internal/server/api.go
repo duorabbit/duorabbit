@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"math"
 	"net/http"
 	"net/netip"
@@ -34,7 +35,7 @@ func (a api) GetVersion(context.Context, contract.GetVersionRequestObject) (cont
 	return contract.GetVersion200JSONResponse{Version: a.version}, nil
 }
 
-func addAPI(router *http.ServeMux, operations api, trustedProxies []netip.Prefix) {
+func addAPI(router *http.ServeMux, operations api, trustedProxies []netip.Prefix, logger *slog.Logger) {
 	closedByDefault := []contract.StrictMiddlewareFunc{operations.requireSession}
 	strict := contract.NewStrictHandlerWithOptions(operations, closedByDefault, contract.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  requestError,
@@ -48,7 +49,7 @@ func addAPI(router *http.ServeMux, operations api, trustedProxies []netip.Prefix
 		BaseRouter: router,
 		// The last runs first.
 		Middlewares: []contract.MiddlewareFunc{
-			readBody, ownPages.Handler, neverCached, openToSites, identifyClients(trustedProxies),
+			readBody, ownPages.Handler, neverCached, openToSites, identifyClients(trustedProxies, logger),
 		},
 		ErrorHandlerFunc: requestError,
 	})

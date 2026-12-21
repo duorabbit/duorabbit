@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 	"testing/fstest"
 	"testing/synctest"
@@ -162,6 +163,22 @@ func TestOnlyTrustedProxiesNameTheClient(t *testing.T) {
 	}
 }
 
+func TestEventOfATrustedProxyWithoutXForwardedForIsWarnedOfOnce(t *testing.T) {
+	t.Parallel()
+	const warning = `level=WARN msg="an event came from a trusted proxy without X-Forwarded-For`
+	for proxies, warnings := range map[string]int{"127.0.0.1": 1, "": 0} {
+		p := startProgram(t, map[string]string{"TRUSTED_PROXIES": proxies}, fstest.MapFS{})
+		session := sessionOf(call(t, "POST", p.url+"/api/setup", setupFor, nil))
+		id := createShop(t, p.url, session)
+		for _, header := range []http.Header{asScript(), asScript(), visit{"", "203.0.113.7", firefox}.header()} {
+			wantAccepted(t, call(t, "POST", p.url+"/api/event", pageview(id, "https://example.com/"), header))
+		}
+		if log := p.startLog + p.stop(); strings.Count(log, warning) != warnings {
+			t.Errorf("TRUSTED_PROXIES=%q: want the warning %d times, the log is\n%s", proxies, warnings, log)
+		}
+	}
+}
+
 func TestSaltOutlivesARestart(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -279,7 +296,7 @@ func TestSaltLastsToMidnightOfTheZoneItWasCreatedIn(t *testing.T) {
 		id := createInMemory(t, request, session, "UTC")
 		zone := func(name string) {
 			t.Helper()
-			wantReply(t, request("PUT", "/api/projects/"+id, fmt.Sprintf(`{"name":"Shop","time_zone":%q}`, name), session),
+			wantReply(t, request("PUT", "/api/projects/"+id, fmt.Sprintf(`{"name":"Shop","time_zone":%q,"allowed_domains":[]}`, name), session),
 				http.StatusOK, testProject{`"Shop"`, `""`, fmt.Sprintf("%q", name), `[]`}.json(id))
 		}
 		days := func(from, to, want string) {
@@ -332,5 +349,5 @@ func createInMemory(
 	t *testing.T, request func(method, path, body string, header http.Header) reply, session http.Header, zone string,
 ) (id string) {
 	t.Helper()
-	return idOf(t, request("POST", "/api/projects", fmt.Sprintf(`{"name":"Shop","time_zone":%q}`, zone), session))
+	return idOf(t, request("POST", "/api/projects", fmt.Sprintf(`{"name":"Shop","time_zone":%q,"allowed_domains":[]}`, zone), session))
 }

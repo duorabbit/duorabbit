@@ -14,6 +14,8 @@ import (
 	"testing/fstest"
 	"testing/synctest"
 	"time"
+
+	"github.com/duckdb/duckdb-go/v2"
 )
 
 // asScript is what the tracker sends: a browser asks nothing before a request of this type.
@@ -345,6 +347,13 @@ func TestEventOfABotIsAcceptedButNotCounted(t *testing.T) {
 			"Chrome/116.0.1938.76 Safari/537.36",
 		"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/143.0.0.0 Safari/537.36",
 		"Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; GPTBot/1.3; +https://example.com/gptbot)",
+		// Tools that load the page in a browser: Lighthouse, also behind PageSpeed Insights, WebPageTest, PhantomJS.
+		"Mozilla/5.0 (Linux; Android 11; moto g power (2022)) AppleWebKit/537.36 (KHTML, like Gecko) " +
+			"Chrome/140.0.0.0 Mobile Safari/537.36 Chrome-Lighthouse",
+		"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 " +
+			"Safari/537.36 PTST/250101.000000",
+		"Mozilla/5.0 (Unknown; Linux x86_64) AppleWebKit/538.1 (KHTML, like Gecko) PhantomJS/2.1.1 Safari/538.1",
+		"", // the client then sends no User-Agent, and every browser sends one
 	} {
 		header := asScript()
 		header.Set("User-Agent", bot)
@@ -412,6 +421,45 @@ func TestEventThatDuckDBRefusesLeavesTheRestOfTheBatch(t *testing.T) {
 		if got := withoutRequests(log.String()); got != refused {
 			t.Errorf("the log is\n%s\nwant\n%s", got, refused)
 		}
+	})
+}
+
+func TestChunkOfABatchThatDuckDBRefusesWaitsAlone(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		request, data := startWithStorage(t, io.Discard, defaultRetention)
+		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
+		id := idOf(t, request("POST", "/api/projects", aShop().json(""), session))
+		alter := func(statement string) {
+			t.Helper()
+			if _, err := data.duckdb.ExecContext(t.Context(), statement); err != nil {
+				t.Fatal(err)
+			}
+		}
+		counted := func(pageviews int) {
+			t.Helper()
+			synctest.Wait()
+			wantReply(t, request("GET", "/api/projects/"+id+"/stats?from=2000-01-01&to=2000-01-01", "", session),
+				http.StatusOK, fmt.Sprintf(`[{"date":"2000-01-01","pageviews":%d,"visitors":1}]`, pageviews))
+		}
+
+		// The events wait while the table is away, so that one write takes more than a chunk of an Appender.
+		alter("ALTER TABLE events RENAME TO away")
+		cameFrom := fmt.Sprintf(`{"project":%q,"url":"https://example.com/","referrer":"https://example.org/"}`, id)
+		for range duckdb.GetDataChunkCapacity() {
+			wantAccepted(t, request("POST", "/api/event", cameFrom, asScript()))
+		}
+		wantAccepted(t, request("POST", "/api/event", pageview(id, "https://example.com/"), asScript()))
+		waitForTheWrite()
+		// DuckDB checks NOT NULL when it writes a chunk, and the last event has no referrer.
+		alter("ALTER TABLE away ALTER referrer SET NOT NULL")
+		alter("ALTER TABLE away RENAME TO events")
+		waitForTheWrite()
+		counted(duckdb.GetDataChunkCapacity())
+
+		alter("ALTER TABLE events ALTER referrer DROP NOT NULL")
+		waitForTheWrite()
+		counted(duckdb.GetDataChunkCapacity() + 1)
 	})
 }
 
@@ -601,7 +649,7 @@ func TestEventCountsOnItsDayInTheCurrentZoneOfTheProject(t *testing.T) {
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		create := func(zone string) string {
 			t.Helper()
-			settings := fmt.Sprintf(`{"name":"Shop","time_zone":%q}`, zone)
+			settings := fmt.Sprintf(`{"name":"Shop","time_zone":%q,"allowed_domains":[]}`, zone)
 			return idOf(t, request("POST", "/api/projects", settings, session))
 		}
 		utc, auckland := create("UTC"), create("Pacific/Auckland")
@@ -624,7 +672,7 @@ func TestEventCountsOnItsDayInTheCurrentZoneOfTheProject(t *testing.T) {
 		days(utc, `[{"date":"1999-12-31","pageviews":0,"visitors":0},{"date":"2000-01-01","pageviews":2,"visitors":1},{"date":"2000-01-02","pageviews":0,"visitors":0}]`)
 		days(auckland, `[{"date":"1999-12-31","pageviews":0,"visitors":0},{"date":"2000-01-01","pageviews":1,"visitors":1},{"date":"2000-01-02","pageviews":1,"visitors":1}]`)
 
-		wantReply(t, request("PUT", "/api/projects/"+utc, `{"name":"Shop","time_zone":"Pacific/Auckland"}`, session),
+		wantReply(t, request("PUT", "/api/projects/"+utc, `{"name":"Shop","time_zone":"Pacific/Auckland","allowed_domains":[]}`, session),
 			http.StatusOK, testProject{`"Shop"`, `""`, `"Pacific/Auckland"`, `[]`}.json(utc))
 		days(utc, `[{"date":"1999-12-31","pageviews":0,"visitors":0},{"date":"2000-01-01","pageviews":1,"visitors":1},{"date":"2000-01-02","pageviews":1,"visitors":1}]`)
 	})
@@ -637,7 +685,7 @@ func TestDayBeginsWhenTheClockSkipsMidnight(t *testing.T) {
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		create := func(zone string) string {
 			t.Helper()
-			settings := fmt.Sprintf(`{"name":"Shop","time_zone":%q}`, zone)
+			settings := fmt.Sprintf(`{"name":"Shop","time_zone":%q,"allowed_domains":[]}`, zone)
 			return idOf(t, request("POST", "/api/projects", settings, session))
 		}
 		days := func(id, from, to, want string) {

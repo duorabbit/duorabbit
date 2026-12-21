@@ -24,7 +24,7 @@ const test = server.extend<{ domains: string[]; site: Site }>({
       })
       expect(created.status()).toBe(201)
       const { id } = (await created.json()) as { id: string }
-      const tag = `<script defer src="${baseURL ?? ''}/script.js" data-project="${id}"></script>`
+      const tag = `<script defer src="${baseURL ?? ''}/script.js" data-project="${id}" referrerpolicy="no-referrer"></script>`
       // A real server and not page.route: Chromium keeps a substituted page away from local addresses.
       const site = createServer(({ url }, response) => {
         response.setHeader('Content-Type', 'text/html')
@@ -116,13 +116,18 @@ test('a referrer with a long query still counts, without its query and fragment'
   expect(errors).toEqual([])
 })
 
-test('a view keeps only the utm parameters of its address', async ({ page, baseURL, site }) => {
+test('a view keeps only the utm parameters of its address, and no Referer tells the rest', async ({
+  page,
+  baseURL,
+  site,
+}) => {
   await asVisitor(page)
   const { events, errors } = watch(page, baseURL)
   await page.goto(`${site.origin}/shoes?email=someone%40example.com&utm_source=x#top`)
 
   await expect.poll(() => events.length).toBe(1)
   expect(events[0]?.postDataJSON()).toMatchObject({ url: `${site.origin}/shoes?utm_source=x` })
+  expect(await events[0]?.headerValue('referer')).toBeNull()
   expect(errors).toEqual([])
 })
 
