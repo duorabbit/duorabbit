@@ -8,7 +8,7 @@ import ProjectForm from './ProjectForm.vue'
 import { useProjects } from './queries'
 import type { Project } from './project'
 
-const creating = ref(false)
+const creating = defineModel<boolean>('creating', { default: false })
 const completed = ref(false)
 const saved = ref<Project>()
 function confirm(project: Project) {

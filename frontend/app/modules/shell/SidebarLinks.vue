@@ -1,0 +1,63 @@
+<script setup lang="ts">
+import {
+  IconFolders,
+  IconLayoutDashboard,
+  IconUsers,
+  IconFiles,
+  IconRoute,
+} from '@tabler/icons-vue'
+import { AppTooltip } from '~/shared/ui'
+import { t } from '~/shared/i18n'
+defineProps<{ collapsed?: boolean }>()
+const emit = defineEmits<{ home: [] }>()
+const reports = [
+  [IconLayoutDashboard, t('shell.overview')],
+  [IconRoute, t('shell.sources')],
+  [IconFiles, t('shell.pages')],
+  [IconUsers, t('shell.audience')],
+] as const
+</script>
+<template>
+  <nav :aria-label="t('shell.navigation')">
+    <AppTooltip
+      v-for="[icon, label] in reports"
+      :key="label"
+      :label="t('shell.soon', { report: label })"
+    >
+      <button aria-disabled="true" :aria-label="label">
+        <component :is="icon" aria-hidden="true" /><span v-if="!collapsed">{{ label }}</span>
+      </button></AppTooltip
+    >
+  </nav>
+  <div class="mt-auto">
+    <div v-if="!collapsed" class="live">
+      {{ t('account.live') }}
+      <div class="text-xl">{{ t('shell.unavailable') }}</div>
+    </div>
+    <button aria-current="page" :aria-label="t('shell.all')" @click="emit('home')">
+      <IconFolders aria-hidden="true" /><span v-if="!collapsed">{{ t('shell.all') }}</span>
+    </button>
+  </div>
+</template>
+<style scoped>
+nav button,
+button[aria-current] {
+  width: 100%;
+  justify-content: start;
+  color: var(--muted);
+}
+button[aria-current] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+nav button[aria-disabled] {
+  cursor: default;
+}
+.live {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  margin-bottom: 12px;
+}
+</style>

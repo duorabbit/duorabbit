@@ -141,6 +141,8 @@ test('signing in again with the same email never reuses the fresh list', async (
   })
   await page.goto('/')
   await expect(page.getByText('No projects yet')).toBeVisible()
+  await page.getByRole('button', { name: 'Profile' }).click()
+  await page.getByRole('button', { name: 'Sign out' }).click()
   await page.getByRole('button', { name: 'Sign out' }).click()
   await page.getByLabel('Email').fill(email)
   await page.getByLabel('Password', { exact: true }).fill(' keep spaces ')

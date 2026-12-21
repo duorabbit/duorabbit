@@ -1,6 +1,7 @@
 import en from './en.json'
 
 export const parameters = {
+  'shell.soon': ['report'],
   'errors.retryAfter.one': ['seconds'],
   'errors.retryAfter.other': ['seconds'],
   'projects.created': ['name', 'timeZone'],

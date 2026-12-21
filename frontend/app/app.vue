@@ -13,7 +13,11 @@ const publicPage = computed(
 )
 const pageProps = computed(() =>
   access.value?.screen === 'projects'
-    ? { email: access.value.user.email, firstVisit: !!access.value.firstVisit }
+    ? {
+        email: access.value.user.email,
+        masked: masked.value,
+        firstVisit: !!access.value.firstVisit,
+      }
     : {},
 )
 
@@ -62,7 +66,7 @@ watchPostEffect(() => {
       <NuxtPage v-bind="pageProps" />
     </div>
   </main>
-  <ThemePicker :key="session" :masked="masked" />
+  <ThemePicker :key="session" :masked="masked || access?.screen === 'projects'" />
 </template>
 <style scoped>
 .offline {

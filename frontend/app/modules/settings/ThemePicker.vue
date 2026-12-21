@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { IconCheck, IconDeviceDesktop, IconMoon, IconSun, IconX } from '@tabler/icons-vue'
+import ThemeOptions from './ThemeOptions.vue'
+import { IconDeviceDesktop, IconMoon, IconSun, IconX } from '@tabler/icons-vue'
 import {
   DialogOverlay,
   DialogRoot,
@@ -21,25 +22,18 @@ watch(
     if (masked) open.value = false
   },
 )
-const options = {
-  system: { icon: IconDeviceDesktop, label: t('settings.system') },
-  light: { icon: IconSun, label: t('settings.light') },
-  dark: { icon: IconMoon, label: t('settings.dark') },
-}
+const icons = { system: IconDeviceDesktop, light: IconSun, dark: IconMoon }
 useHead(() => ({ htmlAttrs: { 'data-theme': theme.choice } }))
-const menu = useTemplateRef<HTMLDivElement>('menu')
+
+const picker = useTemplateRef<HTMLDivElement>('picker')
 function focusChoice() {
-  menu.value?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus()
-}
-function move(index: number) {
-  const items = menu.value?.children
-  if (items) (items[(index + items.length) % items.length] as HTMLElement).focus()
+  picker.value?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus()
 }
 </script>
 <template>
   <DialogRoot v-if="!masked" v-model:open="open">
     <DialogTrigger class="theme-trigger" :aria-label="t('settings.theme')">
-      <component :is="options[theme.choice].icon" aria-hidden="true" />
+      <component :is="icons[theme.choice]" aria-hidden="true" />
     </DialogTrigger>
     <DialogPortal>
       <DialogOverlay class="backdrop" />
@@ -52,27 +46,7 @@ function move(index: number) {
           <DialogTitle class="text-sm">{{ t('settings.theme') }}</DialogTitle>
           <DialogClose :aria-label="t('settings.close')"><IconX aria-hidden="true" /></DialogClose>
         </div>
-        <div ref="menu" role="menu" :aria-label="t('settings.theme')">
-          <button
-            v-for="({ label, icon }, key, index) in options"
-            :key="key"
-            type="button"
-            role="menuitemradio"
-            :aria-checked="theme.choice === key"
-            :tabindex="theme.choice === key ? 0 : -1"
-            @keydown.down.prevent="move(index + 1)"
-            @keydown.up.prevent="move(index - 1)"
-            @keydown.home.prevent="move(0)"
-            @keydown.end.prevent="move(-1)"
-            @click="
-              theme.select(key);
-              open = false
-            "
-          >
-            <component :is="icon" aria-hidden="true" />{{ label
-            }}<IconCheck v-if="theme.choice === key" class="ml-auto" aria-hidden="true" />
-          </button>
-        </div>
+        <div ref="picker"><ThemeOptions @select="open = false" /></div>
       </DialogContent>
     </DialogPortal>
   </DialogRoot>
@@ -98,14 +72,6 @@ function move(index: number) {
   box-shadow: 0 12px 50px #0002;
   max-height: calc(100dvh - 72px);
   overflow: auto;
-}
-[role='menuitemradio'] {
-  justify-content: start;
-  width: 100%;
-}
-[aria-checked='true'] {
-  background: var(--field);
-  color: var(--accent);
 }
 .backdrop {
   position: fixed;

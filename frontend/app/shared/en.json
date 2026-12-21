@@ -85,5 +85,20 @@
   "account.signIn": "Sign in",
   "account.loginIntro": "Sign in to your analytics workspace.",
   "errors.sessionCookie": "Your browser did not confirm the session. Check that you are using HTTPS and allow cookies before signing in again.",
-  "errors.passwordRequired": "Enter your password."
+  "errors.passwordRequired": "Enter your password.",
+  "shell.collapse": "Collapse sidebar",
+  "shell.expand": "Expand sidebar",
+  "shell.overview": "Overview",
+  "shell.sources": "Sources",
+  "shell.pages": "Pages",
+  "shell.audience": "Audience",
+  "shell.soon": "{report} · Coming soon",
+  "shell.all": "All projects",
+  "shell.breadcrumb": "Breadcrumb",
+  "shell.navigation": "Navigation",
+  "shell.profile": "Profile",
+  "shell.confirm": "Sign out?",
+  "shell.explanation": "You’ll need to sign in to access your projects.",
+  "shell.unavailable": "—",
+  "shell.cancel": "Cancel"
 }

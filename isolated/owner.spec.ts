@@ -83,6 +83,8 @@ test('the owner can postpone a project and return to it after signing in', async
   await signIn('Create account')
   await expect(first).toContainText('Completed')
   await expect(empty).toBeVisible()
+  await button('Profile').click()
+  await button('Sign out').click()
   await button('Sign out').click()
   await expect(login).toBeVisible()
   await signIn('Sign in')
@@ -108,6 +110,8 @@ test('the owner can postpone a project and return to it after signing in', async
   // Use a distinct URL so Back returns to a protected history entry after sign-out.
   await page.goto('/projects?view=list')
   await expect(projects).toContainText('Orchard')
+  await button('Profile').click()
+  await button('Sign out').click()
   await button('Sign out').click()
   await expect(login).toBeVisible()
   await page.goBack()

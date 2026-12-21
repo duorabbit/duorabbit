@@ -36,10 +36,11 @@ test.describe('phone', () => {
     page,
   }) => {
     await page.route('/api/setup', (route) => route.fulfill({ json: { needed: false } }))
-    await page.route('/api/me', (route) => route.fulfill({ json: { email: 'owner@example.org' } }))
-    await page.route('/api/projects', (route) => route.fulfill({ json: [] }))
+    await page.route('/api/me', (route) =>
+      route.fulfill({ status: 401, json: { code: 'unauthenticated' } }),
+    )
     await page.goto('/')
-    await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
     const trigger = page.getByRole('button', { name: 'Theme' })
     await trigger.tap()
     const sheet = page.getByRole('dialog', { name: 'Theme' })
@@ -63,5 +64,22 @@ test.describe('phone', () => {
     await expect(dark).toBeFocused()
     await sheet.getByRole('button', { name: 'Close' }).tap()
     await expect(trigger).toBeFocused()
+  })
+  test('profile theme selection persists on touch screens', async ({ page }) => {
+    await page.route('/api/setup', (route) => route.fulfill({ json: { needed: false } }))
+    await page.route('/api/me', (route) => route.fulfill({ json: { email: 'owner@example.org' } }))
+    await page.route('/api/projects', (route) => route.fulfill({ json: [] }))
+    await page.goto('/')
+    await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible()
+    const trigger = page.getByRole('button', { name: 'Profile' })
+    await trigger.tap()
+    const sheet = page.getByRole('dialog', { name: 'Profile' })
+    await expect(sheet).toHaveCSS('bottom', '0px')
+    await sheet.getByRole('menuitemradio', { name: 'Dark' }).tap()
+    await sheet.getByRole('button', { name: 'Close' }).tap()
+    await expect(trigger).toBeFocused()
+    await page.reload()
+    await trigger.tap()
+    await expect(sheet.getByRole('menuitemradio', { name: 'Dark', checked: true })).toBeVisible()
   })
 })

@@ -1,0 +1,219 @@
+<script setup lang="ts">
+import { IconChevronRight, IconLayoutSidebar, IconMenu2, IconX } from '@tabler/icons-vue'
+import ProfileButton from './ProfileButton.vue'
+import SidebarLinks from './SidebarLinks.vue'
+import { AppBrand, AppDialog, AppButton } from '~/shared/ui'
+import { t } from '~/shared/i18n'
+const props = defineProps<{
+  creating: boolean
+  firstVisit: boolean
+  email: string
+  busy: boolean
+  message: string
+  masked: boolean
+}>()
+const emit = defineEmits<{ signOut: []; clear: [] }>()
+const profile = ref(false)
+const confirm = ref(false)
+const cancel = useTemplateRef<HTMLButtonElement>('cancel')
+function showProfile() {
+  emit('clear')
+  confirm.value = false
+  profile.value = true
+}
+async function ask() {
+  confirm.value = true
+  await nextTick()
+  cancel.value?.focus()
+}
+const desktop = matchMedia('(min-width:1200px)')
+const mobile = matchMedia('(max-width:767px)')
+const wide = ref(desktop.matches)
+const phone = ref(mobile.matches)
+const drawer = ref(false)
+const saved = ref(false)
+const collapsed = computed(() => !wide.value || saved.value)
+function resize() {
+  wide.value = desktop.matches
+  phone.value = mobile.matches
+  drawer.value = false
+}
+watch(
+  () => props.masked,
+  () => {
+    drawer.value = false
+    profile.value = false
+  },
+)
+onMounted(() => {
+  window.addEventListener('resize', resize)
+})
+onUnmounted(() => {
+  window.removeEventListener('resize', resize)
+})
+try {
+  saved.value = localStorage.getItem('sidebarCollapsed') === 'true'
+} catch {
+  // Keep the default when storage is blocked.
+}
+function windowScroll() {
+  drawer.value = false
+  window.scrollTo(0, 0)
+}
+function toggle() {
+  if (!wide.value) {
+    drawer.value = !drawer.value
+    return
+  }
+  saved.value = !saved.value
+  try {
+    localStorage.setItem('sidebarCollapsed', String(saved.value))
+  } catch {
+    // Keep the in-memory preference.
+  }
+}
+function shortcut(event: KeyboardEvent) {
+  if (
+    !profile.value &&
+    !props.masked &&
+    !props.firstVisit &&
+    (event.ctrlKey || event.metaKey) &&
+    event.code === 'Backslash'
+  ) {
+    event.preventDefault()
+    toggle()
+  }
+}
+onMounted(() => {
+  window.addEventListener('keydown', shortcut)
+})
+onUnmounted(() => {
+  window.removeEventListener('keydown', shortcut)
+})
+</script>
+<template>
+  <div :class="{ workspace: !firstVisit, rail: collapsed }">
+    <template v-if="!firstVisit">
+      <aside v-if="!phone && !masked">
+        <div class="flex items-center justify-between">
+          <AppBrand v-if="!collapsed" />
+          <button
+            :aria-label="collapsed ? t('shell.expand') : t('shell.collapse')"
+            :aria-expanded="!collapsed"
+            @click="toggle"
+          >
+            <AppBrand v-if="collapsed" compact /><IconLayoutSidebar v-else aria-hidden="true" />
+          </button>
+        </div>
+        <SidebarLinks :collapsed="collapsed" @home="windowScroll" /><ProfileButton
+          :email="email"
+          :compact="collapsed"
+          @click="showProfile"
+        />
+      </aside>
+      <AppDialog v-if="!masked" v-model="drawer" drawer :title="t('shell.navigation')">
+        <div class="flex items-center justify-between">
+          <AppBrand /><button :aria-label="t('shell.collapse')" @click="drawer = false">
+            <IconX aria-hidden="true" />
+          </button>
+        </div>
+        <SidebarLinks @home="windowScroll" />
+      </AppDialog>
+      <header>
+        <button v-if="phone" :aria-label="t('shell.expand')" @click="toggle">
+          <IconMenu2 aria-hidden="true" />
+        </button>
+        <nav :aria-label="t('shell.breadcrumb')">
+          <span :aria-current="creating ? undefined : 'page'">{{ t('shell.all') }}</span>
+          <template v-if="creating"
+            ><IconChevronRight aria-hidden="true" /><span aria-current="page">{{
+              t('projects.new')
+            }}</span></template
+          >
+        </nav>
+        <ProfileButton v-if="phone" compact :email="email" @click="showProfile" />
+      </header>
+    </template>
+    <header v-else>
+      <AppBrand /><ProfileButton :compact="!wide" :email="email" @click="showProfile" />
+    </header>
+    <AppDialog
+      v-if="!masked"
+      v-model="profile"
+      :title="confirm ? t('shell.confirm') : t('shell.profile')"
+    >
+      <template v-if="confirm">
+        <h2>{{ t('shell.confirm') }}</h2>
+        <p class="my-4">{{ t('shell.explanation') }}</p>
+        <p v-if="message" role="alert">{{ message }}</p>
+        <div class="flex justify-end gap-2">
+          <button ref="cancel" @click="profile = false">{{ t('shell.cancel') }}</button>
+          <AppButton :busy="busy" @click="emit('signOut')">{{ t('account.signOut') }}</AppButton>
+        </div>
+      </template>
+      <template v-else>
+        <div class="flex items-center justify-between">
+          <strong>{{ email }}</strong
+          ><button :aria-label="t('settings.close')" @click="profile = false">
+            <IconX aria-hidden="true" />
+          </button>
+        </div>
+        <p class="my-2 text-sm">{{ t('settings.theme') }}</p>
+        <slot name="theme" />
+        <button class="mt-3 w-full" @click="ask">{{ t('account.signOut') }}</button>
+      </template>
+    </AppDialog>
+    <slot />
+  </div>
+</template>
+<style scoped>
+.workspace {
+  --width: 248px;
+  padding-left: var(--width);
+  transition: padding-left 0.22s;
+}
+.rail {
+  --width: 64px;
+}
+aside {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: var(--width);
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  background: var(--field);
+  border-right: 1px solid var(--line);
+  padding: 10px 9px;
+  overflow: auto;
+  z-index: 3;
+}
+header nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+header {
+  justify-content: space-between;
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 24px;
+  height: 64px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  font-weight: 550;
+  z-index: 2;
+}
+@media (max-width: 767px) {
+  .workspace {
+    padding: 0;
+  }
+  header {
+    padding: 0 8px;
+    gap: 8px;
+  }
+}
+</style>

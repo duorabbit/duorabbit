@@ -156,7 +156,7 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
 ## Dashboard API
 
 - Pages import from each module's `index.ts`. Account exposes `useAccess`, `AccountScreen` and
-  `AccountHeader`. Projects exposes `ProjectsScreen`. Keep requests, keys and form logic inside
+  `useLogout`. Projects exposes `ProjectsScreen`. Shell exposes `AppShell`. Keep requests, keys and form logic inside
   their module. Components call composables and display translated messages. They never interpret
   HTTP statuses or build query keys.
 - Add a typed operation to the module's `requests.ts`. Pass the cancellation signal to the shared
