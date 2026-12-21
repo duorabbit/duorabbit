@@ -137,5 +137,22 @@ test('the owner can postpone a project and return to it after signing in', async
   await page.reload()
   await expect(name).toHaveValue('Apple orchard')
   await expect(page.getByLabel('Description')).toHaveValue('Green\nTrees')
+  const upload = page.waitForRequest(
+    (request) => request.method() === 'PUT' && request.url().endsWith('/picture'),
+  )
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'orchard.png',
+    mimeType: 'image/png',
+    buffer: await page.screenshot(),
+  })
+  await button('Save picture').click()
+  const put = await upload
+  await expect(button('Remove picture')).toBeVisible()
+  const picture = await page.request.get(put.url())
+  expect(picture.status()).toBe(200)
+  expect(picture.headers()['content-type']).toBe(put.headers()['content-type'])
+  const bytes = put.postDataBuffer()
+  if (!bytes) throw new Error('Missing picture body')
+  expect((await picture.body()).equals(bytes)).toBe(true)
   expect(errors).toEqual([])
 })

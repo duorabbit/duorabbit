@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { dateTime, t } from '~/shared/i18n'
 import { AppButton, AppField, AppDialog } from '~/shared/ui'
+import PictureEditor from './PictureEditor.vue'
 import { rememberProject } from './selection'
 import { useProject } from './queries'
 import { sameSettings, useUpdateProject } from './update'
@@ -58,6 +59,7 @@ function shortcut(event: KeyboardEvent) {
   if (
     router.currentRoute.value.name !== 'projects' ||
     pending.value ||
+    document.querySelector('[role="dialog"]') ||
     props.masked ||
     !dirty.value ||
     !(event.ctrlKey || event.metaKey) ||
@@ -209,6 +211,7 @@ onActivated(() => {
         <code class="text-(--muted)">{{ project.id }}</code>
         <form ref="form" class="mt-6 grid gap-5" @submit.prevent="save()">
           <h2>{{ t('projects.general') }}</h2>
+          <PictureEditor :project="project" :masked="masked" :online="online" />
           <AppField
             ref="nameField"
             v-model="name"

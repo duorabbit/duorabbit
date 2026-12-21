@@ -4,12 +4,21 @@ import { projectKeys } from './keys'
 import type { Project } from './project'
 import { readProject, replaceProject } from './requests'
 
-const changes: InjectionKey<BroadcastChannel> = Symbol()
+export const changes: InjectionKey<BroadcastChannel> = Symbol()
 export function useProjectUpdates() {
   const client = useQueryClient()
   const channel = new BroadcastChannel('duorabbit-projects')
   provide(changes, channel)
-  function refresh() {
+  function refresh(event: MessageEvent<unknown>) {
+    if (event.data === 'picture-removed') {
+      // Let the metadata hide removed pictures without fetching their missing files.
+      void client.invalidateQueries({ queryKey: projectKeys.pictures, refetchType: 'none' })
+      void client.invalidateQueries({
+        queryKey: projectKeys.all,
+        predicate: (query) => query.queryKey[1] !== projectKeys.pictures[1],
+      })
+      return
+    }
     void client.invalidateQueries({ queryKey: projectKeys.all })
   }
   channel.onmessage = refresh

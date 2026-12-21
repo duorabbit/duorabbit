@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ProjectAvatar from './ProjectAvatar.vue'
 import { IconCheck, IconPlus, IconWorld } from '@tabler/icons-vue'
 import { t } from '~/shared/i18n'
 import { AppButton } from '~/shared/ui'
@@ -111,7 +112,7 @@ const matches = computed(() => {
     </template>
     <ul v-if="!landing && (saved || projects?.length)">
       <li v-for="project in saved ? [saved] : matches" :key="project.id">
-        <span class="mark"><IconWorld aria-hidden="true" /></span>
+        <ProjectAvatar :project="project" style="--avatar-size: 50px" />
         <div>
           <h2>
             <NuxtLink
