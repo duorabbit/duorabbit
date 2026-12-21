@@ -5,6 +5,7 @@ import SidebarLinks from './SidebarLinks.vue'
 import { AppBrand, AppDialog, AppButton } from '~/shared/ui'
 import { t } from '~/shared/i18n'
 const props = defineProps<{
+  dirty?: boolean | undefined
   detail: boolean
   creating: boolean
   firstVisit: boolean
@@ -17,6 +18,10 @@ const emit = defineEmits<{ home: []; signOut: []; clear: [] }>()
 const profile = ref(false)
 const confirm = ref(false)
 const cancel = useTemplateRef<HTMLButtonElement>('cancel')
+function confirmLogout() {
+  if (props.dirty) profile.value = false
+  emit('signOut')
+}
 function showProfile() {
   emit('clear')
   confirm.value = false
@@ -152,7 +157,7 @@ onDeactivated(() => {
         <p v-if="message" role="alert">{{ message }}</p>
         <div class="flex justify-end gap-2">
           <button ref="cancel" @click="profile = false">{{ t('shell.cancel') }}</button>
-          <AppButton :busy="busy" @click="emit('signOut')">{{ t('account.signOut') }}</AppButton>
+          <AppButton :busy="busy" @click="confirmLogout">{{ t('account.signOut') }}</AppButton>
         </div>
       </template>
       <template v-else>

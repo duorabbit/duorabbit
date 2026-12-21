@@ -30,3 +30,16 @@ export async function readProject(id: string, signal: AbortSignal) {
     throw new ApiError('unknown', response.status)
   return data
 }
+
+export async function replaceProject(
+  id: string,
+  body: components['schemas']['ProjectSettings'],
+  signal: AbortSignal,
+) {
+  const { data, response } = await request(signal, (api, attempt) =>
+    api.PUT('/api/projects/{id}', { params: { path: { id } }, body, signal: attempt }),
+  )
+  if (response.status !== 200 || !isProject(data) || data.id !== id)
+    throw new ApiError('unknown', response.status)
+  return data
+}
