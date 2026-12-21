@@ -157,7 +157,8 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
 - An erase is a `DELETE` and nothing more, also the one of the retention: no `CHECKPOINT`, `VACUUM` or copy.
   `secure_delete` in the address of the database wipes most of what it deletes, but copies can stay in the file and
   in the journal next to it, `-wal`. Do not promise that what is erased has left the disk: that takes a `VACUUM`,
-  which writes the whole file anew while other writes wait, and an empty journal. What DuckDB leaves of erased events in its file and its journal nobody has checked.
+  which writes the whole file anew while other writes wait, and an empty journal. What DuckDB leaves of erased
+  events in its file and its journal nobody has checked.
 - An erase of a project takes its row in SQLite first and then its events in DuckDB, with the context of the request.
   In the other order a project restored at that moment would be left without its events. When DuckDB fails, the
   answer is still 204, because the project is gone, and the log gets one line: the hourly cleanup erases the events.
