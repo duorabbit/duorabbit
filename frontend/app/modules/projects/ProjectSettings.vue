@@ -3,6 +3,7 @@ import RestoreProject from './RestoreProject.vue'
 import { t } from '~/shared/i18n'
 import { AppButton, AppField, AppDialog } from '~/shared/ui'
 import { useTrash } from './trash'
+import TrackingFields from './TrackingFields.vue'
 import { rememberProject } from './selection'
 import { useProject } from './queries'
 import { sameSettings, useUpdateProject } from './update'
@@ -34,10 +35,28 @@ const descriptionField = useTemplateRef<{ focus(): void }>('descriptionField')
 const nameError = ref('')
 const descriptionError = ref('')
 const base = shallowRef<typeof project.value>()
+const zone = ref('')
+const restricted = ref(false)
+const domains = ref<string[]>([])
+const entry = ref('')
+const tracking = useTemplateRef<{
+  validate(): boolean
+  reject(code: 'invalid_time_zone' | 'invalid_domain' | 'too_many_domains'): void
+}>('tracking')
+const reset = ref(0)
+const domainsChanged = computed(
+  () =>
+    restricted.value !== !!base.value?.allowed_domains.length ||
+    (restricted.value &&
+      (!!entry.value || domains.value.join(',') !== base.value?.allowed_domains.join(','))),
+)
 const dirty = computed(
   () =>
     !!base.value &&
-    (name.value !== base.value.name || description.value !== base.value.description),
+    (domainsChanged.value ||
+      zone.value !== base.value.time_zone ||
+      name.value !== base.value.name ||
+      description.value !== base.value.description),
 )
 const conflict = computed(
   () => dirty.value && base.value && project.value && !sameSettings(base.value, project.value),
@@ -46,6 +65,11 @@ function discard() {
   uncertain.value = undefined
   message.value = ''
   base.value = project.value
+  reset.value++
+  entry.value = ''
+  zone.value = base.value?.time_zone ?? ''
+  domains.value = [...(base.value?.allowed_domains ?? [])]
+  restricted.value = !!domains.value.length
   name.value = base.value?.name ?? ''
   description.value = base.value?.description ?? ''
   nameError.value = ''
@@ -115,10 +139,25 @@ async function save(overwrite = false) {
   await nextTick()
   if (nameError.value) return nameField.value?.focus()
   if (descriptionError.value) return descriptionField.value?.focus()
-  const saved = await update(expected, title, text)
+  if (!tracking.value?.validate()) return
+  const saved = await update(expected, {
+    name: title,
+    description: text,
+    time_zone: zone.value === base.value?.time_zone ? expected.time_zone : zone.value,
+    allowed_domains: domainsChanged.value
+      ? restricted.value
+        ? [...domains.value]
+        : []
+      : expected.allowed_domains,
+  })
   if (rejected.value) {
     if (rejected.value === 'invalid_name') nameError.value = t('projects.invalidName')
-    else descriptionError.value = t('projects.invalidDescription')
+    else if (rejected.value === 'invalid_description')
+      descriptionError.value = t('projects.invalidDescription')
+    else {
+      tracking.value.reject(rejected.value)
+      return
+    }
     await nextTick()
     if (nameError.value) nameField.value?.focus()
     else descriptionField.value?.focus()
@@ -227,6 +266,16 @@ onActivated(() => {
             :label="t('projects.description')"
             :error="descriptionError"
           />
+          <TrackingFields
+            ref="tracking"
+            :key="reset"
+            v-model:entry="entry"
+            v-model:domains="domains"
+            v-model:zone="zone"
+            v-model:restricted="restricted"
+            :saved-zone="base?.time_zone ?? ''"
+            :disabled="busy || !!uncertain"
+          />
           <div v-if="dirty" class="save-bar">
             <p v-if="message" role="alert">{{ t(message) }}</p>
             <template v-if="uncertain">
@@ -259,12 +308,6 @@ onActivated(() => {
           </div>
         </form>
       </section>
-      <dl class="mt-5 rounded-xl border border-(--line) p-5">
-        <dt class="font-semibold">{{ t('projects.zone') }}</dt>
-        <dd>{{ project.time_zone }}</dd>
-        <dt class="mt-4 font-semibold">{{ t('projects.allowed') }}</dt>
-        <dd>{{ project.allowed_domains.join(', ') || t('projects.allDomains') }}</dd>
-      </dl>
       <section class="mt-5 rounded-xl border border-(--line) p-5">
         <h2>{{ t('projects.danger') }}</h2>
         <AppButton

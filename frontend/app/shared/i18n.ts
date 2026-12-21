@@ -8,6 +8,9 @@ export const parameters = {
   'shell.soon': ['report'],
   'errors.retryAfter.one': ['seconds'],
   'errors.retryAfter.other': ['seconds'],
+  'projects.localClock': ['time', 'offset'],
+  'projects.hostCount': ['count'],
+  'projects.removeHost': ['host'],
   'projects.created': ['name', 'timeZone'],
 } as const
 

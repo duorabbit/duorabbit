@@ -270,3 +270,122 @@ test('invalid changes cancel departure and focus the first field', async ({ page
   await expect(name).toBeFocused()
   await expect(page).toHaveURL(path)
 })
+
+test('Tracking finds summer offsets and explicitly opens a restricted project', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date('2026-07-01T12:00:00Z'))
+  const writes: unknown[] = []
+  await page.route(endpoint, (route) => {
+    if (route.request().method() === 'PUT') {
+      writes.push(route.request().postDataJSON())
+      return route.fulfill({
+        json: { ...project, time_zone: 'America/New_York', allowed_domains: [] },
+      })
+    }
+    return route.fulfill({ json: project })
+  })
+  await page.goto(path)
+  const filter = page.getByLabel('Find a time zone')
+  await filter.fill('new york')
+  const zone = page.getByLabel('Time zone', { exact: true })
+  await expect(zone.locator('option')).toContainText(['America/New_York'])
+  await filter.fill('-04:00')
+  await zone.selectOption('America/New_York')
+  await expect(page.getByText(/08:00.*UTC-04:00/)).toBeVisible()
+  await page.getByLabel('Allow all domains').check()
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.getByText('Unsaved changes')).toHaveCount(0)
+  expect(writes).toEqual([
+    { name: 'Orchard', description: 'Trees', time_zone: 'America/New_York', allowed_domains: [] },
+  ])
+})
+
+test('restricted domains stay restricted after removal and normalize pasted sites', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.goto(path)
+  const input = page.getByLabel('Add domains')
+  await input.press('Backspace')
+  const save = page.getByRole('button', { name: 'Save changes' })
+  await save.click()
+  await expect(input).toBeFocused()
+  await expect(page.getByLabel('Restrict to specific domains')).toBeChecked()
+  await input.evaluate((el) => {
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', 'https://BÜCHER.de/a, localhost\n127.0.0.1 localhost')
+    el.dispatchEvent(
+      new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }),
+    )
+  })
+  await expect(page.getByText('xn--bcher-kva.de', { exact: true })).toBeVisible()
+  await expect(page.getByText('3 / 20')).toBeVisible()
+  await expect(page.getByRole('alert')).toContainText('already')
+  for (const host of [
+    'https://example.com:443',
+    '*.example.org',
+    'foo.',
+    'a-.org',
+    '-a.org',
+    'a..org',
+    'a'.repeat(64),
+  ]) {
+    await input.fill(host)
+    await input.press('Enter')
+    await expect(input).toHaveAttribute('aria-invalid', 'true')
+    await expect(page.getByText('3 / 20')).toBeVisible()
+  }
+  await input.fill(Array.from({ length: 17 }, (_, i) => 'site' + String(i) + '.org').join(','))
+  await input.press(',')
+  await expect(page.getByText('20 / 20')).toBeVisible()
+  await input.fill('extra.org')
+  await input.press('Enter')
+  await expect(page.getByRole('alert')).toContainText('20 distinct')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  await page.getByRole('button', { name: 'Discard' }).click()
+  await expect(page.getByRole('button', { name: 'Remove example.org' })).toBeVisible()
+})
+
+test('Tracking preserves an unknown server zone and focuses rejected fields', async ({ page }) => {
+  const saved = { ...project, time_zone: 'Future/City' }
+  const writes: unknown[] = []
+  await page.route(endpoint, (route) => {
+    if (route.request().method() !== 'PUT') return route.fulfill({ json: saved })
+    writes.push(route.request().postDataJSON())
+    return route.fulfill({
+      status: 400,
+      json: { code: writes.length === 1 ? 'invalid_time_zone' : 'invalid_domain' },
+    })
+  })
+  await page.goto(path)
+  const zone = page.getByLabel('Time zone', { exact: true })
+  await expect(zone).toHaveValue(saved.time_zone)
+  await page.getByLabel('Add domains').fill('https://shop.Example.org/products')
+  const save = page.getByRole('button', { name: 'Save changes' })
+  await save.click()
+  await expect(zone).toBeFocused()
+  expect(writes).toEqual([
+    {
+      name: 'Orchard',
+      description: 'Trees',
+      time_zone: saved.time_zone,
+      allowed_domains: ['example.org', 'shop.example.org'],
+    },
+  ])
+  await zone.selectOption('UTC')
+  await save.click()
+  await expect(page.getByLabel('Add domains')).toBeFocused()
+  await expect(page.getByRole('button', { name: 'Remove shop.example.org' })).toBeVisible()
+})
+
+test('winter offset search supports short UTC notation in dark mode', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.clock.setFixedTime(new Date('2026-01-01T12:00:00Z'))
+  await page.goto(path)
+  await page.getByLabel('Find a time zone').fill('UTC-5')
+  const zone = page.getByLabel('Time zone', { exact: true })
+  await expect(zone.locator('option')).toContainText(['America/New_York'])
+  await zone.selectOption('America/New_York')
+  await expect(page.getByText(/07:00.*UTC-05:00/)).toBeVisible()
+})
