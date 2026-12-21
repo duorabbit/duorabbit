@@ -13,7 +13,7 @@ const name = ref('')
 const description = ref('')
 const entry = ref('')
 const domains = ref<string[]>([])
-const restricted = ref(true)
+const restricted = ref(false)
 const deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 const zone = ref(deviceZone)
 const general = useTemplateRef<GeneralControls>('general')
@@ -32,14 +32,7 @@ const done = ref(false)
 const dirty = computed(
   () =>
     !done.value &&
-    !!(
-      name.value ||
-      description.value ||
-      entry.value ||
-      domains.value.length ||
-      !restricted.value ||
-      zone.value !== deviceZone
-    ),
+    !!(name.value || description.value || restricted.value || zone.value !== deviceZone),
 )
 const pending = shallowRef<(allow: boolean) => void>()
 const form = useTemplateRef<HTMLFormElement>('form')
@@ -174,7 +167,9 @@ async function submit() {
         <AppButton :disabled="busy" variant="secondary" @click="emit('cancel')">{{
           t(first ? 'projects.skip' : 'projects.cancel')
         }}</AppButton>
-        <AppButton type="submit" :busy="busy">{{ t('projects.submit') }}</AppButton>
+        <AppButton type="submit" :busy="busy" :disabled="!tracking?.validDomains">{{
+          t('projects.submit')
+        }}</AppButton>
       </div>
     </form>
     <AppDialog
@@ -193,9 +188,13 @@ async function submit() {
         <AppButton variant="secondary" :disabled="busy" @click="finish(true)">{{
           t('projects.discard')
         }}</AppButton>
-        <AppButton v-if="!uncertain" :busy="busy" @click="saveAndLeave">{{
-          t('projects.submit')
-        }}</AppButton>
+        <AppButton
+          v-if="!uncertain"
+          :busy="busy"
+          :disabled="!tracking?.validDomains"
+          @click="saveAndLeave"
+          >{{ t('projects.submit') }}</AppButton
+        >
       </div>
     </AppDialog>
   </section>
