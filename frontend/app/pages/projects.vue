@@ -2,12 +2,24 @@
 import { AppShell } from '~/modules/shell'
 import { useLogout } from '~/modules/account'
 import { ThemeOptions } from '~/modules/settings'
-import { useRecentProjects, useProjects, ProjectsScreen, ProjectSettings } from '~/modules/projects'
-definePageMeta({ alias: ['/', '/projects/:id([a-z0-9]+)/settings'], key: 'projects' })
+import {
+  provideTrash,
+  TrashActions,
+  useRecentProjects,
+  useProjects,
+  ProjectsScreen,
+  ProjectSettings,
+} from '~/modules/projects'
+definePageMeta({
+  alias: ['/', '/projects/trash', '/projects/:id([a-z0-9]+)/settings'],
+  key: 'projects',
+})
 const route = useRoute()
+const inTrash = computed(() => route.path === '/projects/trash')
 const id = computed(() => (typeof route.params.id === 'string' ? route.params.id : undefined))
-defineProps<{ email: string; masked: boolean; firstVisit: boolean }>()
-const { active } = useProjects()
+const props = defineProps<{ email: string; masked: boolean; firstVisit: boolean }>()
+provideTrash(() => props.masked)
+const { active, trash } = useProjects()
 const recent = useRecentProjects(active)
 const current = ref<string>()
 watchEffect(() => {
@@ -16,16 +28,17 @@ watchEffect(() => {
     current.value = undefined
 })
 async function create() {
-  if (!id.value || !(await router.push('/projects'))) creating.value = true
+  if ((!id.value && !inTrash.value) || !(await router.push({ path: '/projects', force: true })))
+    creating.value = true
 }
 const router = useRouter()
 const creating = ref(false)
-watch(id, () => {
+watch([id, inTrash], () => {
   creating.value = false
 })
 function home() {
   creating.value = false
-  void navigateTo('/projects')
+  void router.push({ path: '/projects', force: true })
 }
 const { busy, message, signOut } = useLogout()
 const editor = useTemplateRef<{ dirty: boolean; leave(): boolean | Promise<boolean> }>('editor')
@@ -36,7 +49,9 @@ async function logout() {
 <template>
   <AppShell
     :email="email"
+    :in-trash="inTrash"
     :sites="active"
+    :trash-count="trash?.length"
     :recent="recent"
     :current="current"
     :creating="creating"
@@ -51,10 +66,13 @@ async function logout() {
     @sign-out="logout"
     @clear="message = ''"
   >
+    <TrashActions v-if="!masked" />
     <template #theme><ThemeOptions /></template>
     <ProjectSettings v-if="id" :id="id" ref="editor" :key="id" :masked="masked" />
     <ProjectsScreen
       v-else
+      :key="String(inTrash)"
+      :in-trash="inTrash"
       v-model:creating="creating"
       :landing="route.path === '/'"
       :masked="masked"

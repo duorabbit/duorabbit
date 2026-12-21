@@ -4,7 +4,7 @@ import { projectKeys } from './keys'
 import type { Project } from './project'
 import { readProject, replaceProject } from './requests'
 
-const changes: InjectionKey<BroadcastChannel> = Symbol()
+export const changes: InjectionKey<BroadcastChannel> = Symbol()
 export function useProjectUpdates() {
   const client = useQueryClient()
   const channel = new BroadcastChannel('duorabbit-projects')

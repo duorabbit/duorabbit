@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {
+  IconTrash,
   IconFolders,
   IconLayoutDashboard,
   IconUsers,
@@ -8,8 +9,8 @@ import {
 } from '@tabler/icons-vue'
 import { AppTooltip } from '~/shared/ui'
 import { t } from '~/shared/i18n'
-defineProps<{ current: boolean; collapsed?: boolean }>()
-const emit = defineEmits<{ home: [] }>()
+defineProps<{ inTrash?: boolean; trashCount?: number; current: boolean; collapsed?: boolean }>()
+const emit = defineEmits<{ trash: []; home: [] }>()
 const reports = [
   [IconLayoutDashboard, t('shell.overview')],
   [IconRoute, t('shell.sources')],
@@ -40,6 +41,17 @@ const reports = [
       @click="emit('home')"
     >
       <IconFolders aria-hidden="true" /><span v-if="!collapsed">{{ t('shell.all') }}</span>
+    </button>
+    <button
+      :aria-current="inTrash ? 'page' : undefined"
+      :aria-label="t('projects.trash') + (trashCount === undefined ? '' : ' ' + trashCount)"
+      @click="
+        emit('trash');
+        $router.push({ path: '/projects/trash', force: true })
+      "
+    >
+      <IconTrash aria-hidden="true" /><span v-if="!collapsed">{{ t('projects.trash') }}</span
+      ><span v-if="trashCount !== undefined" class="ml-auto">{{ trashCount }}</span>
     </button>
   </div>
 </template>

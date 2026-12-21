@@ -43,3 +43,15 @@ export async function replaceProject(
     throw new ApiError('unknown', response.status)
   return data
 }
+
+export async function changeTrash(id: string, restore: boolean, signal: AbortSignal) {
+  const { data, response } = await request(signal, (api, attempt) => {
+    const options = { params: { path: { id } }, signal: attempt }
+    return restore
+      ? api.POST('/api/projects/{id}/restore', options)
+      : api.DELETE('/api/projects/{id}', options)
+  })
+  if (response.status !== 200 || !isProject(data) || data.id !== id || !!data.delete_at === restore)
+    throw new ApiError('unknown', response.status)
+  return data
+}

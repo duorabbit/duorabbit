@@ -1,6 +1,13 @@
 <script setup lang="ts">
-import { dateTime, t } from '~/shared/i18n'
+import RestoreProject from './RestoreProject.vue'
+import { t } from '~/shared/i18n'
 import { AppButton, AppField, AppDialog } from '~/shared/ui'
+import { useTrash } from './trash'
+const trash = useTrash()
+async function askDelete() {
+  if ((await leave()) && project.value && !project.value.delete_at && !props.masked)
+    trash.confirm(project.value)
+}
 import { rememberProject } from './selection'
 import { useProject } from './queries'
 import { sameSettings, useUpdateProject } from './update'
@@ -196,12 +203,7 @@ onActivated(() => {
     <template v-else-if="project?.delete_at">
       <h2 class="mt-6">{{ t('projects.trashed') }}</h2>
       <p>{{ project.name }} <code>{{ project.id }}</code></p>
-      <p>
-        {{ t('projects.deadline') }}
-        <time :datetime="project.delete_at"
-          >{{ dateTime(new Date(project.delete_at), 'UTC') }} {{ t('projects.utc') }}</time
-        >
-      </p>
+      <RestoreProject :project="project" />
     </template>
     <template v-else-if="project">
       <section class="mt-8 rounded-xl border border-(--line) p-5">
@@ -263,6 +265,16 @@ onActivated(() => {
         <dt class="mt-4 font-semibold">{{ t('projects.allowed') }}</dt>
         <dd>{{ project.allowed_domains.join(', ') || t('projects.allDomains') }}</dd>
       </dl>
+      <section class="mt-5 rounded-xl border border-(--line) p-5">
+        <h2>{{ t('projects.danger') }}</h2>
+        <AppButton
+          class="mt-3 text-(--error)"
+          variant="ghost"
+          :disabled="busy || trash.disabled.value"
+          @click="askDelete"
+          >{{ t('projects.delete') }}</AppButton
+        >
+      </section>
     </template>
     <AppDialog
       v-if="!masked && pending"

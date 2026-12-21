@@ -18,6 +18,8 @@ const props = defineProps<{
   recent: string[]
   sites?: { id: string; name: string; allowed_domains: string[] }[]
   current?: string
+  inTrash?: boolean
+  trashCount?: number
   detail: boolean
   creating: boolean
   firstVisit: boolean
@@ -183,7 +185,10 @@ onDeactivated(() => {
           <IconPlus aria-hidden="true" /><span v-if="!collapsed">{{ t('projects.submit') }}</span>
         </button>
         <SidebarLinks
-          :current="!creating && !detail"
+          :in-trash="inTrash"
+          @trash="drawer = false"
+          :trash-count="trashCount"
+          :current="!creating && !detail && !inTrash"
           :collapsed="collapsed"
           @home="windowScroll"
         /><ProfileButton :email="email" :compact="collapsed" @click="showProfile" />
@@ -194,17 +199,25 @@ onDeactivated(() => {
             <IconX aria-hidden="true" />
           </button>
         </div>
-        <SidebarLinks :current="!creating && !detail" @home="windowScroll" />
+        <SidebarLinks
+          :in-trash="inTrash"
+          @trash="drawer = false"
+          :trash-count="trashCount"
+          :current="!creating && !detail && !inTrash"
+          @home="windowScroll"
+        />
       </AppDialog>
       <header>
         <button v-if="phone" :aria-label="t('shell.expand')" @click="toggle">
           <IconMenu2 aria-hidden="true" />
         </button>
         <nav :aria-label="t('shell.breadcrumb')">
-          <span :aria-current="creating || detail ? undefined : 'page'">{{ t('shell.all') }}</span>
-          <template v-if="creating || detail"
+          <span :aria-current="creating || detail || inTrash ? undefined : 'page'">{{
+            t('shell.all')
+          }}</span>
+          <template v-if="creating || detail || inTrash"
             ><IconChevronRight aria-hidden="true" /><span aria-current="page">{{
-              detail ? t('projects.settings') : t('projects.new')
+              inTrash ? t('projects.trash') : detail ? t('projects.settings') : t('projects.new')
             }}</span></template
           >
         </nav>
