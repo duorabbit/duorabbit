@@ -79,7 +79,7 @@
   "projects.intro": "Choose which sites can send events and when each reporting day starts.",
   "projects.name": "Project name",
   "projects.addHosts": "Add domains",
-  "projects.hostHint": "Enter a host or paste website addresses. Press Enter or comma to add. Each domain includes its subdomains.",
+  "projects.hostHint": "Enter at least one host or paste website addresses. Press Enter or comma to add. Each domain includes its subdomains.",
   "projects.zoneOffset": "UTC{offset}",
   "projects.hostCount": "{count} / 20",
   "projects.removeHost": "Remove {host}",

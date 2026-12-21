@@ -252,17 +252,20 @@ onActivated(() => {
             v-model:description="description"
             :disabled="busy || !!uncertain"
           />
-          <TrackingFields
-            :masked="masked"
-            ref="tracking"
-            :key="reset"
-            v-model:entry="entry"
-            v-model:domains="domains"
-            v-model:zone="zone"
-            v-model:restricted="restricted"
-            :saved-zone="base?.time_zone ?? ''"
-            :disabled="busy || !!uncertain"
-          />
+          <section class="grid min-w-0 gap-4 border-t border-(--line) pt-5">
+            <h2>{{ t('projects.tracking') }}</h2>
+            <TrackingFields
+              ref="tracking"
+              :key="reset"
+              v-model:entry="entry"
+              v-model:domains="domains"
+              v-model:zone="zone"
+              v-model:restricted="restricted"
+              :masked="masked"
+              :saved-zone="base?.time_zone ?? ''"
+              :disabled="busy || !!uncertain"
+            />
+          </section>
           <div v-if="dirty" class="save-bar">
             <p v-if="message" role="alert">{{ t(message) }}</p>
             <template v-if="uncertain">

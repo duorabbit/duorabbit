@@ -10,10 +10,9 @@ import TrackingFields from './TrackingFields.vue'
 const props = defineProps<{ first: boolean; masked: boolean }>()
 const emit = defineEmits<{ cancel: []; created: [string] }>()
 const name = ref('')
-const description = ref('')
 const entry = ref('')
 const domains = ref<string[]>([])
-const restricted = ref(true)
+const restricted = ref(false)
 const deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 const zone = ref(deviceZone)
 const general = useTemplateRef<GeneralControls>('general')
@@ -30,16 +29,7 @@ onBeforeUnmount(() => {
 const router = useRouter()
 const done = ref(false)
 const dirty = computed(
-  () =>
-    !done.value &&
-    !!(
-      name.value ||
-      description.value ||
-      entry.value ||
-      domains.value.length ||
-      !restricted.value ||
-      zone.value !== deviceZone
-    ),
+  () => !done.value && !!(name.value || restricted.value || zone.value !== deviceZone),
 )
 const pending = shallowRef<(allow: boolean) => void>()
 const form = useTemplateRef<HTMLFormElement>('form')
@@ -127,7 +117,6 @@ async function submit() {
     busy.value = false
     await nextTick()
     if (problem.code === 'invalid_name') await general.value?.reject('name')
-    else if (problem.code === 'invalid_description') await general.value?.reject('description')
     else if (problem.code) tracking.value.reject(problem.code)
     else {
       uncertain.value = !!problem.uncertain
@@ -145,25 +134,15 @@ async function submit() {
     <SetupSteps v-if="first" step="project" class="mb-6" />
     <h1>{{ t(first ? 'projects.first' : 'projects.new') }}</h1>
     <p class="mt-2 text-(--muted)">{{ t('projects.intro') }}</p>
-    <form
-      ref="form"
-      class="mt-8 grid gap-5 rounded-xl border border-(--line) p-5"
-      @submit.prevent="submit"
-    >
-      <h2>{{ t('projects.general') }}</h2>
-      <GeneralFields
-        ref="general"
-        v-model:name="name"
-        v-model:description="description"
-        :disabled="busy || uncertain"
-      />
+    <form ref="form" class="mt-8 grid gap-5" @submit.prevent="submit">
+      <GeneralFields ref="general" v-model:name="name" creating :disabled="busy || uncertain" />
       <TrackingFields
-        :masked="masked"
         ref="tracking"
         v-model:entry="entry"
         v-model:domains="domains"
         v-model:zone="zone"
         v-model:restricted="restricted"
+        :masked="masked"
         :saved-zone="deviceZone"
         :disabled="busy || uncertain"
       />
@@ -175,7 +154,9 @@ async function submit() {
         <AppButton :disabled="busy" variant="secondary" @click="emit('cancel')">{{
           t(first ? 'projects.skip' : 'projects.cancel')
         }}</AppButton>
-        <AppButton type="submit" :busy="busy">{{ t('projects.submit') }}</AppButton>
+        <AppButton type="submit" :busy="busy" :disabled="!tracking?.validDomains">{{
+          t('projects.submit')
+        }}</AppButton>
       </div>
     </form>
     <AppDialog
@@ -194,9 +175,13 @@ async function submit() {
         <AppButton variant="secondary" :disabled="busy" @click="finish(true)">{{
           t('projects.discard')
         }}</AppButton>
-        <AppButton v-if="!uncertain" :busy="busy" @click="saveAndLeave">{{
-          t('projects.submit')
-        }}</AppButton>
+        <AppButton
+          v-if="!uncertain"
+          :busy="busy"
+          :disabled="!tracking?.validDomains"
+          @click="saveAndLeave"
+          >{{ t('projects.submit') }}</AppButton
+        >
       </div>
     </AppDialog>
   </section>

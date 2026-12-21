@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { t } from '~/shared/i18n'
 import { AppField } from '~/shared/ui'
-defineProps<{ disabled: boolean }>()
+defineProps<{ disabled: boolean; creating?: boolean }>()
 const name = defineModel<string>('name', { required: true })
-const description = defineModel<string>('description', { required: true })
+const description = defineModel<string>('description', { default: '' })
 const nameField = useTemplateRef<{ focus(): void }>('nameField')
 const descriptionField = useTemplateRef<{ focus(): void }>('descriptionField')
 const nameError = ref('')
@@ -48,6 +48,7 @@ defineExpose({ validate, reject })
     :error="nameError"
   />
   <AppField
+    v-if="!creating"
     ref="descriptionField"
     v-model="description"
     :disabled="disabled"
