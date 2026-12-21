@@ -438,3 +438,46 @@ test('the time zone dialog blocks the save shortcut behind it', async ({ page })
   await expect(page.getByLabel('Time zone', { exact: true })).toBeFocused()
   expect(writes).toEqual([])
 })
+
+test('New project explains that settings can change without prefilling the draft', async ({
+  page,
+}) => {
+  const writes = await captureCreation(page)
+  await expect(page.getByText('You can change these settings later.')).toBeVisible()
+  const name = page.getByRole('textbox', { name: 'Project name' })
+  await expect(name).toHaveAttribute('placeholder', 'e.g. Orbit Design')
+  await expect(name).toHaveValue('')
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page).toHaveURL('/projects')
+  expect(writes).toEqual([])
+})
+
+for (const width of [320, 767, 768, 1440]) {
+  test(`New project fits the workspace at ${String(width)}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 850 })
+    await page.emulateMedia({
+      colorScheme: width < 768 ? 'dark' : 'light',
+      reducedMotion: 'reduce',
+    })
+    await openForm(page, (route) => route.abort())
+    const header = await page.locator('header').boundingBox()
+    const field = await page.getByLabel('Project name').boundingBox()
+    const cancel = await page.getByRole('button', { name: 'Cancel' }).boundingBox()
+    const create = await page.getByRole('button', { name: 'Create project' }).boundingBox()
+    if (!header || !field || !cancel || !create) throw new Error('Missing project controls')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    expect(field.x + field.width / 2).toBeCloseTo(header.x + header.width / 2, 0)
+    expect(create.x + create.width).toBeCloseTo(field.x + field.width, 0)
+    if (width < 768) {
+      expect(field.x).toBeGreaterThan(0)
+      expect(field.width).toBeGreaterThanOrEqual(width - 48)
+      expect(create.width).toBe(field.width)
+      expect(cancel.width).toBe(field.width)
+      expect(create.y + create.height).toBeLessThanOrEqual(cancel.y)
+    } else {
+      expect(field.width).toBe(Math.min(500, header.width - 44))
+      expect(cancel.x + cancel.width).toBeLessThan(create.x)
+      expect(cancel.y).toBeCloseTo(create.y, 0)
+    }
+  })
+}
