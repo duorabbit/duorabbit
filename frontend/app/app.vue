@@ -3,13 +3,12 @@ import { useAccess } from '~/modules/account'
 import { ThemePicker } from '~/modules/settings'
 import { AppButton } from '~/shared/ui'
 import { t } from '~/shared/i18n'
-const { access, masked, session, retry, online, error } = useAccess()
 const router = useRouter()
 const route = router.currentRoute
+const catalog = computed(() => import.meta.dev && route.value.name === 'components')
+const { access, masked, session, retry, online, error } = useAccess(() => !catalog.value)
 const publicPage = computed(
-  () =>
-    (route.value.name === 'not-found' && route.value.path !== '/') ||
-    route.value.name === 'components',
+  () => (route.value.name === 'not-found' && route.value.path !== '/') || catalog.value,
 )
 const pageProps = computed(() =>
   access.value?.screen === 'projects'
