@@ -29,7 +29,7 @@ export async function checkAccess(signal: AbortSignal) {
 }
 
 const actions: InjectionKey<{
-  confirm: (access: Session, source?: 'registration') => void
+  confirm: (access: Session, source?: 'registration' | 'existing') => void
   logout: () => void
 }> = Symbol()
 
@@ -42,8 +42,9 @@ export function useSessionActions() {
 export function useAccess(enabled: () => boolean, onRegistered: () => void) {
   const client = useQueryClient()
   const session = ref(0)
+  let setupNotice: string | undefined
   const channel = coordinateSession(() => {
-    reset()
+    reset(setupNotice)
     void client.resetQueries({ queryKey: accountKeys.access() })
   }, clearSession)
   let controller = createSessionController()
@@ -65,7 +66,8 @@ export function useAccess(enabled: () => boolean, onRegistered: () => void) {
       notice: expired ? t('account.expired') : undefined,
     })
   }
-  function reset() {
+  function reset(notice?: string) {
+    setupNotice = notice
     waiting.value = false
     void client.cancelQueries({ queryKey: accountKeys.access() })
     clearPrivateData()
@@ -73,8 +75,9 @@ export function useAccess(enabled: () => boolean, onRegistered: () => void) {
   provide(actions, {
     confirm(access, source) {
       if (access.screen === 'projects') {
-        reset()
-        channel.login()
+        reset(source === 'existing' ? access.notice : undefined)
+        // The tab that created the owner will announce the login and trigger a fresh check.
+        if (source !== 'existing') channel.login()
         if (source === 'registration') onRegistered()
       }
       client.setQueryData(accountKeys.access(), access)
@@ -116,6 +119,8 @@ export function useAccess(enabled: () => boolean, onRegistered: () => void) {
           channel.login()
         }
       }
+      if (setupNotice && current.screen === 'projects') current.notice = setupNotice
+      setupNotice = undefined
       return current
     },
   })

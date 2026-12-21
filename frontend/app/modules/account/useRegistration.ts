@@ -70,7 +70,7 @@ export function useRegistration() {
       if (phase.value === 'existing') access.notice = t('account.alreadySetUp')
       else if (phase.value === 'created' && access.screen === 'login')
         access.notice = t('account.createdWithoutSession')
-      confirm(access, phase.value === 'existing' ? undefined : 'registration')
+      confirm(access, phase.value === 'existing' ? 'existing' : 'registration')
     } catch (error) {
       if (!signal.aborted) message.value = t(requestErrorKey(error))
     } finally {

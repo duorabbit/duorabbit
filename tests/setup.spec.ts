@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 const email = 'owner@example.org'
 const password = '  dusk Mars 7!  '
-test.use({ locale: 'uk-UA' })
+test.use({ locale: 'uk-UA', timezoneId: 'Europe/Paris' })
 
 async function fill(page: Page) {
   await page.goto('/')
@@ -193,6 +193,10 @@ test('a second tab learns that setup already finished and checks the shared sess
   context,
 }) => {
   const other = await context.newPage()
+  let visits = 0
+  page.on('framenavigated', (frame) => {
+    if (frame === page.mainFrame() && new URL(frame.url()).pathname === '/projects/new') visits++
+  })
   let posts = 0
   await context.route('/api/setup', (route) => {
     if (route.request().method() === 'GET') return route.fulfill({ json: { needed: !posts } })
@@ -220,12 +224,21 @@ test('a second tab learns that setup already finished and checks the shared sess
   const checking = page.waitForRequest('**/api/me')
   await page.getByRole('button', { name: 'Create account' }).click()
   await checking
+  const shared = other.waitForRequest('**/api/me')
   await other.getByRole('button', { name: 'Create account' }).click()
-  for (const tab of [other, page]) {
-    await expect(tab.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible()
-  }
+  await shared
+  const projects = other.getByRole('heading', { name: 'Projects', exact: true })
+  const notice = other.getByRole('alert')
+  await expect(projects).toBeVisible()
+  await expect(notice).toContainText('already set up in another tab')
+  await expect(page.getByRole('heading', { name: 'Account created' })).toBeVisible()
+  const rechecked = other.waitForResponse('**/api/me')
   release.resolve(undefined)
-  await expect(other.getByRole('alert')).toContainText('already set up in another tab')
+  await expect(page.getByRole('heading', { name: 'Create your first project' })).toBeVisible()
+  await rechecked
+  await expect(projects).toBeVisible()
+  await expect(notice).toContainText('already set up in another tab')
+  expect(visits).toBe(1)
   expect(posts).toBe(2)
 })
 
@@ -397,6 +410,7 @@ test('first project keeps one mobile logo and keyboard access to the profile and
 }) => {
   await page.setViewportSize({ width: 320, height: 568 })
   await page.emulateMedia({ colorScheme: 'light' })
+  await page.route('/api/**', (route) => route.abort())
   await page.route('/api/setup', (route) =>
     route.fulfill(
       route.request().method() === 'GET'
@@ -595,7 +609,7 @@ test('creating replaces the first form and an older setup entry returns to setti
 }) => {
   const writes = await firstProject(page)
   await page.getByLabel('Project name').fill('Shop')
-  await page.getByLabel('Allow all domains').check()
+  await expect(page.getByLabel('Allow all domains')).toBeChecked()
   await page.getByRole('button', { name: 'Create project' }).click()
   await expect(page.getByText('Project created', { exact: true })).toBeVisible()
   await expect(page).toHaveURL('/projects/z3v5x2mq7tbz/settings')
@@ -605,7 +619,9 @@ test('creating replaces the first form and an older setup entry returns to setti
   await expect(page.getByRole('heading', { name: 'Project settings' })).toBeVisible()
   await expect(page).toHaveURL('/projects/z3v5x2mq7tbz/settings')
   await expect(page.getByText('Project created', { exact: true })).toHaveCount(0)
-  expect(writes).toHaveLength(1)
+  expect(writes).toEqual([
+    { name: 'Shop', description: '', allowed_domains: [], time_zone: 'Europe/Paris' },
+  ])
 })
 
 test('a rejected creation from Skip for now keeps the first draft', async ({ page }) => {

@@ -29,12 +29,17 @@ async function openForm(
   await expect(page.getByLabel('Project name')).toBeVisible()
 }
 
-test('a guarded departure can cancel, discard, or create before continuing', async ({ page }) => {
+async function captureCreation(page: Page) {
   const writes: unknown[] = []
   await openForm(page, async (route) => {
     writes.push(route.request().postDataJSON())
     await route.fulfill({ status: 201, json: project })
   })
+  return writes
+}
+
+test('a guarded departure can cancel, discard, or create before continuing', async ({ page }) => {
+  const writes = await captureCreation(page)
   const name = page.getByLabel('Project name')
   const dialog = page.getByRole('dialog')
   await name.fill('Discard')
@@ -60,11 +65,7 @@ test('a guarded departure can cancel, discard, or create before continuing', asy
 test('limits count Unicode code points and distinct host names before submitting', async ({
   page,
 }) => {
-  const writes: unknown[] = []
-  await openForm(page, async (route) => {
-    writes.push(route.request().postDataJSON())
-    await route.fulfill({ status: 201, json: project })
-  })
+  const writes = await captureCreation(page)
   const submit = page.getByRole('button', { name: 'Create project' })
   const name = page.getByLabel('Project name')
   const domains = page.getByLabel('Add domains')
@@ -370,13 +371,9 @@ test('confirmed creation refreshes another tab without navigating it or repeatin
 })
 
 test('only a valid restriction can be submitted or saved before leaving', async ({ page }) => {
-  const writes: unknown[] = []
   await page.setViewportSize({ width: 320, height: 568 })
   await page.emulateMedia({ colorScheme: 'dark' })
-  await openForm(page, async (route) => {
-    writes.push(route.request().postDataJSON())
-    await route.fulfill({ status: 201, json: project })
-  })
+  const writes = await captureCreation(page)
   const submit = page.getByRole('button', { name: 'Create project' })
   const input = page.getByLabel('Add domains')
   const name = page.getByLabel('Project name')
@@ -414,11 +411,7 @@ test('only a valid restriction can be submitted or saved before leaving', async 
 })
 
 test('allowing all ignores hidden tags and invalid input', async ({ page }) => {
-  const writes: unknown[] = []
-  await openForm(page, async (route) => {
-    writes.push(route.request().postDataJSON())
-    await route.fulfill({ status: 201, json: project })
-  })
+  const writes = await captureCreation(page)
   await page.getByLabel('Project name').fill('Shop')
   await page.getByLabel('Restrict to specific domains').check()
   const input = page.getByLabel('Add domains')
@@ -432,4 +425,16 @@ test('allowing all ignores hidden tags and invalid input', async ({ page }) => {
   expect(writes).toEqual([
     { name: 'Shop', description: '', allowed_domains: [], time_zone: 'Europe/Paris' },
   ])
+})
+
+test('the time zone dialog blocks the save shortcut behind it', async ({ page }) => {
+  const writes = await captureCreation(page)
+  await page.getByLabel('Project name').fill('Shop')
+  await page.getByLabel('Time zone', { exact: true }).click()
+  const search = page.getByRole('combobox', { name: 'Find a time zone' })
+  await search.press('Control+s')
+  await search.press('Meta+s')
+  await search.press('Escape')
+  await expect(page.getByLabel('Time zone', { exact: true })).toBeFocused()
+  expect(writes).toEqual([])
 })

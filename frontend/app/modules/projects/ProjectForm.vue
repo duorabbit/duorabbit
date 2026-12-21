@@ -60,6 +60,7 @@ function shortcut(event: KeyboardEvent) {
   if (
     router.currentRoute.value.path !== '/projects/new' ||
     pending.value ||
+    document.querySelector('[role="dialog"]') ||
     !(event.ctrlKey || event.metaKey) ||
     event.key.toLowerCase() !== 's'
   )
