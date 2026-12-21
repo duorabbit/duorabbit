@@ -21,6 +21,7 @@ export interface GeneralControls {
   reject(field: 'name' | 'description'): Promise<void>
 }
 export interface TrackingControls {
+  validDomains: boolean
   validate(): boolean
   reject(code: 'invalid_time_zone' | 'invalid_domain' | 'too_many_domains'): void
 }
