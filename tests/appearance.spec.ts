@@ -21,6 +21,8 @@ test('personal settings replace navigation and return to the draft at its scroll
   await page.getByRole('button', { name: 'New project' }).click()
   const name = page.getByLabel('Project name')
   await name.fill('Unpublished')
+  // The form can accept input before navigation finishes scrolling the new page to the top.
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
   await page.evaluate(() => {
     window.scrollTo(0, 120)
   })
