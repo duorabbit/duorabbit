@@ -97,6 +97,7 @@
   "projects.zone": "Time zone",
   "projects.description": "Description · optional",
   "projects.submit": "Create project",
+  "projects.creating": "Creating…",
   "projects.conflict": "This project changed elsewhere. Overwrite its name and description or reload the latest settings.",
   "projects.reload": "Reload latest",
   "projects.overwrite": "Overwrite",

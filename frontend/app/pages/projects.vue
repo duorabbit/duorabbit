@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { IconCheck } from '@tabler/icons-vue'
 import { t } from '~/shared/i18n'
 import { AppShell } from '~/modules/shell'
 import { useLogout } from '~/modules/account'
@@ -78,8 +79,11 @@ async function logout() {
     <p
       v-if="id && created === id"
       role="status"
-      class="mt-5 text-center font-medium text-(--accent-text)"
+      class="mt-5 flex items-center justify-center gap-2 font-medium text-(--accent-text)"
     >
+      <Transition appear name="confirmation">
+        <IconCheck aria-hidden="true" :size="20" />
+      </Transition>
       {{ t('projects.success') }}
     </p>
     <ProjectForm
@@ -108,3 +112,14 @@ async function logout() {
     />
   </AppShell>
 </template>
+<style scoped>
+.confirmation-enter-active {
+  stroke-dasharray: 24;
+  animation: check 200ms ease-out;
+}
+@keyframes check {
+  from {
+    stroke-dashoffset: 24;
+  }
+}
+</style>

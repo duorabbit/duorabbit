@@ -128,6 +128,10 @@ test('each visible field validation error reveals and focuses its field without 
     await page.getByRole('button', { name: 'Create project' }).click()
     await expect(page.getByLabel(label, { exact: label === 'Time zone' })).toBeFocused()
     await expect(page.getByRole('alert')).toContainText(message)
+    const submit = page.getByRole('button', { name: 'Create project' })
+    await expect(submit).toBeEnabled()
+    await expect(submit).toHaveAttribute('aria-busy', 'false')
+    await expect(page.getByText('Project created')).toHaveCount(0)
     await expect(page.getByLabel('Project name')).toHaveValue('Draft')
   }
 })
@@ -154,7 +158,10 @@ test('offline submission is never queued and a lost response offers only a list 
   await expect(submit).toBeEnabled()
   expect(writes).toBe(0)
   await submit.dblclick()
-  await expect(submit).toBeDisabled()
+  const creating = page.getByRole('button', { name: 'Creating…', exact: true })
+  await expect(creating).toBeDisabled()
+  await expect(creating).toHaveAttribute('aria-busy', 'true')
+  await expect(creating.locator('svg[aria-hidden="true"]')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Cancel' })).toBeDisabled()
   release.resolve(undefined)
   await expect(page.getByRole('alert')).toContainText('Check')
@@ -322,6 +329,70 @@ for (const failure of ['timeout', 'server error'] as const) {
     await expect(page.getByRole('listitem')).toContainText('Saved')
     await expect(page.getByText('Project created')).toHaveCount(0)
     expect(writes).toBe(1)
+  })
+}
+
+for (const motion of ['normal', 'system', 'Appearance']) {
+  test(`creation feedback respects ${motion} motion and survives a session check`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({
+      colorScheme: motion === 'system' ? 'dark' : 'light',
+      reducedMotion: motion === 'system' ? 'reduce' : 'no-preference',
+    })
+    if (motion === 'Appearance') {
+      await page.route('/api/setup', (route) => route.fulfill({ json: { needed: false } }))
+      await page.route('/api/me', (route) =>
+        route.fulfill({ json: { email: 'owner@example.org' } }),
+      )
+      await page.goto('/settings/appearance')
+      await page.getByRole('radio', { name: 'On', exact: true }).press('Space')
+    }
+    const release = Promise.withResolvers<undefined>()
+    let posts = 0
+    await openForm(page, async (route) => {
+      posts++
+      await release.promise
+      await route.fulfill({ status: 201, json: project })
+    })
+    await page.getByLabel('Project name').fill('Saved')
+    await page.getByRole('button', { name: 'Create project' }).click()
+    const spinner = page.getByRole('button', { name: 'Creating…' }).locator('svg')
+    await expect(spinner).toBeVisible()
+    expect(await spinner.evaluate((icon) => icon.getAnimations().length)).toBe(
+      motion === 'normal' ? 1 : 0,
+    )
+    const status = page.getByRole('status').filter({ hasText: 'Project created' })
+    await expect(status).toHaveCount(0)
+    let starts = 0
+    await page.exposeFunction('recordCheck', () => starts++)
+    await page.evaluate(() => {
+      document.addEventListener('animationstart', (event) => {
+        if (event.target instanceof SVGElement && event.target.closest('[role="status"]'))
+          (window as Window & typeof globalThis & { recordCheck(): void }).recordCheck()
+      })
+    })
+    release.resolve(undefined)
+    await expect(page).toHaveURL('/projects/' + project.id + '/settings')
+    await expect(status).toHaveText('Project created')
+    const check = status.locator('svg[aria-hidden="true"]')
+    await expect(check).toBeVisible()
+    const expected = motion === 'normal' ? 1 : 0
+    await expect.poll(() => starts).toBe(expected)
+    await check.evaluate(async (icon) => {
+      await Promise.all(icon.getAnimations().map((animation) => animation.finished))
+    })
+    for (const hidden of [true, false]) {
+      await page.evaluate((value) => {
+        Object.defineProperty(document, 'hidden', { configurable: true, value })
+        document.dispatchEvent(new Event('visibilitychange'))
+      }, hidden)
+      await expect(status).toBeVisible({ visible: !hidden })
+    }
+    await expect(check).toBeVisible()
+    expect(await check.evaluate((icon) => icon.getAnimations().length)).toBe(0)
+    expect(starts).toBe(expected)
+    expect(posts).toBe(1)
   })
 }
 
