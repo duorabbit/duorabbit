@@ -522,6 +522,8 @@ test('profile changes theme and allows cancelling sign out with the keyboard', a
   await expect(page.getByRole('menuitemradio')).toHaveCount(0)
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(23, 24, 28)')
   await page.keyboard.press('ArrowDown')
+  await expect(dialog.getByRole('button', { name: 'Help' })).toBeFocused()
+  await page.keyboard.press('ArrowDown')
   await expect(dialog.getByRole('button', { name: 'Log out' })).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(page.getByRole('dialog', { name: 'Log out?' })).toBeVisible()
