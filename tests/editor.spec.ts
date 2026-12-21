@@ -132,3 +132,101 @@ test('offline editing and a lost response never queue or repeat the write', asyn
   expect(writes).toBe(1)
   expect(checks).toBe(2)
 })
+
+test('another tab refreshes the project without replacing a draft', async ({ page, context }) => {
+  const tab = await context.newPage()
+  let current = project
+  await tab.route('/api/setup', (route) => route.fulfill({ json: { needed: false } }))
+  await tab.route('/api/me', (route) => route.fulfill({ json: { email: 'owner@example.org' } }))
+  await tab.route('/api/projects', (route) => route.fulfill({ json: [current] }))
+  for (const browser of [page, tab]) {
+    await browser.route(endpoint, (route) => {
+      if (route.request().method() === 'PUT') current = { ...project, name: 'Pear' }
+      return route.fulfill({ json: current })
+    })
+    await browser.goto(path)
+    await expect(browser.getByLabel('Project name')).toHaveValue('Orchard')
+  }
+  await page.getByLabel('Project name').fill('Apple')
+  await tab.getByLabel('Project name').fill('Pear')
+  await tab.getByRole('button', { name: 'Save changes' }).click()
+  await expect(tab.getByRole('heading', { name: 'Pear' })).toBeVisible()
+  await expect(page.getByText('Reload latest')).toBeVisible()
+  await expect(page.getByLabel('Project name')).toHaveValue('Apple')
+  await page.getByText('Reload latest').click()
+  await expect(page.getByLabel('Project name')).toHaveValue('Pear')
+})
+
+test('a masked logout prompt cannot save or survive session loss', async ({ page }) => {
+  let writes = 0
+  await page.route('/api/logout', (route) => {
+    writes++
+    return route.fulfill({ status: 204 })
+  })
+  await page.route(endpoint, (route) => {
+    if (route.request().method() === 'PUT') writes++
+    return route.fulfill({ json: project })
+  })
+  await page.goto(path)
+  await page.getByLabel('Project name').fill('Private draft')
+  await page.getByRole('button', { name: 'Profile' }).click()
+  for (let step = 0; step < 2; step++) await page.getByRole('button', { name: 'Sign out' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Unsaved changes' })
+  await expect(dialog).toBeVisible()
+  const ready = Promise.withResolvers<undefined>()
+  await page.route('/api/me', async (route) => {
+    await ready.promise
+    await route.fulfill({ status: 401, json: { code: 'unauthenticated' } })
+  })
+  for (const hidden of [true, false]) {
+    await page.evaluate((value) => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }, hidden)
+    await expect(dialog).toHaveCount(0)
+  }
+  await page.keyboard.press('Control+s')
+  ready.resolve(undefined)
+  await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
+  await expect(page.getByLabel('Project name')).toHaveCount(0)
+  expect(writes).toBe(0)
+})
+
+test('a rejected field keeps the draft and focuses the server error', async ({ page }) => {
+  await page.route(endpoint, (route) =>
+    route.request().method() === 'PUT'
+      ? route.fulfill({ status: 400, json: { code: 'invalid_description' } })
+      : route.fulfill({ json: project }),
+  )
+  await page.goto(path)
+  const description = page.getByLabel('Description')
+  await description.fill('Still here')
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(description).toHaveAttribute('aria-invalid', 'true')
+  await expect(description).toBeFocused()
+  await expect(description).toHaveValue('Still here')
+})
+
+for (const removed of [true, false]) {
+  test(`preflight blocks writes to a ${removed ? 'missing' : 'trashed'} project`, async ({
+    page,
+  }) => {
+    await page.goto(path)
+    await page.getByLabel('Project name').fill('Pear')
+    let writes = 0
+    await page.route(endpoint, (route) => {
+      if (route.request().method() === 'PUT') writes++
+      return removed
+        ? route.fulfill({ status: 404, json: { code: 'project_not_found' } })
+        : route.fulfill({ json: { ...project, delete_at: '2027-01-01T00:00:00Z' } })
+    })
+    await page.getByRole('button', { name: 'Save changes' }).click()
+    await expect(
+      page.getByRole('heading', {
+        name: removed ? 'Project not found' : 'This project is in Trash',
+      }),
+    ).toBeVisible()
+    await page.keyboard.press('Control+s')
+    expect(writes).toBe(0)
+  })
+}

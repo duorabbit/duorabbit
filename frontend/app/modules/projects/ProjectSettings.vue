@@ -5,10 +5,8 @@ import { rememberProject } from './selection'
 import { useProject } from './queries'
 import { sameSettings, useUpdateProject } from './update'
 const props = defineProps<{ id: string; masked: boolean }>()
-const { update, busy, message, unavailable, online, uncertain, verify } = useUpdateProject(
-  props.id,
-  () => props.masked,
-)
+const { update, busy, message, rejected, unavailable, online, uncertain, verify } =
+  useUpdateProject(props.id, () => props.masked)
 
 const { missing, data: project, isFetching, isPaused, errorKey, refetch } = useProject(props.id)
 watchEffect(() => {
@@ -28,7 +26,7 @@ const nameField = useTemplateRef<{ focus(): void }>('nameField')
 const descriptionField = useTemplateRef<{ focus(): void }>('descriptionField')
 const nameError = ref('')
 const descriptionError = ref('')
-const base = shallowRef(project.value)
+const base = shallowRef<typeof project.value>()
 const dirty = computed(
   () =>
     !!base.value &&
@@ -69,8 +67,12 @@ function shortcut(event: KeyboardEvent) {
   event.preventDefault()
   void save()
 }
-onMounted(() => window.addEventListener('keydown', shortcut))
-onBeforeUnmount(() => window.removeEventListener('keydown', shortcut))
+onMounted(() => {
+  window.addEventListener('keydown', shortcut)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', shortcut)
+})
 async function checkAgain() {
   if (await verify()) {
     await nextTick()
@@ -96,15 +98,24 @@ async function save(overwrite = false) {
   const notes = description.value.replaceAll('\r\n', '\n')
   const text = trimSpace(notes)
   nameError.value =
-    !title || [...title].length > 100 || /\p{Cc}/u.test(name.value) ? t('projects.invalidName') : ''
+    !title || Array.from(title).length > 100 || /\p{Cc}/u.test(name.value)
+      ? t('projects.invalidName')
+      : ''
   descriptionError.value =
-    [...text].length > 500 || /\p{Cc}/u.test(notes.replace(/[\n\t]/g, ''))
+    Array.from(text).length > 500 || /\p{Cc}/u.test(notes.replace(/[\n\t]/g, ''))
       ? t('projects.invalidDescription')
       : ''
   await nextTick()
   if (nameError.value) return nameField.value?.focus()
   if (descriptionError.value) return descriptionField.value?.focus()
   const saved = await update(expected, title, text)
+  if (rejected.value) {
+    if (rejected.value === 'invalid_name') nameError.value = t('projects.invalidName')
+    else descriptionError.value = t('projects.invalidDescription')
+    await nextTick()
+    if (nameError.value) nameField.value?.focus()
+    else descriptionField.value?.focus()
+  }
   if (saved) {
     await nextTick()
     discard()
@@ -134,9 +145,10 @@ const removeGuard = router.beforeEach((to) => {
 function beforeUnload(event: BeforeUnloadEvent) {
   if (!dirty.value) return
   event.preventDefault()
-  event.returnValue = true
 }
-onMounted(() => window.addEventListener('beforeunload', beforeUnload))
+onMounted(() => {
+  window.addEventListener('beforeunload', beforeUnload)
+})
 onBeforeUnmount(() => {
   removeGuard()
   finish()
@@ -191,18 +203,18 @@ onActivated(() => {
         <form class="mt-6 grid gap-5" @submit.prevent="save()">
           <h2>{{ t('projects.general') }}</h2>
           <AppField
-            :disabled="busy || !!uncertain"
             ref="nameField"
             v-model="name"
+            :disabled="busy || !!uncertain"
             :label="t('projects.name')"
             :error="nameError"
           />
           <AppField
-            :disabled="busy || !!uncertain"
             ref="descriptionField"
+            v-model="description"
+            :disabled="busy || !!uncertain"
             type="textarea"
             rows="4"
-            v-model="description"
             :label="t('projects.description')"
             :error="descriptionError"
           />
@@ -248,8 +260,8 @@ onActivated(() => {
     <AppDialog
       v-if="!masked && pending"
       :model-value="true"
-      @update:model-value="finish()"
       :title="t('projects.unsaved')"
+      @update:model-value="finish()"
     >
       <h2>{{ t('projects.unsaved') }}</h2>
       <p class="my-4">{{ t('projects.leave') }}</p>

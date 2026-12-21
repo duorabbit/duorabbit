@@ -16,7 +16,7 @@ function home() {
   void navigateTo('/projects')
 }
 const { busy, message, signOut } = useLogout()
-const editor = useTemplateRef<InstanceType<typeof ProjectSettings>>('editor')
+const editor = useTemplateRef<{ dirty: boolean; leave(): boolean | Promise<boolean> }>('editor')
 async function logout() {
   if (!editor.value || (await editor.value.leave())) await signOut()
 }
@@ -30,13 +30,13 @@ async function logout() {
     :busy="busy"
     :message="message"
     :detail="!!id"
+    :dirty="editor?.dirty"
     @home="home"
     @sign-out="logout"
-    :dirty="editor?.dirty"
     @clear="message = ''"
   >
     <template #theme><ThemeOptions /></template>
-    <ProjectSettings ref="editor" v-if="id" :masked="masked" :id="id" :key="id" />
+    <ProjectSettings v-if="id" :id="id" ref="editor" :key="id" :masked="masked" />
     <ProjectsScreen
       v-else
       v-model:creating="creating"

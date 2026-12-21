@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useAccess } from '~/modules/account'
-import { clearProjectSelection } from '~/modules/projects'
+import { clearProjectSelection, useProjectUpdates } from '~/modules/projects'
 import { ThemePicker, useAppearance } from '~/modules/settings'
 import { AppButton } from '~/shared/ui'
 import { t } from '~/shared/i18n'
@@ -19,6 +19,7 @@ const router = useRouter()
 const route = router.currentRoute
 const catalog = computed(() => import.meta.dev && route.value.name === 'components')
 const { access, masked, session, retry, online, error } = useAccess(() => !catalog.value)
+useProjectUpdates()
 watch(
   access,
   (current, previous) => {

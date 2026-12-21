@@ -4,6 +4,20 @@ import { projectKeys } from './keys'
 import type { Project } from './project'
 import { readProject, replaceProject } from './requests'
 
+const changes: InjectionKey<BroadcastChannel> = Symbol()
+export function useProjectUpdates() {
+  const client = useQueryClient()
+  const channel = new BroadcastChannel('duorabbit-projects')
+  provide(changes, channel)
+  function refresh() {
+    void client.invalidateQueries({ queryKey: projectKeys.all })
+  }
+  channel.onmessage = refresh
+  onBeforeUnmount(() => {
+    channel.close()
+  })
+}
+
 type Settings = Parameters<typeof replaceProject>[1]
 export function sameSettings(a: Settings, b: Settings) {
   return (
@@ -17,10 +31,22 @@ export function sameSettings(a: Settings, b: Settings) {
 
 export function useUpdateProject(id: string, masked: () => boolean) {
   const client = useQueryClient()
+  const channel = inject(changes)
   const controller = new AbortController()
   const { signal } = controller
-  onBeforeUnmount(() => controller.abort())
+  onBeforeUnmount(() => {
+    controller.abort()
+  })
   const key = projectKeys.detail(id)
+  function reconnect() {
+    if (client.getQueryState(key)?.status === 'success')
+      void client.invalidateQueries({ queryKey: key })
+  }
+  window.addEventListener('online', reconnect)
+  onBeforeUnmount(() => {
+    window.removeEventListener('online', reconnect)
+  })
+  const rejected = ref<'invalid_name' | 'invalid_description'>()
   const unavailable = ref(false)
   const message = ref<ReturnType<typeof requestErrorKey> | ''>('')
   const online = ref(onlineManager.isOnline())
@@ -39,6 +65,13 @@ export function useUpdateProject(id: string, masked: () => boolean) {
   }
   function failed(error: unknown) {
     if (signal.aborted) return
+    if (
+      error instanceof ApiError &&
+      (error.code === 'invalid_name' || error.code === 'invalid_description')
+    ) {
+      rejected.value = error.code
+      return
+    }
     if (error instanceof ApiError && error.code === 'project_not_found') {
       unavailable.value = true
       void client.invalidateQueries({ queryKey: key, refetchType: 'none' })
@@ -54,6 +87,7 @@ export function useUpdateProject(id: string, masked: () => boolean) {
       const current = await readProject(id, signal)
       await publish(current)
       if (!current.delete_at && sameSettings(current, body)) {
+        channel?.postMessage(null)
         uncertain.value = undefined
         return current
       }
@@ -104,11 +138,13 @@ export function useUpdateProject(id: string, masked: () => boolean) {
         return verify()
       }
       await publish(saved)
+      channel?.postMessage(null)
       return saved
     },
   })
   async function update(expected: Project, name: string, description: string) {
     message.value = ''
+    rejected.value = undefined
     try {
       return await mutation.mutateAsync({ expected, name, description })
     } catch (error) {
@@ -116,5 +152,5 @@ export function useUpdateProject(id: string, masked: () => boolean) {
     }
   }
   const busy = computed(() => mutation.isPending.value || checking.value)
-  return { update, unavailable, message, busy, online, uncertain, verify }
+  return { update, rejected, unavailable, message, busy, online, uncertain, verify }
 }
