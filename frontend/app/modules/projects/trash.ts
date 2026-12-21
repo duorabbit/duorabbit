@@ -3,7 +3,7 @@ import { ApiError, requestErrorKey } from '~/shared/api'
 import { t } from '~/shared/i18n'
 import type { Project } from './project'
 import { changes } from './update'
-import { eraseProject, readProject, changeTrash } from './requests'
+import { skipWriteVerification, eraseProject, readProject, changeTrash } from './requests'
 import { projectKeys } from './keys'
 
 const key: InjectionKey<ReturnType<typeof provideTrash>> = Symbol()
@@ -32,7 +32,7 @@ export function provideTrash(masked: () => boolean) {
     if (target.value?.delete_at && (hidden || !connected)) target.value = undefined
   })
   const result = shallowRef<Project>()
-  const notice = ref('')
+  const notice = ref<{ message: string; variant: 'error' | 'success' | 'info' | 'warning' }>()
   function dismissStaleActions() {
     target.value = undefined
     result.value = undefined
@@ -40,7 +40,8 @@ export function provideTrash(masked: () => boolean) {
   channel?.addEventListener(
     'message',
     () => {
-      if (target.value?.delete_at) notice.value = t('projects.eraseCancelled')
+      if (target.value?.delete_at)
+        notice.value = { message: t('projects.eraseCancelled'), variant: 'info' }
       dismissStaleActions()
     },
     { signal },
@@ -89,7 +90,7 @@ export function provideTrash(masked: () => boolean) {
     busy.value = true
     target.value = undefined
     result.value = undefined
-    notice.value = ''
+    notice.value = undefined
     uncertain.value = undefined
     try {
       if (!checkOnly) {
@@ -98,11 +99,7 @@ export function provideTrash(masked: () => boolean) {
           await publish(saved, project)
           return
         } catch (cause) {
-          if (
-            signal.aborted ||
-            (cause instanceof ApiError && cause.status && cause.status >= 400 && cause.status < 500)
-          )
-            throw cause
+          if (skipWriteVerification(signal, cause)) throw cause
         }
       }
       uncertain.value = project
@@ -111,10 +108,11 @@ export function provideTrash(masked: () => boolean) {
       if (signal.aborted) return
       if (cause instanceof ApiError && cause.code === 'project_not_found') {
         uncertain.value = undefined
-        notice.value = t('projects.gone')
+        notice.value = { message: t('projects.gone'), variant: 'info' }
         expired(project.id)
         channel?.postMessage(null)
-      } else if (!uncertain.value) notice.value = t(requestErrorKey(cause))
+      } else if (!uncertain.value)
+        notice.value = { message: t(requestErrorKey(cause)), variant: 'error' }
     } finally {
       busy.value = false
     }
@@ -138,7 +136,7 @@ export function provideTrash(masked: () => boolean) {
     busy.value = true
     result.value = undefined
     uncertain.value = undefined
-    notice.value = ''
+    notice.value = undefined
     try {
       const current = await readProject(project.id, signal)
       signal.throwIfAborted()
@@ -150,33 +148,29 @@ export function provideTrash(masked: () => boolean) {
         current.allowed_domains.some((domain, i) => domain !== project.allowed_domains[i])
       ) {
         await refreshProject(current)
-        notice.value = t('projects.eraseChanged')
+        notice.value = { message: t('projects.eraseChanged'), variant: 'warning' }
         channel?.postMessage(null)
         return
       }
       target.value = undefined
       try {
         await removal.mutateAsync(project.id)
-        if (!signal.aborted) forget(project.id, t('projects.erased'))
+        if (!signal.aborted) forget(project.id, true)
       } catch (cause) {
-        if (
-          signal.aborted ||
-          (cause instanceof ApiError && cause.status && cause.status >= 400 && cause.status < 500)
-        )
-          throw cause
+        if (skipWriteVerification(signal, cause)) throw cause
         await verifyRemoval(project.id)
       }
     } catch (cause) {
       if (signal.aborted) return
       if (cause instanceof ApiError && cause.status === 404 && cause.code === 'project_not_found')
-        forget(project.id, t('projects.gone'))
-      else notice.value = t(requestErrorKey(cause))
+        forget(project.id)
+      else notice.value = { message: t(requestErrorKey(cause)), variant: 'error' }
     } finally {
       target.value = undefined
       busy.value = false
     }
   }
-  function forget(id: string, message: string) {
+  function forget(id: string, erased = false) {
     uncertain.value = undefined
     client.removeQueries({ queryKey: projectKeys.detail(id) })
     client.removeQueries({ queryKey: projectKeys.picture(id) })
@@ -185,7 +179,9 @@ export function provideTrash(masked: () => boolean) {
     client.setQueryData<Project[]>(list, (sites) => sites?.filter((site) => site.id !== id))
     void client.invalidateQueries({ queryKey: list })
     channel?.postMessage('erased')
-    notice.value = message
+    notice.value = erased
+      ? { message: t('projects.erased'), variant: 'success' }
+      : { message: t('projects.gone'), variant: 'info' }
   }
   async function verifyRemoval(id: string) {
     uncertain.value = id
@@ -195,7 +191,7 @@ export function provideTrash(masked: () => boolean) {
       await refreshProject(current)
       if (uncertain.value === id) {
         uncertain.value = undefined
-        notice.value = t('projects.stillExists')
+        notice.value = { message: t('projects.stillExists'), variant: 'warning' }
       }
     } catch (cause) {
       if (
@@ -204,7 +200,7 @@ export function provideTrash(masked: () => boolean) {
         cause.status === 404 &&
         cause.code === 'project_not_found'
       )
-        forget(id, t('projects.gone'))
+        forget(id)
     }
   }
   async function checkAgain() {

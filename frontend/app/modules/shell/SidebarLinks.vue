@@ -12,13 +12,14 @@ import { AppTooltip } from '~/shared/ui'
 import { t } from '~/shared/i18n'
 defineProps<{
   tabs?: boolean
+  detail?: boolean
   project?: string
   inTrash?: boolean
   trashCount?: number
   current: boolean
   collapsed?: boolean
 }>()
-const emit = defineEmits<{ trash: []; home: [] }>()
+const emit = defineEmits<{ navigate: []; home: [] }>()
 const reports = [
   [IconLayoutDashboard, t('shell.overview')],
   [IconRoute, t('shell.sources')],
@@ -45,30 +46,47 @@ const reports = [
     >
       <IconSettings aria-hidden="true" />{{ t('settings.title') }}
     </button>
+    <AppTooltip v-if="!tabs && project" :disabled="!collapsed" :label="t('projects.settings')">
+      <NuxtLink
+        class="flex min-h-11 items-center gap-2 rounded-lg px-2"
+        :aria-label="t('projects.settings')"
+        :aria-current="detail ? 'page' : undefined"
+        :to="'/projects/' + project + '/settings'"
+        @click="emit('navigate')"
+      >
+        <IconSettings aria-hidden="true" /><span v-if="!collapsed">{{
+          t('projects.settings')
+        }}</span>
+      </NuxtLink></AppTooltip
+    >
   </nav>
   <div v-if="!tabs" class="mt-auto">
     <div v-if="!collapsed" class="live">
       {{ t('account.live') }}
       <div class="text-xl">{{ t('shell.unavailable') }}</div>
     </div>
-    <button
-      :aria-current="current ? 'page' : undefined"
-      :aria-label="t('shell.all')"
-      @click="emit('home')"
+    <AppTooltip :disabled="!collapsed" :label="t('shell.all')"
+      ><button
+        :aria-current="current ? 'page' : undefined"
+        :aria-label="t('shell.all')"
+        @click="emit('home')"
+      >
+        <IconFolders aria-hidden="true" /><span v-if="!collapsed">{{ t('shell.all') }}</span>
+      </button></AppTooltip
     >
-      <IconFolders aria-hidden="true" /><span v-if="!collapsed">{{ t('shell.all') }}</span>
-    </button>
-    <button
-      :aria-current="inTrash ? 'page' : undefined"
-      :aria-label="t('projects.trash') + (trashCount === undefined ? '' : ' ' + trashCount)"
-      @click="
-        emit('trash');
-        $router.push({ path: '/projects/trash', force: true })
-      "
+    <AppTooltip :disabled="!collapsed" :label="t('projects.trash')"
+      ><button
+        :aria-current="inTrash ? 'page' : undefined"
+        :aria-label="t('projects.trash') + (trashCount === undefined ? '' : ' ' + trashCount)"
+        @click="
+          emit('navigate');
+          $router.push({ path: '/projects/trash', force: true })
+        "
+      >
+        <IconTrash aria-hidden="true" /><span v-if="!collapsed">{{ t('projects.trash') }}</span
+        ><span v-if="trashCount !== undefined" class="ml-auto">{{ trashCount }}</span>
+      </button></AppTooltip
     >
-      <IconTrash aria-hidden="true" /><span v-if="!collapsed">{{ t('projects.trash') }}</span
-      ><span v-if="trashCount !== undefined" class="ml-auto">{{ trashCount }}</span>
-    </button>
   </div>
 </template>
 <style scoped>
@@ -78,6 +96,7 @@ div > button {
   justify-content: start;
   color: var(--muted);
 }
+a[aria-current],
 button[aria-current] {
   color: var(--accent-text);
   background: color-mix(in srgb, var(--accent) 10%, transparent);

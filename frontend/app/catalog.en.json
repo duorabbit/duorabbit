@@ -7,7 +7,13 @@
   "forms": "Form controls",
   "actions": "Buttons and notifications",
   "notify": "Show notification",
-  "saved": "Preview saved",
+  "notificationType": "Notification type",
+  "notifications": {
+    "success": { "label": "Success", "message": "Preview saved" },
+    "error": { "label": "Error", "message": "Preview failed" },
+    "warning": { "label": "Warning", "message": "Unsaved preview" },
+    "info": { "label": "Info", "message": "Preview ready" }
+  },
   "menu": "Menu, avatar and dialogs",
   "drawer": "Open drawer",
   "tip": "Show a sample status message",

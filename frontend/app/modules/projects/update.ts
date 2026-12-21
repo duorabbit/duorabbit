@@ -2,7 +2,7 @@ import { onlineManager, useMutation, useQueryClient } from '@tanstack/vue-query'
 import { ApiError, requestErrorKey } from '~/shared/api'
 import { projectKeys } from './keys'
 import type { Project } from './project'
-import { readProject, replaceProject } from './requests'
+import { skipWriteVerification, readProject, replaceProject } from './requests'
 
 export const changes: InjectionKey<BroadcastChannel> = Symbol()
 export function useProjectUpdates() {
@@ -155,11 +155,7 @@ export function useUpdateProject(id: string, masked: () => boolean) {
       try {
         saved = await replaceProject(id, body, signal)
       } catch (error) {
-        if (
-          signal.aborted ||
-          (error instanceof ApiError && error.status && error.status >= 400 && error.status < 500)
-        )
-          throw error
+        if (skipWriteVerification(signal, error)) throw error
         uncertain.value = body
         return verify()
       }

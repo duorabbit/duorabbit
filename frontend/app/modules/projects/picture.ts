@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { ApiError, requestErrorKey } from '~/shared/api'
 import { projectKeys } from './keys'
-import { readPicture, readProject, writePicture } from './requests'
+import { skipWriteVerification, readPicture, readProject, writePicture } from './requests'
 import { changes } from './update'
 
 export function usePictureEditor(id: string, masked: () => boolean) {
@@ -44,11 +44,7 @@ export function usePictureEditor(id: string, masked: () => boolean) {
         try {
           await writePicture(id, file, signal)
         } catch (error) {
-          if (
-            signal.aborted ||
-            (error instanceof ApiError && error.status && error.status >= 400 && error.status < 500)
-          )
-            throw error
+          if (skipWriteVerification(signal, error)) throw error
           uncertain.value = file
           fresh = await readProject(id, signal)
         }

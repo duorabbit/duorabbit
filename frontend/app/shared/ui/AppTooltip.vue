@@ -6,10 +6,10 @@ import {
   TooltipPortal,
   TooltipContent,
 } from 'reka-ui'
-defineProps<{ label: string }>()
+defineProps<{ label: string; disabled?: boolean }>()
 </script>
 <template>
-  <TooltipProvider :delay-duration="250">
+  <slot v-if="disabled" /><TooltipProvider v-else :delay-duration="250">
     <TooltipRoot>
       <TooltipTrigger as-child><slot /></TooltipTrigger>
       <TooltipPortal>

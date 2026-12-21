@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 const project = {
   id: 'z3v5x2mq7tbz',
   name: 'Orchard',
@@ -31,6 +31,33 @@ async function picture(page: Page, color: string) {
   }, color)
   return { name: 'site.png', mimeType: 'image/png', buffer: Buffer.from(buffer, 'base64') }
 }
+async function expectPicture(avatar: Locator, color: 'red' | 'green') {
+  await expect(avatar).toBeVisible()
+  await expect
+    .poll(() =>
+      avatar.evaluateAll((images) => {
+        const image = images[0]
+        if (!(image instanceof HTMLImageElement) || !image.complete || !image.naturalWidth)
+          return []
+        const context = document.createElement('canvas').getContext('2d')
+        if (!context) throw new Error('Missing context')
+        context.drawImage(
+          image,
+          Math.floor(image.naturalWidth / 2),
+          Math.floor(image.naturalHeight / 2),
+          1,
+          1,
+          0,
+          0,
+          1,
+          1,
+        )
+        return Array.from(context.getImageData(0, 0, 1, 1).data)
+      }),
+    )
+    .toEqual(color === 'red' ? [255, 0, 0, 255] : [0, 128, 0, 255])
+}
+
 test('replacing and removing a picture updates both tabs and preserves the General draft', async ({
   context,
   page,
@@ -56,15 +83,14 @@ test('replacing and removing a picture updates both tabs and preserves the Gener
   await name.fill('Draft')
   expect(reads).toBe(0)
   const avatar = list.locator('li img')
-  for (const color of ['red', 'green']) {
-    const previous = (await avatar.count()) ? await avatar.getAttribute('src') : null
+  for (const color of ['red', 'green'] as const) {
     await page.locator('input[type=file]').setInputFiles(await picture(page, color))
     await page.getByText('Save picture').click()
-    await expect(avatar).toBeVisible()
-    if (previous) await expect(avatar).not.toHaveAttribute('src', previous)
-    await expect(page.locator('aside img[src^="blob:"]')).toBeVisible()
+    await expectPicture(avatar, color)
+    await expectPicture(page.locator('form img'), color)
+    await expectPicture(page.getByRole('button', { name: /Switch project/ }).locator('img'), color)
     await page.getByRole('button', { name: /Switch project/ }).click()
-    await expect(page.locator('[role=dialog] img')).toBeVisible()
+    await expectPicture(page.locator('[role=dialog] img'), color)
     await page.keyboard.press('Escape')
     await expect(name).toHaveValue('Draft')
   }
@@ -123,6 +149,7 @@ test('a dropped picture can be cropped with the keyboard and cancelled on a phon
 
 test('a lost response needs matching bytes before replacing the previous picture', async ({
   page,
+  context,
 }) => {
   await page.goto('/projects')
   const old = await picture(page, 'red')
@@ -131,29 +158,34 @@ test('a lost response needs matching bytes before replacing the previous picture
   let sent: Buffer | undefined
   let writes = 0
   const current = { ...project, has_picture: true }
-  await page.route(endpoint, (route) => route.fulfill({ json: current }))
-  await page.route('/api/projects', (route) => route.fulfill({ json: [current] }))
-  await page.route(endpoint + '/picture', (route) => {
+  await context.route(endpoint, (route) => route.fulfill({ json: current }))
+  await context.route('/api/projects', (route) => route.fulfill({ json: [current] }))
+  await context.route(endpoint + '/picture', (route) => {
     const request = route.request()
     if (request.method() === 'GET') return route.fulfill({ body: stored, contentType: 'image/png' })
     writes++
     sent = request.postDataBuffer() ?? undefined
     return route.abort()
   })
+  const list = await context.newPage()
+  await list.goto('/projects')
+  const other = list.locator('li img')
+  await expectPicture(other, 'red')
   await page.goto(path)
   const avatar = page.locator('form img')
-  await expect(avatar).toBeVisible()
-  const previous = await avatar.getAttribute('src')
+  await expectPicture(avatar, 'red')
   await page.locator('input[type=file]').setInputFiles(next)
   await page.getByText('Save picture').click()
   const check = page.getByRole('button', { name: 'Check again' })
   await expect(check).toBeVisible()
-  expect(await avatar.getAttribute('src')).toBe(previous)
+  await expectPicture(avatar, 'red')
+  await expectPicture(other, 'red')
   if (!sent) throw new Error('Missing uploaded picture')
   expect(sent.length).toBeLessThanOrEqual(1048576)
   stored = sent
   await check.click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(avatar).not.toHaveAttribute('src', previous ?? '')
+  await expectPicture(avatar, 'green')
+  await expectPicture(other, 'green')
   expect(writes).toBe(1)
 })

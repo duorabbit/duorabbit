@@ -150,7 +150,8 @@ test('another tab refreshes the project without replacing a draft', async ({ pag
   await tab.route('/api/projects', (route) => route.fulfill({ json: [current] }))
   for (const browser of [page, tab]) {
     await browser.route(endpoint, (route) => {
-      if (route.request().method() === 'PUT') current = { ...project, name: 'Pear' }
+      if (route.request().method() === 'PUT')
+        current = { ...project, name: current.name === 'Pear' ? 'Cherry' : 'Pear' }
       return route.fulfill({ json: current })
     })
     await browser.goto(path)
@@ -164,6 +165,19 @@ test('another tab refreshes the project without replacing a draft', async ({ pag
   await expect(page.getByLabel('Project name')).toHaveValue('Apple')
   await page.getByText('Reload latest').click()
   await expect(page.getByLabel('Project name')).toHaveValue('Pear')
+
+  const release = Promise.withResolvers<undefined>()
+  await page.route(endpoint, async (route) => {
+    await release.promise
+    await route.fulfill({ json: current })
+  })
+  const refresh = page.waitForRequest(endpoint)
+  await tab.getByLabel('Project name').fill('Cherry')
+  await tab.getByRole('button', { name: 'Save changes' }).click()
+  await refresh
+  await expect(page.getByLabel('Project name')).toHaveValue('Pear')
+  release.resolve(undefined)
+  await expect(page.getByLabel('Project name')).toHaveValue('Cherry')
 })
 
 test('a masked logout prompt cannot save or survive session loss', async ({ page }) => {

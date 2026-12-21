@@ -244,3 +244,50 @@ test('touch users can dismiss full-height search before access masking', async (
   await expect(sheet).toHaveCount(0)
   await expect(picker).toBeHidden()
 })
+
+test('leaving a direct Appearance visit opens the only project', async ({ page }) => {
+  await page.route('/api/projects', (route) => route.fulfill({ json: [site(2)] }))
+  await page.goto('/settings/appearance')
+  await page.getByRole('link', { name: 'Back to app' }).click()
+  await expect(page).toHaveURL('/projects/' + site(2).id + '/settings')
+})
+
+test('the breadcrumb and sidebar connect the list and selected project', async ({ page }) => {
+  const path = '/projects/' + site(2).id + '/settings'
+  await page.goto(path)
+  const sidebar = page.getByRole('complementary')
+  const settings = sidebar.getByRole('link', { name: 'Project settings' })
+  await expect(settings).toHaveAttribute('aria-current', 'page')
+  await page
+    .getByRole('navigation', { name: 'Breadcrumb' })
+    .getByRole('link', { name: 'All projects' })
+    .click()
+  await expect(page).toHaveURL('/projects')
+  await page.setViewportSize({ width: 900, height: 800 })
+  await settings.click()
+  await expect(page).toHaveURL(path)
+})
+
+test('collapsed navigation explains icons on focus and hover', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 800 })
+  await page.goto('/projects')
+  for (const label of ['Expand sidebar', 'Switch project', 'All projects', 'Trash']) {
+    const trigger = page.getByRole('complementary').getByRole('button', { name: label })
+    await trigger.focus()
+    await expect(page.getByRole('tooltip')).toContainText(label)
+    await trigger.blur()
+    await expect(page.getByRole('tooltip')).toHaveCount(0)
+    await trigger.hover()
+    await expect(page.getByRole('tooltip')).toContainText(label)
+    await page.mouse.move(500, 400)
+  }
+})
+
+test('leaving Appearance after a reload returns to the remembered project', async ({ page }) => {
+  const path = '/projects/' + site(3).id + '/settings'
+  await page.goto(path)
+  await expect(page.getByRole('heading', { name: 'Site 3' })).toBeVisible()
+  await page.goto('/settings/appearance')
+  await page.getByRole('link', { name: 'Back to app' }).click()
+  await expect(page).toHaveURL(path)
+})

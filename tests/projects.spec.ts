@@ -401,6 +401,7 @@ test('settings stay fresh for five minutes and never show another project or an 
   await page.setViewportSize({ width: 320, height: 640 })
   const garden = { ...orchard, id: 'a3v5x2mq7tbz', name: 'G'.repeat(100) }
   const release = Promise.withResolvers<undefined>()
+  const first = Promise.withResolvers<undefined>()
   let reads = 0
   let lists = 0
   await page.route('/api/projects', (route) => {
@@ -409,12 +410,16 @@ test('settings stay fresh for five minutes and never show another project or an 
   })
   await page.route('/api/projects/z3v5x2mq7tbz', async (route) => {
     reads++
-    if (reads > 1) await release.promise
+    await (reads > 1 ? release.promise : first.promise)
     await route.fulfill({ json: reads === 1 ? orchard : { ...orchard, name: 'Updated' } })
   })
   await page.route('/api/projects/a3v5x2mq7tbz', (route) => route.fulfill({ json: garden }))
   await page.goto('/projects')
   await page.getByRole('link', { name: /Orchard/ }).click()
+  const height = () => page.evaluate(() => document.documentElement.scrollHeight)
+  await expect(page.getByRole('status')).toHaveText('Loading…')
+  const firstHeight = await height()
+  first.resolve(undefined)
   const home = async () => {
     await page.getByRole('button', { name: 'Expand sidebar' }).click()
     await page.getByRole('button', { name: 'All projects' }).click()
@@ -422,6 +427,7 @@ test('settings stay fresh for five minutes and never show another project or an 
     await expect(page.getByRole('searchbox')).toBeVisible()
   }
   await expect(page.getByRole('heading', { name: 'Orchard', exact: true })).toBeVisible()
+  expect(Math.abs((await height()) - firstHeight)).toBeLessThan(120)
   await page.clock.setFixedTime(new Date(now.getTime() + 299999))
   await home()
   await page.getByRole('link', { name: /Orchard/ }).click()
@@ -437,7 +443,9 @@ test('settings stay fresh for five minutes and never show another project or an 
   await expect(page.getByRole('status')).toHaveText('Loading…')
   await expect(page.getByRole('heading', { name: garden.name })).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'Orchard', exact: true })).toHaveCount(0)
+  const loadingHeight = await height()
   release.resolve(undefined)
   await expect(page.getByText('Updated')).toBeVisible()
+  expect(Math.abs((await height()) - loadingHeight)).toBeLessThan(120)
   expect(lists).toBe(2)
 })

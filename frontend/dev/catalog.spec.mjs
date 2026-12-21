@@ -23,9 +23,18 @@ test('the catalog works offline from the dashboard API at phone width', async ({
     await expect(page.getByRole('dialog', { name: 'Profile' })).toContainText('mira@example.test')
     await page.keyboard.press('Escape')
     await expect(button('Profile')).toBeFocused()
-    await button('Show notification').press('Enter')
-    await expect(page.getByRole('status')).toContainText('Preview saved')
-    await button('Close').press('Enter')
+    for (const [label, role, message] of [
+      ['Error', 'alert', 'Preview failed'],
+      ['Warning', 'alert', 'Unsaved preview'],
+      ['Info', 'status', 'Preview ready'],
+      ['Success', 'status', 'Preview saved'],
+    ]) {
+      await page.getByLabel('Notification type').selectOption({ label })
+      await button('Show notification').press('Enter')
+      await expect(page.getByRole(role).filter({ hasText: message })).toBeVisible()
+      await button('Close').press('Enter')
+      await expect(button('Show notification')).toBeFocused()
+    }
     await button('Replay motion').press('Enter')
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
   }

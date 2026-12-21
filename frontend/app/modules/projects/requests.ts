@@ -2,6 +2,16 @@ import type { components } from '~/contract.gen'
 import { ApiError, request } from '../../shared/api'
 import { isProject, type Project } from './project'
 
+export function skipWriteVerification(signal: AbortSignal, error: unknown) {
+  return (
+    signal.aborted ||
+    (error instanceof ApiError &&
+      error.status !== undefined &&
+      error.status >= 400 &&
+      error.status < 500)
+  )
+}
+
 export async function listProjects(signal: AbortSignal): Promise<Project[]> {
   const { data, response } = await request(signal, (api, attempt) =>
     api.GET('/api/projects', { signal: attempt, cache: 'no-store' }),

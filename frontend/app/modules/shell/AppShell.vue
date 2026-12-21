@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { SidebarProject } from './project'
 import {
   IconPlus,
   IconWorld,
@@ -12,12 +13,12 @@ import {
 import ProjectSwitcher from './ProjectSwitcher.vue'
 import ProfileButton from './ProfileButton.vue'
 import SidebarLinks from './SidebarLinks.vue'
-import { AppBrand, AppDialog, AppButton } from '~/shared/ui'
+import { AppTooltip, AppBrand, AppDialog, AppButton } from '~/shared/ui'
 import { t } from '~/shared/i18n'
 const props = defineProps<{
   dirty?: boolean | undefined
   recent: string[]
-  sites?: { id: string; name: string; has_picture: boolean; allowed_domains: string[] }[]
+  sites?: SidebarProject[]
   current?: string
   inTrash?: boolean
   trashCount?: number
@@ -32,6 +33,7 @@ const props = defineProps<{
 const emit = defineEmits<{ create: []; home: []; signOut: []; clear: [] }>()
 const switching = ref(false)
 const selected = computed(() => props.sites?.find((site) => site.id === props.current))
+const switchLabel = computed(() => [t('shell.switch'), selected.value?.name].join(' ').trim())
 const anchor = ref<DOMRect>()
 const previous = ref<HTMLElement>()
 function open(event?: MouseEvent) {
@@ -159,46 +161,54 @@ onDeactivated(() => {
       <aside v-if="!phone && !masked" class="sidebar">
         <div class="flex items-center justify-between">
           <AppBrand v-if="!collapsed" />
-          <button
-            :aria-label="collapsed ? t('shell.expand') : t('shell.collapse')"
-            :aria-expanded="!collapsed"
-            @click="toggle"
-          >
-            <AppBrand v-if="collapsed" compact /><IconLayoutSidebar v-else aria-hidden="true" />
-          </button>
+          <AppTooltip :disabled="!collapsed" :label="t('shell.expand')"
+            ><button
+              :aria-label="collapsed ? t('shell.expand') : t('shell.collapse')"
+              :aria-expanded="!collapsed"
+              @click="toggle"
+            >
+              <AppBrand v-if="collapsed" compact /><IconLayoutSidebar
+                v-else
+                aria-hidden="true"
+              /></button
+          ></AppTooltip>
         </div>
-        <button
-          v-if="sites?.length"
-          class="picker"
-          aria-haspopup="dialog"
-          :aria-expanded="switching"
-          :aria-label="[t('shell.switch'), selected?.name].join(' ').trim()"
-          @click="open"
-        >
-          <slot v-if="selected" name="avatar" :site="selected" /><IconWorld
-            v-else
-            aria-hidden="true"
-          /><template v-if="!collapsed"
-            ><span class="truncate">{{ selected?.name || t('shell.switch') }}</span
-            ><IconSelector class="ml-auto" aria-hidden="true"
-          /></template>
-        </button>
-        <button
+        <AppTooltip v-if="sites?.length" :disabled="!collapsed" :label="switchLabel"
+          ><button
+            class="picker"
+            aria-haspopup="dialog"
+            :aria-expanded="switching"
+            :aria-label="switchLabel"
+            @click="open"
+          >
+            <slot v-if="selected" name="avatar" :site="selected" /><IconWorld
+              v-else
+              aria-hidden="true"
+            /><template v-if="!collapsed"
+              ><span class="truncate">{{ selected?.name || t('shell.switch') }}</span
+              ><IconSelector class="ml-auto" aria-hidden="true"
+            /></template></button
+        ></AppTooltip>
+        <AppTooltip
           v-else-if="sites && !creating"
-          class="picker"
-          :aria-label="t('projects.submit')"
-          @click="emit('create')"
+          :disabled="!collapsed"
+          :label="t('projects.submit')"
+          ><button class="picker" :aria-label="t('projects.submit')" @click="emit('create')">
+            <IconPlus aria-hidden="true" /><span v-if="!collapsed">{{ t('projects.submit') }}</span>
+          </button></AppTooltip
         >
-          <IconPlus aria-hidden="true" /><span v-if="!collapsed">{{ t('projects.submit') }}</span>
-        </button>
         <SidebarLinks
+          :project="selected?.id"
+          :detail="detail"
           :in-trash="inTrash"
           :trash-count="trashCount"
           :current="!creating && !detail && !inTrash"
           :collapsed="collapsed"
-          @trash="drawer = false"
+          @navigate="drawer = false"
           @home="windowScroll"
-        /><ProfileButton :email="email" :compact="collapsed" @click="showProfile" />
+        /><AppTooltip :disabled="!collapsed" :label="email"
+          ><ProfileButton :email="email" :compact="collapsed" @click="showProfile"
+        /></AppTooltip>
       </aside>
       <AppDialog v-if="!masked" v-model="drawer" drawer :title="t('shell.navigation')">
         <div class="flex items-center justify-between">
@@ -207,10 +217,12 @@ onDeactivated(() => {
           </button>
         </div>
         <SidebarLinks
+          :project="selected?.id"
+          :detail="detail"
           :in-trash="inTrash"
           :trash-count="trashCount"
           :current="!creating && !detail && !inTrash"
-          @trash="drawer = false"
+          @navigate="drawer = false"
           @home="windowScroll"
         />
       </AppDialog>
@@ -223,7 +235,7 @@ onDeactivated(() => {
           class="picker flex-1"
           aria-haspopup="dialog"
           :aria-expanded="switching"
-          :aria-label="[t('shell.switch'), selected?.name].join(' ').trim()"
+          :aria-label="switchLabel"
           @click="open"
         >
           <slot v-if="selected" name="avatar" :site="selected" /><IconWorld
@@ -233,9 +245,13 @@ onDeactivated(() => {
           ><IconChevronDown aria-hidden="true" />
         </button>
         <nav v-else :aria-label="t('shell.breadcrumb')">
-          <span :aria-current="creating || detail || inTrash ? undefined : 'page'">{{
-            t('shell.all')
-          }}</span>
+          <NuxtLink
+            v-if="creating || detail || inTrash"
+            :to="{ path: '/projects', force: true }"
+            class="hover:underline"
+            >{{ t('shell.all') }}</NuxtLink
+          >
+          <span v-else aria-current="page">{{ t('shell.all') }}</span>
           <template v-if="creating || detail || inTrash"
             ><IconChevronRight aria-hidden="true" /><span aria-current="page">{{
               inTrash ? t('projects.trash') : detail ? t('projects.settings') : t('projects.new')

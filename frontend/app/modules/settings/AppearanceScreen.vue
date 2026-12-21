@@ -20,9 +20,9 @@ const dates = dateRangeParts(Date.UTC(2026, 11, 1), Date.UTC(2026, 11, 7))
   <div class="settings">
     <nav class="sidebar" :aria-label="t('settings.title')">
       <a
-        :href="returnTo || '/projects'"
+        :href="returnTo || '/'"
         class="flex items-center gap-2 min-h-11"
-        @click.prevent="returnTo ? router.back() : router.replace('/projects')"
+        @click.prevent="returnTo ? router.back() : router.replace('/')"
         ><IconArrowLeft aria-hidden="true" />{{ t('settings.back') }}</a
       >
       <div class="hidden md:block">

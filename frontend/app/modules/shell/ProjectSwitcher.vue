@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import type { SidebarProject } from './project'
 import { IconCheck, IconFolders, IconPlus } from '@tabler/icons-vue'
 import { AppDialog } from '~/shared/ui'
 import { t } from '~/shared/i18n'
 const props = defineProps<{
   recent: string[]
-  sites: { id: string; name: string; has_picture: boolean; allowed_domains: string[] }[]
+  sites: SidebarProject[]
   current?: string
   anchor?: DOMRect
   previous?: HTMLElement

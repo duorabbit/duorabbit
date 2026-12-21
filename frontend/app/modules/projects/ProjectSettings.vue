@@ -10,11 +10,17 @@ import PictureEditor from './PictureEditor.vue'
 import { rememberProject } from './selection'
 import { useProject } from './queries'
 import { sameSettings, useUpdateProject } from './update'
-const props = defineProps<{ id: string; masked: boolean }>()
+const props = defineProps<{ id: string; masked: boolean; hasDomains: boolean }>()
 const { update, busy, message, rejected, unavailable, online, uncertain, verify } =
   useUpdateProject(props.id, () => props.masked)
 
 const { missing, data: project, isFetching, isPaused, errorKey, refetch } = useProject(props.id)
+// A newly opened editor waits for stale data to refresh. Later reads keep the form mounted.
+const opened = ref(false)
+watchEffect(() => {
+  if (project.value && !errorKey.value && ((!isFetching.value && !isPaused.value) || !online.value))
+    opened.value = true
+})
 const trash = useTrash()
 async function askDelete() {
   if ((await leave()) && project.value && !project.value.delete_at && !props.masked)
@@ -201,9 +207,24 @@ onActivated(() => {
 <template>
   <section class="mx-auto w-[90%] max-w-3xl pt-12 pb-56">
     <h1>{{ t('projects.settings') }}</h1>
-    <p v-if="(isFetching || isPaused) && !dirty && (online || !project)" role="status">
-      {{ t('common.loading') }}
-    </p>
+    <div v-if="(isFetching || isPaused) && (!project || !opened)" role="status">
+      <span class="sr-only">{{ t('common.loading') }}</span>
+      <div
+        aria-hidden="true"
+        class="skeleton mt-8 grid gap-5 rounded-xl border border-(--line) p-5"
+      >
+        <div class="h-14 w-1/2" />
+        <div class="size-20" />
+        <div class="h-20" />
+        <div class="h-36" />
+        <div class="h-8 w-1/3" />
+        <div class="h-24" />
+        <div class="h-32" />
+        <div v-if="hasDomains" class="h-52" />
+        <div class="h-24" />
+      </div>
+      <div aria-hidden="true" class="mt-5 h-32 rounded-xl border border-(--line)" />
+    </div>
     <template v-else-if="missing || unavailable">
       <h2 class="my-5">{{ t('projects.missing') }}</h2>
       <NuxtLink class="underline" to="/projects">{{ t('common.goToProjects') }}</NuxtLink>
@@ -311,6 +332,10 @@ onActivated(() => {
   </section>
 </template>
 <style scoped>
+.skeleton > div {
+  border-radius: 8px;
+  background: var(--line);
+}
 .save-bar {
   position: fixed;
   z-index: 4;

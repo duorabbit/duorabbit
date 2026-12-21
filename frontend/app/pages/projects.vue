@@ -90,7 +90,14 @@ async function logout() {
       @created="confirm"
       @cancel="home"
     />
-    <ProjectSettings v-else-if="id" :id="id" ref="editor" :key="id" :masked="masked" />
+    <ProjectSettings
+      v-else-if="id"
+      :id="id"
+      ref="editor"
+      :key="id"
+      :has-domains="!!active?.find((site) => site.id === id)?.allowed_domains.length"
+      :masked="masked"
+    />
     <ProjectsScreen
       v-else
       :key="String(inTrash)"

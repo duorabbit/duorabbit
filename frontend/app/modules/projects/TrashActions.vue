@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { IconX } from '@tabler/icons-vue'
-import { AppDialog, AppButton } from '~/shared/ui'
+import { AppToast, AppDialog, AppButton } from '~/shared/ui'
 import { t } from '~/shared/i18n'
 import ProjectAvatar from './ProjectAvatar.vue'
 import { useTrash } from './trash'
@@ -13,18 +12,18 @@ const title = computed(() => (target.value?.delete_at ? t('projects.erase') : t(
 function close() {
   uncertain.value = undefined
   result.value = undefined
-  notice.value = ''
+  notice.value = undefined
 }
-let timer: number | undefined
-function pause() {
-  window.clearTimeout(timer)
-}
-function resume() {
-  pause()
-  if (!uncertain.value) timer = window.setTimeout(close, 8000)
-}
-watch([result, notice, uncertain], resume, { immediate: true })
-onBeforeUnmount(pause)
+const message = computed(() => {
+  if (uncertain.value)
+    return typeof uncertain.value === 'string'
+      ? t('projects.eraseUnknown')
+      : t('projects.trashUnknown')
+  return (
+    notice.value?.message ??
+    (result.value?.delete_at ? t('projects.moved') : t('projects.restored'))
+  )
+})
 </script>
 <template>
   <AppDialog
@@ -79,24 +78,18 @@ onBeforeUnmount(pause)
       >
     </div>
   </AppDialog>
-  <div
+  <AppToast
     v-if="result || notice || uncertain"
-    class="fixed top-16 left-1/2 z-10 flex w-max max-w-[94vw] -translate-x-1/2 flex-wrap items-center gap-2 rounded-xl border border-(--line) bg-(--surface) p-3 shadow-lg"
-    @mouseenter="pause"
-    @mouseleave="resume"
-    @focusin="pause"
-    @focusout="resume"
+    :key="message"
+    :variant="uncertain ? 'warning' : (notice?.variant ?? 'success')"
+    :message="message"
+    :persistent="!!uncertain"
+    @close="close"
   >
-    <template v-if="uncertain">
-      <span role="alert">{{
-        typeof uncertain === 'string' ? t('projects.eraseUnknown') : t('projects.trashUnknown')
-      }}</span>
-      <AppButton :disabled="disabled" @click="checkAgain">{{ t('projects.checkAgain') }}</AppButton>
-    </template>
-    <span v-else role="status">{{
-      notice || (result?.delete_at ? t('projects.moved') : t('projects.restored'))
-    }}</span>
-    <AppButton v-if="result?.delete_at" :disabled="disabled" @click="change(result)">{{
+    <AppButton v-if="uncertain" :disabled="disabled" @click="checkAgain">{{
+      t('projects.checkAgain')
+    }}</AppButton>
+    <AppButton v-else-if="result?.delete_at" :disabled="disabled" @click="change(result)">{{
       t('projects.undo')
     }}</AppButton>
     <NuxtLink
@@ -106,8 +99,7 @@ onBeforeUnmount(pause)
       @click="close"
       >{{ t('projects.open') }}</NuxtLink
     >
-    <button :aria-label="t('settings.close')" @click="close"><IconX aria-hidden="true" /></button>
-  </div>
+  </AppToast>
 </template>
 
 <style scoped>

@@ -2,7 +2,7 @@
 import copy from './catalog.en.json'
 import { ProfileButton } from '~/modules/shell'
 import { ThemeOptions } from '~/modules/settings'
-import { AppBrand, AppButton, AppField, AppDialog, AppTooltip } from '~/shared/ui'
+import { AppToast, AppBrand, AppButton, AppField, AppDialog, AppTooltip } from '~/shared/ui'
 import SetupSteps from '~/shared/ui/SetupSteps.vue'
 import { t } from '~/shared/i18n'
 
@@ -22,6 +22,7 @@ const sample = 'mira@example.test'
 const email = ref(sample)
 const profile = ref(false)
 const drawer = ref(false)
+const variant = ref<keyof typeof copy.notifications>('success')
 const notice = ref(false)
 const motion = ref(0)
 const alternate = ref(false)
@@ -88,15 +89,29 @@ function dismiss() {
     </section>
     <section>
       <h2>{{ copy.actions }}</h2>
+      <label
+        >{{ copy.notificationType
+        }}<select
+          v-model="variant"
+          class="ml-2 min-h-11 rounded-lg border border-(--line) bg-(--field) px-2"
+        >
+          <option v-for="(notification, key) in copy.notifications" :key="key" :value="key">
+            {{ notification.label }}
+          </option>
+        </select></label
+      >
       <div ref="trigger">
         <AppTooltip :label="copy.tip">
           <AppButton @click="notice = true">{{ copy.notify }}</AppButton>
         </AppTooltip>
       </div>
-      <div role="status">{{ notice ? copy.saved : '' }}</div>
-      <AppButton v-if="notice" variant="ghost" @click="dismiss">{{
-        t('settings.close')
-      }}</AppButton>
+      <AppToast
+        v-if="notice"
+        :key="variant"
+        :variant="variant"
+        :message="copy.notifications[variant].message"
+        @close="dismiss"
+      />
       <AppButton disabled>{{ t('common.retry') }}</AppButton>
     </section>
     <section>
@@ -158,11 +173,6 @@ i {
 strong {
   font-size: 26px;
   letter-spacing: -0.04em;
-}
-[role='status']:not(:empty) {
-  background: var(--field);
-  padding: 12px;
-  border-left: 3px solid var(--accent);
 }
 .bar {
   height: 6px;

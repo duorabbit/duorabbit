@@ -3,7 +3,7 @@ import { projectKeys } from './keys'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { ApiError, requestErrorKey } from '~/shared/api'
 import { useProjects } from './queries'
-import { createProject } from './requests'
+import { skipWriteVerification, createProject } from './requests'
 import { changes } from './update'
 
 class UnconfirmedCreation extends Error {}
@@ -58,11 +58,7 @@ export function useCreateProject(signal: AbortSignal) {
         return await createProject(body, signal)
       } catch (error) {
         // Only a rejection proves the write failed once the request has started.
-        if (
-          signal.aborted ||
-          (error instanceof ApiError && error.status && error.status >= 400 && error.status < 500)
-        )
-          throw error
+        if (skipWriteVerification(signal, error)) throw error
         throw new UnconfirmedCreation()
       }
     },
