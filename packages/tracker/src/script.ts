@@ -29,12 +29,15 @@ const ignored = () => {
   }
 }
 
+// A browser can render a page in advance, and the visitor may never open it. TypeScript does not know the property yet.
+const prerendering = () => (document as { prerendering?: boolean }).prerendering === true
+
 if (script && project && !navigator.webdriver && !ignored()) {
   const endpoint = new URL('/api/event', script.src)
   let path: string | undefined
   // Only a new path is a view: a fragment or parameters change on the same page too.
   const view = (referrer?: string) => {
-    if (location.pathname === path) return
+    if (prerendering() || location.pathname === path) return
     path = location.pathname
     fetch(endpoint, {
       method: 'POST',
@@ -45,7 +48,13 @@ if (script && project && !navigator.webdriver && !ignored()) {
     }).catch(() => undefined)
   }
 
-  view(referrer())
+  if (prerendering()) {
+    document.addEventListener('prerenderingchange', () => {
+      view(referrer())
+    })
+  } else {
+    view(referrer())
+  }
   for (const name of ['pushState', 'replaceState'] as const) {
     const original = history[name].bind(history)
     history[name] = (...args) => {

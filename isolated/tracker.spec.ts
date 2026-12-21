@@ -190,6 +190,44 @@ test('a page that Back restores from the cache of the browser is a view again', 
   expect(errors).toEqual([])
 })
 
+test('a page that the browser renders in advance is a view only when the visitor opens it', async ({
+  page,
+  baseURL,
+  site,
+}) => {
+  await asVisitor(page)
+  // Chromium renders nothing in advance for a browser that DevTools drives, so the page acts it out.
+  await page.addInitScript(() => {
+    let prerendering = true
+    Object.defineProperty(Document.prototype, 'prerendering', { get: () => prerendering })
+    Object.assign(window, {
+      activate: () => {
+        prerendering = false
+        document.dispatchEvent(new Event('prerenderingchange'))
+      },
+    })
+  })
+  const { events, errors } = watch(page, baseURL)
+  await page.goto(`${site.origin}/`, { waitUntil: 'networkidle' })
+  // A router can change the address before anyone sees the page.
+  await page.evaluate(() => {
+    history.replaceState(null, '', '/shoes')
+  })
+  expect(events).toHaveLength(0)
+
+  await page.evaluate(() => {
+    ;(window as unknown as { activate: () => void }).activate()
+  })
+  await expect.poll(() => events.length).toBe(1)
+  expect(events[0]?.postDataJSON()).toEqual({
+    project: site.project,
+    url: `${site.origin}/shoes`,
+    referrer: '',
+  })
+  await expect.poll(site.pageviews).toBe(1)
+  expect(errors).toEqual([])
+})
+
 test('an automated browser and a visitor who opted out send nothing', async ({
   page,
   baseURL,
