@@ -158,6 +158,7 @@ async function submit() {
         :disabled="busy || uncertain"
       />
       <TrackingFields
+        :masked="masked"
         ref="tracking"
         v-model:entry="entry"
         v-model:domains="domains"

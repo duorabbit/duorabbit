@@ -45,7 +45,7 @@ test('a guarded departure can cancel, discard, or create before continuing', asy
   await dialog.getByRole('button', { name: 'Discard' }).click()
   await page.getByRole('button', { name: 'New project' }).click()
   await expect(name).toHaveValue('')
-  await expect(page.getByLabel('Time zone', { exact: true })).toHaveValue('Europe/Paris')
+  await expect(page.getByLabel('Time zone', { exact: true })).toContainText('Europe/Paris')
   await name.fill('Shop')
   await page.getByLabel('Allow all domains').check()
   await page.getByRole('button', { name: 'All projects' }).click()

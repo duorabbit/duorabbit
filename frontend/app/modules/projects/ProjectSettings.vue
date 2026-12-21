@@ -253,6 +253,7 @@ onActivated(() => {
             :disabled="busy || !!uncertain"
           />
           <TrackingFields
+            :masked="masked"
             ref="tracking"
             :key="reset"
             v-model:entry="entry"
