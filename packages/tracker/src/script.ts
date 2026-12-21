@@ -56,4 +56,10 @@ if (script && project && !navigator.webdriver && !ignored()) {
   addEventListener('popstate', () => {
     view()
   })
+  // Back to a page of another document can restore it from the cache of the browser, without running the script.
+  addEventListener('pageshow', (event) => {
+    if (!event.persisted) return
+    path = undefined
+    view()
+  })
 }

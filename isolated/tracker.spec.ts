@@ -55,7 +55,11 @@ const test = server.extend<{ domains: string[]; site: Site }>({
 })
 
 // Chromium without a window calls itself HeadlessChrome, and the server does not count that.
+// Playwright turns off the cache of pages for Back, which every browser has, and the shell that it runs
+// without a window restores nothing from it.
 test.use({
+  channel: 'chromium',
+  launchOptions: { ignoreDefaultArgs: ['--disable-back-forward-cache'] },
   userAgent:
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36',
 })
@@ -155,6 +159,34 @@ test('a new path is a view, other changes of the address are not, and no trace s
   ).toEqual([202, 202, 202])
   await expect.poll(site.pageviews).toBe(3)
   expect(await traces(page)).toEqual(before)
+  expect(errors).toEqual([])
+})
+
+test('a page that Back restores from the cache of the browser is a view again', async ({
+  page,
+  baseURL,
+  site,
+}) => {
+  await asVisitor(page)
+  const { events, errors } = watch(page, baseURL)
+  await page.goto(`${site.origin}/shoes`)
+  await expect.poll(() => events.length).toBe(1)
+  await page.evaluate(() => {
+    Object.assign(window, { restored: true })
+  })
+  await page.goto(`${site.origin}/hats`)
+  await expect.poll(() => events.length).toBe(2)
+
+  // page.goBack waits for a load, and a page from the cache does not load.
+  await page.evaluate(() => {
+    history.back()
+  })
+  await page.waitForURL(`${site.origin}/shoes`, { waitUntil: 'commit' })
+  // Only a page from the cache keeps what was put into it before it was left.
+  expect(await page.evaluate(() => 'restored' in window)).toBe(true)
+  await expect.poll(() => events.length).toBe(3)
+  expect(events[2]?.postDataJSON()).toEqual({ project: site.project, url: `${site.origin}/shoes` })
+  await expect.poll(site.pageviews).toBe(3)
   expect(errors).toEqual([])
 })
 
