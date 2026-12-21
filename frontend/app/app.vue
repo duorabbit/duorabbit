@@ -8,6 +8,9 @@ const appearanceStore = useAppearance()
 useHead(() => ({
   htmlAttrs: {
     style: appearanceStore.typography,
+    'data-motion': appearanceStore.motion,
+    'data-density': appearanceStore.density,
+    'data-sidebar': appearanceStore.sidebar,
     'data-theme': appearanceStore.choice,
     class: `accent-${appearanceStore.accent}`,
   },
@@ -235,9 +238,38 @@ button:enabled:hover {
   flex: none;
   stroke-width: 1.65;
 }
+html[data-density='compact'] {
+  --page-padding: 32px;
+  --section-gap: 16px;
+  --field-gap: 12px;
+  --row-padding: 9px;
+  --preview-padding: 4px;
+  --header-height: 52px;
+}
+@media (min-width: 768px) {
+  html[data-sidebar='floating'] {
+    --sidebar-gap: 10px;
+  }
+  [data-sidebar='floating'] .sidebar {
+    margin: var(--sidebar-gap);
+    border-radius: 18px;
+    border: 1px solid var(--line);
+    box-shadow: 0 8px 25px #0001;
+  }
+}
 @media (max-width: 660px) {
   h1 {
     font-size: 25px;
+  }
+}
+html[data-motion='on'] {
+  &,
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
   }
 }
 @media (prefers-reduced-motion: reduce) {

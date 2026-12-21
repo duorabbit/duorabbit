@@ -138,7 +138,7 @@ const matches = computed(() => {
 .projects {
   width: min(92%, 870px);
   margin: auto;
-  padding: 68px 0;
+  padding: var(--page-padding, 68px) 0;
 }
 .confirmation {
   max-width: 440px;
@@ -157,7 +157,7 @@ const matches = computed(() => {
   justify-content: space-between;
   align-items: center;
   gap: 10px;
-  margin-bottom: 28px;
+  margin-bottom: var(--section-gap, 28px);
   flex-wrap: wrap;
 }
 .empty {
@@ -197,7 +197,7 @@ li {
   grid-template-columns: 50px minmax(0, 1fr) auto;
   align-items: center;
   gap: 15px;
-  padding: 18px 0;
+  padding: var(--row-padding, 18px) 0;
   border-top: 1px solid var(--line);
 }
 li p,
