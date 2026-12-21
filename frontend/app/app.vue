@@ -35,11 +35,14 @@ watch(
 )
 const publicPage = computed(() => route.value.name === 'not-found' || catalog.value)
 const appearance = computed(() => route.value.name === 'settings-appearance')
+const onboarding = ref(false)
 const returnTo = ref('')
 watch(session, () => {
+  onboarding.value = false
   returnTo.value = ''
 })
 watch(route, (current, previous) => {
+  if (previous.path === '/projects/new' && current.path !== previous.path) onboarding.value = false
   if (current.name === 'settings-appearance') {
     returnTo.value = previous.name === 'projects' ? previous.fullPath : ''
   }
@@ -51,7 +54,7 @@ const pageProps = computed(() =>
       : {
           email: access.value.user.email,
           masked: masked.value,
-          firstVisit: !!access.value.firstVisit,
+          firstVisit: onboarding.value && route.value.path === '/projects/new',
         }
     : {},
 )
@@ -60,11 +63,16 @@ watchEffect(() => {
   const current = route.value
   const screen = access.value?.screen
   if (!screen || publicPage.value || masked.value) return
+  if (access.value?.screen === 'projects' && access.value.firstVisit && current.name === 'setup') {
+    onboarding.value = true
+    void router.replace('/projects/new')
+    return
+  }
   if (screen === 'projects' && current.name === 'login') {
     const target = current.query.returnTo
     if (
       typeof target === 'string' &&
-      /^\/(?:projects(?:\/[a-z0-9]+\/settings)?|settings\/appearance)(?:[?#]|$)/.test(target)
+      /^\/(?:projects(?:\/new|\/[a-z0-9]+\/settings)?|settings\/appearance)(?:[?#]|$)/.test(target)
     ) {
       void router.replace(target)
       return

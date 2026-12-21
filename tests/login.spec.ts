@@ -276,6 +276,7 @@ test('sign-in returns to a projects bookmark and rejects external destinations',
   await page.route('/api/login', (route) => route.fulfill({ json: { email } }))
   for (const path of [
     '/projects#saved',
+    '/projects/new',
     '/login?returnTo=//example.org',
     '/login?returnTo=https://example.org',
   ]) {
@@ -286,6 +287,6 @@ test('sign-in returns to a projects bookmark and rejects external destinations',
     await page.getByLabel('Email').fill(email)
     await page.getByLabel('Password', { exact: true }).fill(password)
     await page.keyboard.press('Enter')
-    await expect(page).toHaveURL(path.startsWith('/projects') ? '/projects#saved' : '/projects')
+    await expect(page).toHaveURL(path.startsWith('/projects') ? path : '/projects')
   }
 })

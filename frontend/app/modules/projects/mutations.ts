@@ -1,6 +1,8 @@
+import type { Project } from './project'
 import { projectKeys } from './keys'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { ApiError, requestErrorKey } from '~/shared/api'
+import { useProjects } from './queries'
 import { createProject } from './requests'
 
 class UnconfirmedCreation extends Error {}
@@ -8,27 +10,41 @@ class UnconfirmedCreation extends Error {}
 export function creationError(error: unknown) {
   if (error instanceof UnconfirmedCreation)
     return { uncertain: true, message: 'projects.uncertain' } as const
-  switch (error instanceof ApiError ? error.code : undefined) {
-    case 'invalid_description':
-      return { field: 'description', message: 'projects.invalidDescription' } as const
-    case 'invalid_name':
-      return { field: 'name', message: 'projects.invalidName' } as const
-    case 'invalid_time_zone':
-      return { field: 'timeZone', message: 'projects.invalidZone' } as const
-    case 'invalid_domain':
-      return { field: 'domains', message: 'projects.invalidDomain' } as const
-    case 'too_many_domains':
-      return { field: 'domains', message: 'projects.tooManyDomains' } as const
-    default:
-      return { message: requestErrorKey(error) }
+  if (error instanceof ApiError) {
+    const code = error.code
+    if (
+      code === 'invalid_description' ||
+      code === 'invalid_name' ||
+      code === 'invalid_time_zone' ||
+      code === 'invalid_domain' ||
+      code === 'too_many_domains'
+    )
+      return { code }
   }
+  return { message: requestErrorKey(error) }
 }
 
 export function useCreateProject(signal: AbortSignal) {
   const client = useQueryClient()
-  return useMutation({
-    onSuccess() {
-      if (!signal.aborted) void client.invalidateQueries({ queryKey: projectKeys.list() })
+  const { refetch } = useProjects()
+  async function check() {
+    // Even an initial list read may have started before the write.
+    await client.cancelQueries({ queryKey: projectKeys.list() })
+    if (signal.aborted) return false
+    const result = await refetch()
+    return result.isSuccess
+  }
+  const mutation = useMutation({
+    async onSuccess(project) {
+      const queryKey = projectKeys.list()
+      await client.cancelQueries({ queryKey })
+      if (signal.aborted) return
+      client.setQueryData(projectKeys.detail(project.id), project)
+      client.setQueryData<Project[]>(
+        queryKey,
+        (list) => list && [...list.filter((item) => item.id !== project.id), project],
+      )
+      void client.invalidateQueries({ queryKey })
     },
     networkMode: 'always',
     retry: false,
@@ -48,4 +64,5 @@ export function useCreateProject(signal: AbortSignal) {
       }
     },
   })
+  return { create: mutation.mutateAsync, check }
 }

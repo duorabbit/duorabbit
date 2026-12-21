@@ -31,7 +31,7 @@ test('personal settings replace navigation and return to the draft at its scroll
   await expect(page.getByRole('button', { name: 'Profile' })).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
   await page.getByRole('link', { name: 'Back to app' }).click()
-  await expect(page).toHaveURL(/\/projects\?view=all$/)
+  await expect(page).toHaveURL(/\/projects\/new$/)
   await expect(name).toHaveValue('Unpublished')
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(120)
 })

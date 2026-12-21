@@ -1,9 +1,19 @@
 <script setup lang="ts">
+import { t } from '~/shared/i18n'
 import { AppShell } from '~/modules/shell'
 import { useLogout } from '~/modules/account'
 import { ThemeOptions } from '~/modules/settings'
-import { useRecentProjects, useProjects, ProjectsScreen, ProjectSettings } from '~/modules/projects'
-definePageMeta({ alias: ['/', '/projects/:id([a-z0-9]+)/settings'], key: 'projects' })
+import {
+  useRecentProjects,
+  useProjects,
+  ProjectsScreen,
+  ProjectForm,
+  ProjectSettings,
+} from '~/modules/projects'
+definePageMeta({
+  alias: ['/', '/projects/new', '/projects/:id([a-z0-9]+)/settings'],
+  key: 'projects',
+})
 const route = useRoute()
 const id = computed(() => (typeof route.params.id === 'string' ? route.params.id : undefined))
 defineProps<{ email: string; masked: boolean; firstVisit: boolean }>()
@@ -15,17 +25,21 @@ watchEffect(() => {
   else if (active.value && !active.value.some((site) => site.id === current.value))
     current.value = undefined
 })
-async function create() {
-  if (!id.value || !(await router.push('/projects'))) creating.value = true
-}
 const router = useRouter()
-const creating = ref(false)
-watch(id, () => {
-  creating.value = false
+const creating = computed(() => route.path === '/projects/new')
+const created = ref('')
+watch(id, (value) => {
+  if (value !== created.value) created.value = ''
 })
+function confirm(projectId: string) {
+  created.value = projectId
+  void router.replace('/projects/' + projectId + '/settings')
+}
+function create() {
+  void router.push({ path: '/projects/new', force: true })
+}
 function home() {
-  creating.value = false
-  void navigateTo('/projects')
+  void router.push({ path: '/projects', force: true })
 }
 const { busy, message, signOut } = useLogout()
 const editor = useTemplateRef<{ dirty: boolean; leave(): boolean | Promise<boolean> }>('editor')
@@ -52,13 +66,22 @@ async function logout() {
     @clear="message = ''"
   >
     <template #theme><ThemeOptions /></template>
-    <ProjectSettings v-if="id" :id="id" ref="editor" :key="id" :masked="masked" />
-    <ProjectsScreen
-      v-else
-      v-model:creating="creating"
-      :landing="route.path === '/'"
+    <p
+      v-if="id && created === id"
+      role="status"
+      class="mt-5 text-center font-medium text-(--accent-text)"
+    >
+      {{ t('projects.success') }}
+    </p>
+    <ProjectForm
+      v-if="creating"
+      ref="editor"
+      :first="firstVisit"
       :masked="masked"
-      :first-visit="firstVisit"
+      @created="confirm"
+      @cancel="home"
     />
+    <ProjectSettings v-else-if="id" :id="id" ref="editor" :key="id" :masked="masked" />
+    <ProjectsScreen v-else @create="create" :landing="route.path === '/'" :masked="masked" />
   </AppShell>
 </template>

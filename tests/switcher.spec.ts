@@ -61,6 +61,7 @@ test('the palette keeps the five most recent active visits and follows keyboard 
   await page.keyboard.press('Control+k')
   await expect(menu.locator('[aria-current=true]')).toContainText('Site 6')
   await menu.getByRole('button', { name: 'Create project' }).click()
+  await expect(page).toHaveURL('/projects/new')
   await expect(page.getByLabel('Project name')).toBeVisible()
 })
 test('with only trash the sidebar offers creation and no project shortcut', async ({ page }) => {
@@ -75,6 +76,7 @@ test('with only trash the sidebar offers creation and no project shortcut', asyn
     .getByRole('complementary')
     .getByRole('button', { name: 'Create project' })
     .click({ timeout: 2000 })
+  await expect(page).toHaveURL('/projects/new')
   await expect(page.getByLabel('Project name')).toBeVisible()
 })
 test('access masking closes private search and Appearance leaves the shortcut inactive', async ({
@@ -129,6 +131,7 @@ test('removed projects leave history even after restoration and creation works f
   await expect(page).toHaveURL(path)
   await page.getByRole('button', { name: /Switch project/ }).click()
   await menu.getByRole('button', { name: 'Create project' }).click()
+  await expect(page).toHaveURL('/projects/new')
   await expect(page.getByLabel('Project name')).toBeVisible()
 })
 test('phone header opens project search and restores focus after rotation', async ({ page }) => {

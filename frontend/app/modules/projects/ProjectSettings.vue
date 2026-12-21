@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { dateTime, t } from '~/shared/i18n'
-import { AppButton, AppField, AppDialog } from '~/shared/ui'
+import { AppButton, AppDialog } from '~/shared/ui'
+import GeneralFields from './GeneralFields.vue'
 import TrackingFields from './TrackingFields.vue'
 import { rememberProject } from './selection'
 import { useProject } from './queries'
@@ -23,10 +24,7 @@ watchEffect(() => {
 
 const name = ref('')
 const description = ref('')
-const nameField = useTemplateRef<{ focus(): void }>('nameField')
-const descriptionField = useTemplateRef<{ focus(): void }>('descriptionField')
-const nameError = ref('')
-const descriptionError = ref('')
+const general = useTemplateRef<InstanceType<typeof GeneralFields>>('general')
 const base = shallowRef<typeof project.value>()
 const zone = ref('')
 const restricted = ref(false)
@@ -65,8 +63,6 @@ function discard() {
   restricted.value = !!domains.value.length
   name.value = base.value?.name ?? ''
   description.value = base.value?.description ?? ''
-  nameError.value = ''
-  descriptionError.value = ''
 }
 watch(
   project,
@@ -75,9 +71,6 @@ watch(
   },
   { immediate: true },
 )
-function trimSpace(value: string) {
-  return value.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '')
-}
 function shortcut(event: KeyboardEvent) {
   if (
     router.currentRoute.value.name !== 'projects' ||
@@ -118,24 +111,11 @@ async function save(overwrite = false) {
     return
   const expected = overwrite ? project.value : base.value
   if (!expected) return
-  const title = trimSpace(name.value)
-  const notes = description.value.replaceAll('\r\n', '\n')
-  const text = trimSpace(notes)
-  nameError.value =
-    !title || Array.from(title).length > 100 || /\p{Cc}/u.test(name.value)
-      ? t('projects.invalidName')
-      : ''
-  descriptionError.value =
-    Array.from(text).length > 500 || /\p{Cc}/u.test(notes.replace(/[\n\t]/g, ''))
-      ? t('projects.invalidDescription')
-      : ''
-  await nextTick()
-  if (nameError.value) return nameField.value?.focus()
-  if (descriptionError.value) return descriptionField.value?.focus()
+  const values = await general.value?.validate()
+  if (!values) return
   if (!tracking.value?.validate()) return
   const saved = await update(expected, {
-    name: title,
-    description: text,
+    ...values,
     time_zone: zone.value === base.value?.time_zone ? expected.time_zone : zone.value,
     allowed_domains: domainsChanged.value
       ? restricted.value
@@ -144,16 +124,9 @@ async function save(overwrite = false) {
       : expected.allowed_domains,
   })
   if (rejected.value) {
-    if (rejected.value === 'invalid_name') nameError.value = t('projects.invalidName')
-    else if (rejected.value === 'invalid_description')
-      descriptionError.value = t('projects.invalidDescription')
-    else {
-      tracking.value.reject(rejected.value)
-      return
-    }
-    await nextTick()
-    if (nameError.value) nameField.value?.focus()
-    else descriptionField.value?.focus()
+    if (rejected.value === 'invalid_name') await general.value?.reject('name')
+    else if (rejected.value === 'invalid_description') await general.value?.reject('description')
+    else tracking.value.reject(rejected.value)
   }
   if (saved) {
     await nextTick()
@@ -247,22 +220,12 @@ onActivated(() => {
         <h2>{{ project.name }}</h2>
         <code class="text-(--muted)">{{ project.id }}</code>
         <form ref="form" class="mt-6 grid gap-5" @submit.prevent="save()">
-          <h2>{{ t('projects.general') }}</h2>
-          <AppField
-            ref="nameField"
-            v-model="name"
+          <GeneralFields
+            ref="general"
+            :key="'general' + reset"
+            v-model:name="name"
+            v-model:description="description"
             :disabled="busy || !!uncertain"
-            :label="t('projects.name')"
-            :error="nameError"
-          />
-          <AppField
-            ref="descriptionField"
-            v-model="description"
-            :disabled="busy || !!uncertain"
-            type="textarea"
-            rows="4"
-            :label="t('projects.description')"
-            :error="descriptionError"
           />
           <TrackingFields
             ref="tracking"

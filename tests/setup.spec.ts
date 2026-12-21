@@ -34,13 +34,18 @@ test('setup preserves spaces and waits for a fresh session before opening Projec
   const checking = page.waitForRequest('**/api/me')
   await field.press('Enter')
   await checking
-  const projects = page.getByRole('heading', { name: 'Projects', exact: true })
+  const projects = page.getByRole('heading', { name: 'Create your first project' })
   await expect(projects).toBeHidden()
   confirmation.resolve(undefined)
   await expect(projects).toBeVisible()
   await expect(page.getByRole('group', { name: 'First setup' })).toContainText('Completed')
   expect(posts).toEqual([{ email, password }])
+  await expect(page).toHaveURL('/projects/new')
+  await page.getByRole('button', { name: 'Skip for now' }).click()
   await expect(page).toHaveURL('/projects')
+  await page.getByRole('button', { name: 'New project' }).click()
+  await expect(page.getByRole('group', { name: 'First setup' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'New project' })).toBeVisible()
 })
 
 test('server validation focuses the field and preserves the credentials in English', async ({
@@ -106,7 +111,7 @@ for (const status of [401, 503, 0]) {
       await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
     } else {
       await page.getByRole('button', { name: 'Try again' }).click()
-      await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Create your first project' })).toBeVisible()
     }
     expect(requests.filter((item) => !item.includes('projects'))).toEqual([
       'GET /api/setup',
@@ -301,7 +306,7 @@ test('a setup timeout recovers through fresh access checks without resubmitting'
   await page.clock.fastForward(60000)
   expect(methods).toEqual(['GET', 'POST', 'GET'])
   await page.getByRole('button', { name: 'Try again' }).click()
-  await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Create your first project' })).toBeVisible()
   expect(methods).toEqual(['GET', 'POST', 'GET', 'GET'])
 })
 
