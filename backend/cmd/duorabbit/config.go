@@ -19,7 +19,7 @@ type config struct {
 	DataDir       string `env:"DATA_DIR"   envDefault:"data"`
 	LogFormat     string `env:"LOG_FORMAT" envDefault:"text"`
 	LogLevel      string `env:"LOG_LEVEL"  envDefault:"info"`
-	Retention     string `env:"EVENT_RETENTION_DAYS" envDefault:"730"`
+	RetentionText string `env:"EVENT_RETENTION_DAYS" envDefault:"730"`
 	RetentionDays int    `env:"-"`
 	// env puts its default also in place of an empty value, and that one trusts nobody.
 	TrustedProxies []netip.Prefix `env:"-"`
@@ -58,10 +58,10 @@ func readConfig(args []string, environ map[string]string) (config, error) {
 	if _, known := logLevels()[cfg.LogLevel]; !known {
 		problems = append(problems, fmt.Errorf("LOG_LEVEL is %q, want debug, info, warn or error", cfg.LogLevel))
 	}
-	if cfg.RetentionDays, err = strconv.Atoi(cfg.Retention); err != nil || cfg.RetentionDays < 1 ||
+	if cfg.RetentionDays, err = strconv.Atoi(cfg.RetentionText); err != nil || cfg.RetentionDays < 1 ||
 		cfg.RetentionDays > 3660 {
 		problems = append(problems, fmt.Errorf(
-			"EVENT_RETENTION_DAYS is %q, want a whole number of days from 1 to 3660", cfg.Retention))
+			"EVENT_RETENTION_DAYS is %q, want a whole number of days from 1 to 3660", cfg.RetentionText))
 	}
 	proxies, set := environ["TRUSTED_PROXIES"]
 	if !set {
