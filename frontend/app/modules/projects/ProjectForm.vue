@@ -77,7 +77,9 @@ function shortcut(event: KeyboardEvent) {
   event.preventDefault()
   void submit()
 }
+const heading = useTemplateRef<HTMLHeadingElement>('heading')
 onMounted(() => {
+  if (props.first) heading.value?.focus()
   window.addEventListener('beforeunload', beforeUnload)
   window.addEventListener('keydown', shortcut)
 })
@@ -104,6 +106,8 @@ async function saveAndLeave() {
   await nextTick()
   invalidField.value =
     form.value?.querySelector<HTMLElement>('[aria-invalid=true]') ?? alert.value ?? undefined
+  // Pass the focus target to the dialog before removing it.
+  if (invalidField.value) await nextTick()
   finish(done.value && !props.masked)
 }
 async function submit() {
@@ -143,7 +147,7 @@ async function submit() {
 <template>
   <section class="mx-auto w-[90%] max-w-3xl pt-12 pb-32">
     <SetupSteps v-if="first" step="project" class="mb-6" />
-    <h1>{{ t(first ? 'projects.first' : 'projects.new') }}</h1>
+    <h1 ref="heading" tabindex="-1">{{ t(first ? 'projects.first' : 'projects.new') }}</h1>
     <p class="mt-2 text-(--muted)">{{ t('projects.intro') }}</p>
     <form
       ref="form"
