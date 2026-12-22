@@ -5,6 +5,7 @@ import { AppShell } from '~/modules/shell'
 import { useLogout } from '~/modules/account'
 import { ThemeOptions, useAppearance } from '~/modules/settings'
 import {
+  landingProject,
   ProjectForm,
   ProjectAvatar,
   provideTrash,
@@ -19,10 +20,14 @@ definePageMeta({
   key: 'projects',
 })
 const appearance = useAppearance()
-const route = useRoute()
-const inTrash = computed(() => route.path === '/projects/trash')
-const id = computed(() => (typeof route.params.id === 'string' ? route.params.id : undefined))
-const props = defineProps<{ email: string; masked: boolean; firstVisit: boolean }>()
+
+const inTrash = computed(() => props.projectRoute.path === '/projects/trash')
+const id = computed(() => {
+  if (typeof props.projectRoute.params.id === 'string') return props.projectRoute.params.id
+  if (props.behindSettings && props.projectRoute.path === '/' && active.value) return landingProject(active.value)?.id
+  return undefined
+})
+const props = defineProps<{ email: string; projectRoute: {path:string;params:Record<string,unknown>}; behindSettings: boolean; masked: boolean; firstVisit: boolean }>()
 provideTrash(() => props.masked)
 const { active, trash } = useProjects()
 const recent = useRecentProjects(active)
@@ -33,7 +38,7 @@ watchEffect(() => {
     current.value = undefined
 })
 const router = useRouter()
-const creating = computed(() => route.path === '/projects/new')
+const creating = computed(() => props.projectRoute.path === '/projects/new')
 const created = ref('')
 watch(id, (value) => {
   if (value !== created.value) created.value = ''
@@ -108,7 +113,7 @@ async function logout() {
       v-else
       :key="String(inTrash)"
       :in-trash="inTrash"
-      :landing="route.path === '/'"
+      :landing="!behindSettings && props.projectRoute.path === '/'"
       :masked="masked"
       @create="create"
     />

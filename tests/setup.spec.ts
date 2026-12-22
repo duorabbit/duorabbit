@@ -617,7 +617,7 @@ test('Appearance returns to the first draft and scroll position in the ordinary 
     await release.promise
     await route.fulfill({ json: { email } })
   })
-  await page.getByRole('link', { name: 'Back to app' }).press('Enter')
+  await page.getByRole('button', { name: 'Close', exact: true }).press('Enter')
   await expect(page.getByRole('status')).toHaveText('Loading…')
   await expect(page).toHaveURL('/projects/new')
   // Let history restore scroll while the session check still hides the draft.

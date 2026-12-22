@@ -211,7 +211,7 @@ test('changing the password replaces this session and ends the other browser ses
     await expect(page.getByText('Password changed.')).toBeVisible()
     await page.reload()
     await expect(page.getByRole('heading', { name: 'Security' })).toBeVisible()
-    await second.getByRole('link', { name: 'Back to app' }).click()
+    await second.getByRole('button', { name: 'Close', exact: true }).click()
     await expect(second).toHaveURL(/\/login$/)
     await login(old)
     await expect(second.getByText('Incorrect email or password.')).toBeVisible()

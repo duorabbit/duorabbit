@@ -11,14 +11,12 @@ import {
   accents,
 } from './theme'
 import LayoutOption from './LayoutOption.vue'
-import PersonalSettings from './PersonalSettings.vue'
-defineProps<{ returnTo: string }>()
+
 const store = useAppearance()
 const dates = dateRangeParts(Date.UTC(2026, 11, 1), Date.UTC(2026, 11, 7))
 </script>
 <template>
-  <PersonalSettings :return-to="returnTo">
-    <h1>{{ t('settings.appearance') }}</h1>
+  <div>
     <p class="mt-2">{{ t('settings.local') }}</p>
     <div class="studio">
       <div>
@@ -126,7 +124,7 @@ const dates = dateRangeParts(Date.UTC(2026, 11, 1), Date.UTC(2026, 11, 7))
         </div>
       </figure>
     </div>
-  </PersonalSettings>
+  </div>
 </template>
 <style scoped>
 legend {
@@ -211,15 +209,5 @@ p,
 figcaption span {
   color: var(--muted);
 }
-@media (min-width: 920px) {
-  .studio {
-    display: grid;
-    grid-template-columns: 0.85fr 1.15fr;
-    align-items: start;
-  }
-  figure {
-    position: sticky;
-    top: 30px;
-  }
-}
+
 </style>

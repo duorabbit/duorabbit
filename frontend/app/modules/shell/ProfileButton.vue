@@ -2,11 +2,13 @@
 import { IconSelector } from '@tabler/icons-vue'
 import { t } from '~/shared/i18n'
 import ProfileAvatar from './ProfileAvatar.vue'
+const button = useTemplateRef<HTMLButtonElement>('button')
+defineExpose({focus: () => button.value?.focus({preventScroll:true})})
 const emit = defineEmits<{ click: [event: MouseEvent] }>()
 defineProps<{ email: string; compact: boolean }>()
 </script>
 <template>
-  <button
+  <button ref="button"
     :aria-label="t('shell.profile')"
     :title="email"
     aria-haspopup="dialog"

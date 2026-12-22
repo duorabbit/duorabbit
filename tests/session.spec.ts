@@ -717,7 +717,7 @@ test('profile motion follows browser and Appearance preferences', async ({ page 
     .getByRole('group', { name: 'Reduce motion' })
     .getByRole('radio', { name: 'On' })
     .check()
-  await page.getByRole('link', { name: 'Back to app' }).click()
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
   await trigger.click()
   await expect(panel).toHaveCSS('animation-duration', '0s')
 })
