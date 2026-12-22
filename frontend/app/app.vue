@@ -291,7 +291,7 @@ html[data-density='compact'] {
   --section-gap: 16px;
   --field-gap: 12px;
   --row-padding: 9px;
-  --preview-padding: 4px;
+  --settings-padding: 4px;
   --header-height: 52px;
 }
 @media (min-width: 768px) {

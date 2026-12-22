@@ -39,12 +39,12 @@ test('floating sidebars follow the user across screen sizes independently of col
   await expect(sidebar.getByRole('button', { name: 'Expand sidebar' })).toBeVisible()
 })
 
-test('compact spacing shortens preview rows without reducing type or touch targets', async ({
+test('compact spacing shortens settings rows without reducing type or touch targets', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 640 })
   await page.goto('/settings/appearance')
-  const row = page.getByRole('figure').getByText('Google', { exact: true }).locator('..')
+  const row = page.getByRole('group', { name: 'Interface density' })
   const height = () => row.evaluate((el) => el.clientHeight)
   const initial = await height()
   const font = await row.evaluate((el) => getComputedStyle(el).fontSize)

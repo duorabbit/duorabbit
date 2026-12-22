@@ -30,6 +30,7 @@ test('personal settings replace navigation and return to the draft at its scroll
   await page.getByRole('link', { name: 'Settings', exact: true }).press('Enter')
   await expect(page).toHaveURL(/\/settings\/appearance$/)
   await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Customize' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Profile' })).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
   await page.getByRole('button', { name: 'Close', exact: true }).click()
@@ -90,4 +91,44 @@ test('blocked storage keeps the selected accent in memory across sign out', asyn
   await expect(submit).toHaveCSS('background-color', 'rgb(87, 119, 8)')
   await page.emulateMedia({ colorScheme: 'dark' })
   await expect(submit).toHaveCSS('background-color', 'rgb(198, 255, 0)')
+})
+
+test.describe('touch controls', () => {
+  test.use({ hasTouch: true })
+  test('System follows both palettes and accent choices fit on one line', async ({ page }) => {
+    await page.goto('/settings/appearance')
+    const theme = page.getByRole('group', { name: 'Theme' })
+    const system = theme.getByRole('radio', { name: 'System' })
+    const accents = page.getByRole('group', { name: 'Accent color' }).getByRole('radio')
+    await expect(accents).toHaveCount(6)
+    await theme.getByRole('radio', { name: 'Dark' }).tap()
+    await system.tap()
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme })
+      await expect(system).toBeChecked()
+      await expect(
+        page.getByText('Changes apply immediately to all projects in this browser.'),
+      ).toHaveCSS('color', colorScheme === 'light' ? 'rgb(102, 108, 120)' : 'rgb(167, 172, 184)')
+    }
+    await page.getByRole('button', { name: 'Customize' }).tap()
+    for (const width of [320, 767, 768]) {
+      await page.setViewportSize({ width, height: 640 })
+      const boxes = await accents.evaluateAll((items) =>
+        items.map((item) => item.getBoundingClientRect()),
+      )
+      expect(
+        boxes.every(
+          (box) =>
+            box.y === boxes[0]?.y &&
+            box.width >= 44 &&
+            box.height >= 44 &&
+            box.left >= 0 &&
+            box.right <= width,
+        ),
+      ).toBe(true)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    }
+    await accents.last().tap()
+    await expect(accents.last()).toBeChecked()
+  })
 })
