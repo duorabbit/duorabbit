@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { loadRouteLocation } from 'vue-router'
 import { setupTransition } from '~/shared/ui/setupTransition'
 import { useAccess } from '~/modules/account'
 import { clearProjectSelection, useProjectUpdates } from '~/modules/projects'
-import { ThemePicker, useAppearance } from '~/modules/settings'
+import { PersonalSettings, ThemePicker, useAppearance } from '~/modules/settings'
 import { AppButton } from '~/shared/ui'
 import { t } from '~/shared/i18n'
 import { isPersonalSettings } from '~/shared/routes'
@@ -51,47 +52,54 @@ watch(
 )
 const publicPage = computed(() => route.value.name === 'not-found' || catalog.value)
 const settings = computed(() => isPersonalSettings(route.value.name))
-const returnTo = ref('')
-let draftScroll: number | undefined
+let savedScroll: number | undefined
+function projectLocation(path: string) {
+  return { ...router.resolve(path), name: 'projects' }
+}
+const background = shallowRef(projectLocation('/'))
+// A bookmark can open Settings before the router has loaded the project page.
+const projectsReady = ref(false)
+void loadRouteLocation(background.value).then(() => {
+  projectsReady.value = true
+})
 watch(
   session,
   () => {
     onboarding.value = false
-    returnTo.value = ''
-    draftScroll = undefined
+    savedScroll = undefined
+    background.value = projectLocation('/')
   },
   { flush: 'sync' },
 )
 watch(route, (current, previous) => {
-  if (current.path !== '/projects/new') onboarding.value = false
-  if (isPersonalSettings(current.name) && !isPersonalSettings(previous.name)) {
-    draftScroll = previous.path === '/projects/new' ? window.scrollY : undefined
-    returnTo.value = previous.name === 'projects' ? previous.fullPath : ''
+  if (isPersonalSettings(current.name) && previous.name === 'projects') {
+    background.value = projectLocation(previous.fullPath)
+    savedScroll = window.scrollY
   }
+  if (current.path !== '/projects/new') onboarding.value = false
 })
-// History can restore scroll while the draft is still hidden for a session check.
 watchPostEffect(() => {
-  if (settings.value || masked.value || draftScroll === undefined) return
+  if (settings.value || masked.value || savedScroll === undefined) return
   void nextTick(() => {
-    if (masked.value || draftScroll === undefined) return
-    if (route.value.fullPath === returnTo.value) window.scrollTo(0, draftScroll)
-    draftScroll = undefined
+    if (masked.value || savedScroll === undefined || settings.value) return
+    if (route.value.fullPath === background.value.fullPath) window.scrollTo(0, savedScroll)
+    savedScroll = undefined
   })
 })
-const pageProps = computed(() =>
-  access.value?.screen === 'projects'
-    ? settings.value
-      ? {
-          returnTo: returnTo.value,
-          ...(route.value.name === 'settings-account' ? { email: access.value.user.email } : {}),
-        }
-      : {
-          email: access.value.user.email,
-          masked: masked.value,
-          firstVisit: onboarding.value && route.value.path === '/projects/new',
-        }
-    : {},
-)
+// A bookmark has no in-app entry for Back. Vue Router preserves back across reloads.
+watchEffect(() => {
+  if (!settings.value || access.value?.screen !== 'projects' || masked.value) return
+  const history = router.options.history
+  if (history.state.current !== route.value.fullPath) return
+  const back = history.state.back
+  if (typeof back === 'string' && router.resolve(back).name === 'projects') {
+    background.value = projectLocation(back)
+    return
+  }
+  history.replace('/')
+  history.push(route.value.fullPath)
+})
+const projectRoute = computed(() => (settings.value ? background.value : route.value))
 
 watchEffect(() => {
   const current = route.value
@@ -148,7 +156,28 @@ watchPostEffect(() => {
       <p v-if="'notice' in access && access.notice" role="alert" class="px-16 pt-5 text-center">
         {{ access.notice }}
       </p>
-      <NuxtPage :keepalive="{ max: 2, exclude: 'AccountPage' }" v-bind="pageProps" />
+      <template v-if="access.screen === 'projects'">
+        <div :inert="settings">
+          <NuxtPage
+            v-if="!settings || projectsReady"
+            keepalive
+            :route="projectRoute"
+            v-bind="{
+              projectRoute,
+              behindSettings: settings,
+              email: access.user.email,
+              masked,
+              firstVisit: onboarding && projectRoute.path === '/projects/new',
+            }"
+          />
+        </div>
+        <PersonalSettings v-if="settings" :masked="masked">
+          <RouterView
+            v-bind="route.name === 'settings-account' ? { email: access.user.email } : {}"
+          />
+        </PersonalSettings>
+      </template>
+      <NuxtPage v-else />
     </div>
   </main>
   <ThemePicker :key="session" :masked="masked || access?.screen === 'projects'" />
@@ -190,6 +219,9 @@ watchPostEffect(() => {
 
 :root {
   color-scheme: light dark;
+}
+:root,
+.theme-preview {
   --surface: light-dark(#fff, #17181c);
   --text: light-dark(#1b1e23, #f7f7fa);
 
@@ -202,6 +234,7 @@ watchPostEffect(() => {
   --face: 'Geist Variable', sans-serif;
 }
 :root,
+.theme-preview,
 .tone {
   --accent: light-dark(#007974, #48dfc5);
   --on-accent: light-dark(white, #0f201e);
@@ -224,10 +257,12 @@ watchPostEffect(() => {
 .accent-mono {
   --accent: light-dark(#222326, #f6f6f8);
 }
-:root[data-theme='dark'] {
+:root[data-theme='dark'],
+.preview-dark {
   color-scheme: dark;
 }
-:root[data-theme='light'] {
+:root[data-theme='light'],
+.preview-light {
   color-scheme: light;
 }
 body {
@@ -286,7 +321,7 @@ html[data-density='compact'] {
   --section-gap: 16px;
   --field-gap: 12px;
   --row-padding: 9px;
-  --preview-padding: 4px;
+  --settings-padding: 4px;
   --header-height: 52px;
 }
 @media (min-width: 768px) {

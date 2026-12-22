@@ -8,13 +8,13 @@ defineProps<{ name: 'sidebar' | 'density' | 'motion'; options: readonly T[]; sel
 defineEmits<{ select: [value: T] }>()
 </script>
 <template>
-  <fieldset class="mb-6 min-w-0">
-    <legend class="mb-2 font-semibold">{{ t(`settings.${name}`) }}</legend>
-    <div class="grid grid-cols-2 gap-1 rounded-xl border border-(--line) bg-(--field) p-1">
+  <div class="setting-row" role="group" :aria-labelledby="name">
+    <span :id="name">{{ t(`settings.${name}`) }}</span>
+    <div class="flex gap-0.5 rounded-xl border border-(--line) bg-(--field) p-1">
       <label
         v-for="option in options"
         :key="option"
-        class="relative grid min-h-11 place-items-center rounded-lg text-sm"
+        class="relative grid min-h-11 md:pointer-fine:min-h-8 min-w-11 place-items-center rounded-lg px-3 text-[13px] font-medium text-(--muted)"
       >
         <input
           type="radio"
@@ -26,12 +26,12 @@ defineEmits<{ select: [value: T] }>()
         {{ t(`settings.${option}`) }}
       </label>
     </div>
-  </fieldset>
+  </div>
 </template>
 <style scoped>
 label:has(:checked) {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  color: var(--accent-text);
+  background: var(--surface);
+  color: var(--text);
   font-weight: 600;
   box-shadow: 0 1px 4px #0002;
 }

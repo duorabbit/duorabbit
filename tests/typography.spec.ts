@@ -15,6 +15,8 @@ test.beforeEach(async ({ page }) => {
 
 test('Auto pairs chart numbers with each interface font', async ({ page }) => {
   await page.goto('/settings/appearance')
+  const customize = page.getByRole('button', { name: 'Customize' })
+  await customize.click()
   const picker = page.getByRole('combobox', { name: 'Interface font' })
   await expect(picker).toHaveValue('geist')
   for (const [labels, numbers] of [
@@ -52,6 +54,8 @@ test('Auto pairs chart numbers with each interface font', async ({ page }) => {
 
 test('chart overrides and automatic modes survive reloads until reset', async ({ page }) => {
   await page.goto('/settings/appearance')
+  const customize = page.getByRole('button', { name: 'Customize' })
+  await customize.click()
   const picker = (name: string) => page.getByRole('combobox', { name, exact: true })
   const choose = (name: string, label: string) => picker(name).selectOption({ label })
   const pair = async (labels: string, numbers: string) => {
@@ -66,6 +70,7 @@ test('chart overrides and automatic modes survive reloads until reset', async ({
   await choose('Labels', 'Inter')
   await choose('Interface font', 'Manrope')
   await page.reload()
+  await customize.click()
   await pair('Inter', 'Roboto Mono')
   await expect(page.getByRole('heading', { name: 'Appearance' })).toHaveCSS(
     'font-family',
@@ -73,6 +78,7 @@ test('chart overrides and automatic modes survive reloads until reset', async ({
   )
   await choose('Numbers', 'Same as labels')
   await page.reload()
+  await customize.click()
   await choose('Labels', 'DM Sans')
   await pair('DM Sans', 'DM Sans')
   await choose('Numbers', 'JetBrains Mono')
@@ -80,47 +86,43 @@ test('chart overrides and automatic modes survive reloads until reset', async ({
   await choose('Labels', 'Interface font')
   await choose('Interface font', 'Inter')
   await page.reload()
+  await customize.click()
   await pair('Inter', 'JetBrains Mono')
   await choose('Numbers', 'Auto')
   await page.reload()
+  await customize.click()
   await choose('Interface font', 'Manrope')
   await pair('Manrope', 'JetBrains Mono')
   await choose('Labels', 'Inter')
   await choose('Numbers', 'DM Sans')
   await page.getByRole('button', { name: 'Reset to defaults' }).click()
   await page.reload()
+  await customize.click()
   await pair('Geist', 'Geist Mono')
   await choose('Interface font', 'Inter')
   await pair('Inter', 'Roboto Mono')
 })
 
-test('narrow preview separates dates and categories from tabular values', async ({ page }) => {
+test('Customize keeps the selected chart fonts while collapsed', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 })
   await page.goto('/settings/appearance')
-  await page.getByRole('combobox', { name: 'Labels' }).selectOption({ label: 'Plus Jakarta Sans' })
+  const customize = page.getByRole('button', { name: 'Customize' })
+  await expect(customize).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.getByText('Sample data')).toHaveCount(0)
+  const labels = page.getByRole('combobox', { name: 'Labels' })
+  await expect(labels).toBeHidden()
+  await customize.press('Enter')
+  await labels.selectOption({ label: 'Plus Jakarta Sans' })
   await page.getByRole('combobox', { name: 'Numbers' }).selectOption({ label: 'Inter' })
-  const preview = page.getByRole('figure')
-  await expect(preview.getByText('Dec', { exact: true })).toHaveCSS(
+  await customize.press('Space')
+  await expect(labels).toBeHidden()
+  await customize.click()
+  await expect(customize).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByText('Visitors', { exact: true })).toHaveCSS(
     'font-family',
     /Plus Jakarta Sans/,
   )
-  await expect(preview.getByText('Social networks and communities')).toHaveCSS(
-    'font-family',
-    /Plus Jakarta Sans/,
-  )
-  for (const value of ['1', '7', '38.2%', '9,050', '2,117']) {
-    const number = preview.getByText(value, { exact: true })
-    await expect(number).toHaveCSS('font-family', /Inter Variable/)
-    await expect(number).toHaveCSS('font-variant-numeric', /lining-nums tabular-nums/)
-  }
-  const width = (value: string) =>
-    preview.getByText(value, { exact: true }).evaluate(async (el) => {
-      await document.fonts.ready
-      const range = document.createRange()
-      range.selectNodeContents(el)
-      return range.getBoundingClientRect().width
-    })
-  expect(await width('9,050')).toBe(await width('2,117'))
-  await page.getByRole('radio', { name: 'Dark' }).press('Space')
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  const number = page.getByText('24,863')
+  await expect(number).toHaveCSS('font-family', /Inter Variable/)
+  await expect(number).toHaveCSS('font-variant-numeric', /lining-nums tabular-nums/)
 })

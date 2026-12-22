@@ -84,7 +84,7 @@ test('Appearance keeps the draft and Back waits for a confirmed save', async ({ 
   await name.fill('Pear')
   await page.getByRole('button', { name: 'Profile' }).click()
   await page.getByRole('link', { name: 'Settings', exact: true }).click()
-  await page.getByRole('link', { name: 'Back to app' }).click()
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(name).toHaveValue('Pear')
   await page.getByRole('button', { name: 'All projects' }).click()
   const dialog = page.getByRole('dialog', { name: 'Unsaved changes' })

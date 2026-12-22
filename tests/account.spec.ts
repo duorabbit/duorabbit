@@ -1,3 +1,4 @@
+import { setHidden } from './visibility'
 import { type Page, expect, test } from '@playwright/test'
 
 test.beforeEach(async ({ context }) => {
@@ -13,9 +14,11 @@ test.beforeEach(async ({ context }) => {
   })
 })
 
-test('Account shows the owner and returns from Personal to the same draft', async ({ page }) => {
+test('one Back from Settings restores the address, draft, scroll and profile focus', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1280, height: 400 })
-  await page.goto('/projects/new')
+  await page.goto('/projects/new?source=test#draft')
   const name = page.getByLabel('Project name')
   await name.fill('Unpublished')
   await page.evaluate(() => {
@@ -24,11 +27,15 @@ test('Account shows the owner and returns from Personal to the same draft', asyn
   await page.getByRole('button', { name: 'Profile' }).click()
   await page.getByRole('link', { name: 'Account' }).click()
   await expect(page).toHaveURL(/\/settings\/account$/)
-  await expect(page.getByRole('heading', { name: 'Personal information' })).toBeVisible()
-  await expect(page.getByText('owner@example.org')).toBeVisible()
+  const dialog = page.getByRole('dialog', { name: 'Settings' })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole('heading', { name: 'Personal information' })).toBeVisible()
+  await expect(dialog.getByText('owner@example.org')).toBeVisible()
   await page.getByRole('link', { name: 'Appearance' }).click()
   await page.getByRole('link', { name: 'Account' }).click()
-  await page.getByRole('link', { name: 'Back to app' }).click()
+  await page.goBack()
+  await expect(page).toHaveURL('/projects/new?source=test#draft')
+  await expect(page.getByRole('button', { name: 'Profile' })).toBeFocused()
   await expect(name).toHaveValue('Unpublished')
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(120)
 })
@@ -71,6 +78,13 @@ test('one password change clears fields and drafts across tabs', async ({ page, 
   })
   const submit = await fillPasswords(page)
   await submit.dblclick()
+  await expect(submit).toBeDisabled()
+  await page.getByRole('link', { name: 'Appearance' }).click()
+  await expect(submit).toBeDisabled()
+  await page.keyboard.press('Escape')
+  await expect(page).toHaveURL('/settings/account')
+  await page.goBack()
+  await expect(page).toHaveURL('/settings/account')
   await expect(submit).toBeDisabled()
   gate.resolve(undefined)
   await expect(page.getByText('Password changed.')).toBeVisible()
@@ -126,4 +140,118 @@ test('losing the response leaves the result unknown and never replays the change
   await page.context().setOffline(false)
   await expect(submit).toBeEnabled()
   expect(attempts).toBe(1)
+})
+
+test('Settings keeps navigation and dismissal visible while the form scrolls', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/settings/account')
+  const dialog = page.getByRole('dialog', { name: 'Settings' })
+  const close = dialog.getByRole('button', { name: 'Close' })
+  const account = dialog.getByRole('link', { name: 'Account' })
+  const appearance = dialog.getByRole('link', { name: 'Appearance' })
+  for (const width of [320, 767, 768, 1280]) {
+    await page.setViewportSize({ width, height: 400 })
+    await expect(account).toHaveAttribute('aria-current', 'page')
+    const box = await dialog.boundingBox()
+    if (width < 768) {
+      expect(box).toEqual({ x: 0, y: 0, width, height: 400 })
+      expect((await account.boundingBox())?.y).toBe((await appearance.boundingBox())?.y)
+    } else {
+      expect(box?.height).toBeLessThanOrEqual(340)
+      expect(box?.width).toBeLessThanOrEqual(Math.min(820, width - 32))
+    }
+    const before = await close.boundingBox()
+    await dialog.getByLabel('Repeat new password').focus()
+    await expect(dialog.getByLabel('Repeat new password')).toBeInViewport()
+    await expect(account).toBeInViewport()
+    expect(await close.boundingBox()).toEqual(before)
+    await appearance.click()
+    await expect(appearance).toHaveAttribute('aria-current', 'page')
+    expect(await dialog.boundingBox()).toEqual(box)
+    await account.click()
+  }
+})
+
+for (const width of [320, 768]) {
+  test(`the focused password and validation stay above the keyboard at ${String(width)}px`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.setViewportSize({ width, height: 640 })
+    await page.goto('/settings/account')
+    const submit = await fillPasswords(page, 'different')
+    const repeat = page.getByLabel('Repeat new password')
+    await page.evaluate(() => {
+      const viewport = window.visualViewport
+      if (!viewport) throw new Error('Missing visual viewport')
+      Object.defineProperty(viewport, 'height', { value: 260 })
+      Object.defineProperty(viewport, 'offsetTop', { value: 40 })
+      viewport.dispatchEvent(new Event('resize'))
+    })
+    const dialog = page.getByRole('dialog', { name: 'Settings' })
+    await expect
+      .poll(async () => dialog.boundingBox())
+      .toMatchObject(width === 320 ? { y: 40, height: 260 } : { y: 59.5, height: 221 })
+    await expect
+      .poll(async () => repeat.evaluate((el) => el.getBoundingClientRect().bottom))
+      .toBeLessThanOrEqual(300)
+    await submit.click()
+    const alert = page.getByRole('alert')
+    await expect(alert).toHaveText('Passwords do not match.')
+    await expect
+      .poll(async () => alert.evaluate((el) => el.getBoundingClientRect().bottom))
+      .toBeLessThanOrEqual(300)
+  })
+}
+
+test('Settings traps focus and dismisses with Escape or the backdrop', async ({ page }) => {
+  await page.goto('/projects/new')
+  const profile = page.getByRole('button', { name: 'Profile' })
+  await profile.click()
+  await page.getByRole('link', { name: 'Account' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Settings' })
+  const close = dialog.getByRole('button', { name: 'Close' })
+  await expect(dialog).toHaveCSS('animation-duration', '0.18s')
+  await expect(close).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(dialog.getByRole('button', { name: 'Change password' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(close).toBeFocused()
+  await fillPasswords(page)
+  await dialog.getByRole('link', { name: 'Appearance' }).click()
+  await dialog.getByRole('link', { name: 'Account' }).click()
+  await expect(dialog.getByLabel('Repeat new password')).toHaveValue('')
+  await page.keyboard.press('Escape')
+  await expect(profile).toBeFocused()
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await profile.click()
+  await page.getByRole('link', { name: 'Settings', exact: true }).click()
+  await expect(dialog).toHaveCSS('animation-duration', '0s')
+  await page.mouse.click(10, 10)
+  await expect(profile).toBeFocused()
+})
+
+test('access checks mask both the dialog and the draft until the session is confirmed', async ({
+  page,
+}) => {
+  await page.goto('/projects/new')
+  const name = page.getByLabel('Project name')
+  await name.fill('Private')
+  await page.getByRole('button', { name: 'Profile' }).click()
+  await page.getByRole('link', { name: 'Account' }).click()
+  await fillPasswords(page)
+  const gate = Promise.withResolvers<undefined>()
+  await page.route('/api/me', async (route) => {
+    await gate.promise
+    await route.fulfill({ json: { email: 'owner@example.org' } })
+  })
+  await setHidden(page, true)
+  await setHidden(page, false)
+  await expect(page.getByRole('status')).toHaveText('Loading…')
+  await expect(name).toBeHidden()
+  await expect(page.getByLabel('Repeat new password')).toBeHidden()
+  gate.resolve(undefined)
+  await expect(page.getByLabel('Repeat new password')).toHaveValue('new secret')
+  await page.keyboard.press('Escape')
+  await expect(name).toHaveValue('Private')
 })

@@ -248,7 +248,10 @@ test('touch users can dismiss full-height search before access masking', async (
 test('leaving a direct Appearance visit opens the only project', async ({ page }) => {
   await page.route('/api/projects', (route) => route.fulfill({ json: [site(2)] }))
   await page.goto('/settings/appearance')
-  await page.getByRole('link', { name: 'Back to app' }).click()
+  await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible()
+  await page.goBack()
   await expect(page).toHaveURL('/projects/' + site(2).id + '/settings')
 })
 
@@ -288,6 +291,6 @@ test('leaving Appearance after a reload returns to the remembered project', asyn
   await page.goto(path)
   await expect(page.getByRole('heading', { name: 'Site 3' })).toBeVisible()
   await page.goto('/settings/appearance')
-  await page.getByRole('link', { name: 'Back to app' }).click()
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(page).toHaveURL(path)
 })

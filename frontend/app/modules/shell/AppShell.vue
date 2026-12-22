@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isPersonalSettings } from '~/shared/routes'
 import type { SidebarProject } from './project'
 import {
   IconPlus,
@@ -55,6 +56,19 @@ function confirmLogout() {
   emit('signOut')
 }
 const trigger = ref<HTMLElement>()
+const router = useRouter()
+const settings = computed(() => isPersonalSettings(router.currentRoute.value.name))
+const profileButton = useTemplateRef<{ focus(): void }>('profileButton')
+let restoreFocus = false
+watchPostEffect(() => {
+  if (settings.value) restoreFocus = true
+  else if (restoreFocus && !props.masked) {
+    restoreFocus = false
+    requestAnimationFrame(() => {
+      profileButton.value?.focus()
+    })
+  }
+})
 function showProfile(event: MouseEvent) {
   if (!(event.currentTarget instanceof HTMLElement)) return
   trigger.value = event.currentTarget
@@ -122,6 +136,7 @@ function toggle() {
 }
 function shortcut(event: KeyboardEvent) {
   if (
+    !settings.value &&
     !profile.value &&
     !confirm.value &&
     !drawer.value &&
@@ -218,6 +233,7 @@ onDeactivated(() => {
           @home="windowScroll"
         /><AppTooltip :disabled="!collapsed" :label="email"
           ><ProfileButton
+            ref="profileButton"
             :email="email"
             :compact="collapsed"
             :aria-expanded="profile"
@@ -274,6 +290,7 @@ onDeactivated(() => {
         </nav>
         <ProfileButton
           v-if="phone"
+          ref="profileButton"
           compact
           :email="email"
           :aria-expanded="profile"
@@ -283,6 +300,7 @@ onDeactivated(() => {
     </template>
     <ProfileButton
       v-else
+      ref="profileButton"
       compact
       class="setup-profile"
       :email="email"
