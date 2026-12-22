@@ -6,3 +6,9 @@ INSERT INTO salts (project_id, ends_at, salt) VALUES (?, ?, ?) ON CONFLICT DO NO
 
 -- name: DeleteEndedSalts :exec
 DELETE FROM salts WHERE ends_at <= ?;
+
+-- name: HasTrackingHistory :one
+SELECT EXISTS (SELECT 1 FROM tracking_history WHERE project_id = ?);
+
+-- name: RememberTracking :one
+INSERT INTO tracking_history (project_id) VALUES (?) RETURNING project_id;

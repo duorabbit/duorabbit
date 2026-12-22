@@ -264,6 +264,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{id}/tracking-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The identifier that the server gave the project. */
+                id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The latest recorded pageview of an active project
+         * @description A project waiting for its erase gives `project_not_found`. Only stored views within the
+         *     retention in the current project time zone have details. When times tie, the smallest
+         *     host in lexicographic order wins.
+         */
+        get: operations["getTrackingStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{id}/stats": {
         parameters: {
             query?: never;
@@ -354,6 +379,22 @@ export interface components {
              * @example 0.8314721650389
              */
             id?: string | null;
+        };
+        /**
+         * @description UTC with exactly six fractional digits.
+         * @example 2026-12-20T09:01:02.123456Z
+         */
+        TrackingTime: string;
+        TrackingStatus: {
+            server_time: components["schemas"]["TrackingTime"];
+            /** @description Present only without since. Includes known views erased by retention. */
+            has_pageviews?: boolean;
+            last_pageview?: components["schemas"]["RecordedPageview"];
+        };
+        RecordedPageview: {
+            /** @description The page hostname or IP address without a port. */
+            host: string;
+            time: components["schemas"]["TrackingTime"];
         };
         Day: {
             /**
@@ -451,7 +492,7 @@ export interface components {
              * @description - `route_not_found` (404): there is no such operation.
              *     - `cross_origin` (403): a page of another origin sent a request that can change something.
              *     - `invalid_request` (400): the body did not arrive whole, is not JSON or has a field of
-             *       another type.
+             *       another type, or `since` is not a valid tracking time.
              *     - `request_too_large` (413): the body is larger than 64 KiB, or than 1 MiB if it is a picture.
              *     - `unauthenticated` (401): there is no session, or it has ended.
              *     - `invalid_credentials` (401): no user has this address and this password.
@@ -459,7 +500,8 @@ export interface components {
              *     - `too_many_attempts` (429): too many wrong passwords for this address. `Retry-After` tells when
              *       to try again.
              *     - `already_set_up` (409): the first user exists.
-             *     - `project_not_found` (404): no project has this identifier.
+             *     - `project_not_found` (404): no project has this identifier, or the project waits for its
+             *       erase and cannot receive events or show its tracking status.
              *     - `picture_not_found` (404): the project has no picture.
              *     - `invalid_email` (400): not a plain ASCII address with a dot in its domain, or longer than
              *       254 characters.
@@ -886,6 +928,33 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getTrackingStatus: {
+        parameters: {
+            query?: {
+                /** @description Only include views received strictly after this server time. */
+                since?: components["schemas"]["TrackingTime"];
+            };
+            header?: never;
+            path: {
+                /** @description The identifier that the server gave the project. */
+                id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The private tracking status. The client must not cache it. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackingStatus"];
+                };
             };
             default: components["responses"]["Error"];
         };

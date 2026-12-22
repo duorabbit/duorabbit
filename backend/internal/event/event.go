@@ -56,7 +56,7 @@ var (
 // Service keeps the events in a buffer and then in DuckDB, and the salts of their visitors in SQLite.
 type Service struct {
 	duckdb        *sql.DB
-	salts         *queries.Queries
+	sqlite        *queries.Queries
 	projects      *project.Service
 	retentionDays int // whole days before today whose events stay
 	clientLimit   *limit.Limiter
@@ -93,7 +93,7 @@ type pageview struct {
 func New(duckdb, sqlite *sql.DB, projects *project.Service, retentionDays, eventLimit int, logger *slog.Logger) *Service {
 	return &Service{
 		duckdb:        duckdb,
-		salts:         queries.New(sqlite),
+		sqlite:        queries.New(sqlite),
 		projects:      projects,
 		retentionDays: retentionDays,
 		clientLimit:   limit.New(clientBurst, clientBurst*time.Second),
@@ -251,7 +251,7 @@ func site(hostname string) string {
 // project.
 func (s *Service) salt(ctx context.Context, salted project.Project, now time.Time) ([]byte, error) {
 	current := queries.FindSaltParams{ProjectID: salted.ID, Now: now.UnixMilli()}
-	salt, err := s.salts.FindSalt(ctx, current)
+	salt, err := s.sqlite.FindSalt(ctx, current)
 	if err == nil {
 		return salt, nil
 	}
@@ -264,14 +264,14 @@ func (s *Service) salt(ctx context.Context, salted project.Project, now time.Tim
 	}
 	salt = make([]byte, 32)
 	rand.Read(salt)
-	err = s.salts.CreateSalt(ctx, queries.CreateSaltParams{
+	err = s.sqlite.CreateSalt(ctx, queries.CreateSaltParams{
 		ProjectID: salted.ID, EndsAt: startOfDay(date(now.In(zone)).AddDate(0, 0, 1), zone).UnixMilli(), Salt: salt,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create a salt: %w", err)
 	}
 	// Another event may have created one first: then this one was not inserted.
-	if salt, err = s.salts.FindSalt(ctx, current); err != nil {
+	if salt, err = s.sqlite.FindSalt(ctx, current); err != nil {
 		return nil, fmt.Errorf("find the new salt: %w", err)
 	}
 	return salt, nil
@@ -280,7 +280,7 @@ func (s *Service) salt(ctx context.Context, salted project.Project, now time.Tim
 // DeleteEndedSalts deletes the salts that ended by now. None is used after its end, and without it nobody can tell
 // whose a visitor was.
 func (s *Service) DeleteEndedSalts(ctx context.Context, now time.Time) error {
-	if err := s.salts.DeleteEndedSalts(ctx, now.UnixMilli()); err != nil {
+	if err := s.sqlite.DeleteEndedSalts(ctx, now.UnixMilli()); err != nil {
 		return fmt.Errorf("delete the ended salts: %w", err)
 	}
 	return nil
@@ -585,6 +585,14 @@ func (s *Service) EraseOutlived(ctx context.Context, now time.Time) (int64, erro
 			continue
 		}
 		begins := s.retentionBegins(now, zone)
+		erase, historyErr := s.prepareRetention(ctx, p.ID, begins)
+		if historyErr != nil {
+			failures = append(failures, historyErr)
+			continue
+		}
+		if !erase {
+			continue
+		}
 		// One statement for each project: with constants DuckDB skips the blocks of later events by their minimum.
 		result, execErr := s.duckdb.ExecContext(ctx, "DELETE FROM events WHERE project_id = ? AND time < ?", p.ID, begins)
 		if execErr != nil {

@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	openapi "github.com/oapi-codegen/runtime/types"
 
@@ -45,6 +47,38 @@ func (a api) GetStats(ctx context.Context, request contract.GetStatsRequestObjec
 		list[i] = contract.Day{Date: openapi.Date{Time: day.Date}, Pageviews: day.Pageviews, Visitors: day.Visitors}
 	}
 	return list, nil
+}
+
+var errInvalidSince = errors.New("invalid tracking time")
+
+const trackingTime = "2006-01-02T15:04:05.000000Z"
+
+func (a api) GetTrackingStatus(
+	ctx context.Context, request contract.GetTrackingStatusRequestObject,
+) (contract.GetTrackingStatusResponseObject, error) {
+	start := now().UTC()
+	var since *time.Time
+	if raw := request.Params.Since; raw != nil {
+		parsed, err := time.Parse(trackingTime, *raw)
+		if err != nil || parsed.Format(trackingTime) != *raw {
+			return nil, errInvalidSince
+		}
+		since = &parsed
+	}
+	latest, recorded, err := a.events.TrackingStatus(ctx, request.Id, start, since)
+	if err != nil {
+		return nil, fmt.Errorf("get the tracking status: %w", err)
+	}
+	response := contract.GetTrackingStatus200JSONResponse{
+		ServerTime: start.Format(trackingTime), HasPageviews: nil, LastPageview: nil,
+	}
+	if since == nil {
+		response.HasPageviews = &recorded
+	}
+	if latest != nil {
+		response.LastPageview = &contract.RecordedPageview{Host: latest.Host, Time: latest.Time.UTC().Format(trackingTime)}
+	}
+	return response, nil
 }
 
 type visitKey struct{}
