@@ -220,7 +220,12 @@ async function saveAndLeave() {
   const request = pending.value
   const ok = await save()
   if (!ok && !props.masked) {
-    invalidField.value = form.value?.querySelector<HTMLElement>('[aria-invalid=true]') ?? undefined
+    verifying.value = false
+    await nextTick()
+    invalidField.value =
+      form.value?.querySelector<HTMLElement>('[aria-invalid=true]') ??
+      form.value?.querySelector<HTMLElement>('.save-bar [role=alert]') ??
+      undefined
     await nextTick()
   }
   if (request === pending.value) finish(!!ok && !props.masked)
@@ -323,9 +328,9 @@ onActivated(() => {
             />
           </section>
           <div v-if="dirty" class="save-bar">
-            <p v-if="message" role="alert">{{ t(message) }}</p>
+            <p v-if="message" tabindex="-1" role="alert">{{ t(message) }}</p>
             <template v-if="uncertain">
-              <p role="alert">{{ t('projects.unconfirmed') }}</p>
+              <p tabindex="-1" role="alert">{{ t('projects.unconfirmed') }}</p>
               <AppButton variant="secondary" :disabled="busy" @click="uncertain = undefined">{{
                 t('projects.editDraft')
               }}</AppButton>
@@ -334,7 +339,7 @@ onActivated(() => {
               }}</AppButton>
             </template>
             <template v-else-if="conflict">
-              <p role="alert">{{ t('projects.conflict') }}</p>
+              <p tabindex="-1" role="alert">{{ t('projects.conflict') }}</p>
               <AppButton variant="secondary" :disabled="busy" @click="discard">{{
                 t('projects.reload')
               }}</AppButton>

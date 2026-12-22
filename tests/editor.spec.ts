@@ -746,3 +746,27 @@ test('a missing tracking status checks project availability before leaving verif
   await page.getByRole('button', { name: 'Verify installation' }).click()
   await expect(page.getByText('Project not found')).toBeVisible()
 })
+
+test('a failed save while verifying returns to the draft and focuses the error', async ({
+  page,
+}) => {
+  await page.route(endpoint, (route) =>
+    route.fulfill(
+      route.request().method() === 'PUT'
+        ? { status: 429, json: { code: 'too_many_attempts' } }
+        : { json: project },
+    ),
+  )
+  await page.goto(path)
+  const name = page.getByLabel('Project name')
+  for (const draft of [' ', 'Pear']) {
+    await name.fill(draft)
+    await page.getByRole('button', { name: 'Verify installation' }).click()
+    await page.getByRole('button', { name: 'All projects' }).click()
+    await page.getByRole('dialog').getByText('Save changes').click()
+    await expect(name).toBeVisible()
+    await expect(name).toHaveValue(draft)
+    await expect(draft.trim() ? page.getByRole('alert') : name).toBeFocused()
+    await expect(page).toHaveURL(path)
+  }
+})

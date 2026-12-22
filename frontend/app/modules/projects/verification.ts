@@ -2,13 +2,14 @@ import { useQueryClient } from '@tanstack/vue-query'
 import { ApiError, retryAfterMs } from '~/shared/api'
 import { safeRead } from '~/shared/query'
 import { projectKeys } from './keys'
-import { readTrackingStatus } from './requests'
+import { useTrackingRead } from './tracking'
 
 export function useVerification(id: string, active: () => boolean) {
+  const readStatus = useTrackingRead(id)
   const client = useQueryClient()
   const since = ref<string>()
   const newest = ref<string>()
-  const latestView = shallowRef<Awaited<ReturnType<typeof readTrackingStatus>>['last_pageview']>()
+  const latestView = shallowRef<Awaited<ReturnType<typeof readStatus>>['last_pageview']>()
   const received = computed(() => !!newest.value)
   const checked = ref(false)
   const view = computed(() => (checked.value ? latestView.value : undefined))
@@ -55,7 +56,7 @@ export function useVerification(id: string, active: () => boolean) {
         try {
           const status = await client.query({
             queryKey: key,
-            queryFn: ({ signal }) => readTrackingStatus(id, signal, boundary),
+            queryFn: ({ signal }) => readStatus(signal, boundary),
             staleTime: 0,
             gcTime: 0,
             networkMode: 'online',

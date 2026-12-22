@@ -175,3 +175,28 @@ test('a timeout stops polling until a manual retry and leaving cancels the next 
   await expect(page.getByText(/domain_not_allowed/)).toBeHidden()
   expect(reads).toEqual([null, null, null])
 })
+
+test('returning to settings and verifying again respects the project Retry-After', async ({
+  page,
+}) => {
+  let reads = 0
+  await page.route(statusPath, (route) => {
+    reads++
+    return route.fulfill(
+      reads === 1
+        ? { status: 429, headers: { 'Retry-After': '30' }, json: { code: 'too_many_attempts' } }
+        : { json: empty },
+    )
+  })
+  const verify = page.getByRole('button', { name: 'Verify installation' })
+  await verify.click()
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeDisabled()
+  await page.getByRole('button', { name: 'Back to settings' }).click()
+  await verify.click()
+  await page.clock.fastForward(29000)
+  await expect(page.getByText(/Preparing verification/)).toBeVisible()
+  expect(reads).toBe(1)
+  await page.clock.fastForward(1000)
+  await expect(page.getByText(/Open your published site/)).toBeVisible()
+  expect(reads).toBe(2)
+})

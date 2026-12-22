@@ -40,8 +40,8 @@ backend/                the Go module
   internal/project/     projects, the places that events go to: their rules and their rows in SQLite
     queries/            the SQL for those rows and the Go code generated from it
   internal/event/       views of pages that sites send: their rules, their buffer, their rows in DuckDB, the
-                        daily salts of their visitors in SQLite and the counts by day
-    queries/            the SQL for the salts and the Go code generated from it
+                        daily salts of their visitors and tracking_history in SQLite, and the counts by day
+    queries/            the SQL for salts and tracking_history and the Go code generated from it
   internal/errtype/     the names of the types inside an error, for a log that must not get its text
   internal/limit/       how often something may happen to a key, counted in memory
   internal/migrations/  the schema of SQLite: numbered SQL files, and the functions that apply both schemas
@@ -179,9 +179,12 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
      die with it. The log gets the count of erased events when it is not zero.
   3. It erases the events that came before the retention of their project: the start of the day that is
      `EVENT_RETENTION_DAYS` before today in its current zone, by the same rule as the days of the statistics. The
-     projects that wait for their erase are on the list too. It runs one `DELETE` for each project, with constants,
-     so that DuckDB skips the blocks of later events. A project whose zone does not load or whose `DELETE` fails is
-     left, the others go on, and the step logs one failure. A stop cancels this step, like the one before. The log gets
+     projects that wait for their erase are on the list too. Before the first retention `DELETE`, it checks for an expired
+     event in DuckDB. If there is none, it skips that project this time. Otherwise it records the project ID in
+     SQLite's `tracking_history` so the project remembers receiving views after its last event expires. Once the
+     ID is there, cleanup goes straight to the `DELETE` with constants so DuckDB skips blocks of later events.
+     If the zone, the check, the record or the `DELETE` fails, the others go on and the step logs one failure.
+     A stop cancels this step, like the one before. The log gets
      the count of erased events when it is not zero.
   4. It deletes the salts whose end has passed, so that none outlives the next hour after midnight in the zone of its
      project. A stop cancels this step.

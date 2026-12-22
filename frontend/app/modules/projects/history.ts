@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/vue-query'
 import { safeRead } from '~/shared/query'
 import { projectKeys } from './keys'
-import { readTrackingStatus } from './requests'
+import { useTrackingRead } from './tracking'
 
 // The server may know a newer time zone than the browser.
 function calendar(timeZone: string) {
@@ -30,9 +30,10 @@ export function displayZone(name: string) {
 }
 
 export function useTrackingHistory(id: string, zone: () => string | undefined) {
+  const readStatus = useTrackingRead(id)
   const { data, isFetching, isPaused, error, refetch } = useQuery({
     queryKey: computed(() => [...projectKeys.tracking(id), zone()]),
-    queryFn: ({ signal }) => readTrackingStatus(id, signal),
+    queryFn: ({ signal }) => readStatus(signal),
     enabled: () => !!zone(),
     staleTime: 0,
     gcTime: 0,

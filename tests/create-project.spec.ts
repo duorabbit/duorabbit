@@ -656,7 +656,7 @@ async function receiveOnScriptStep(page: Page) {
   await expect(page.getByText('Waiting for a new pageview…')).toBeVisible()
   await page.getByRole('button', { name: 'Copy script' }).focus()
   await page.clock.pauseAt(new Date(now.getTime() + 60000))
-  await expect(page.getByText('Pageview received')).toBeVisible()
+  await expect(page.getByText('Waiting for a new pageview…')).toBeHidden()
 }
 
 test('a first pageview stays beside the script for a second before expanding', async ({ page }) => {
@@ -665,9 +665,11 @@ test('a first pageview stays beside the script for a second before expanding', a
   await page.clock.runFor(900)
   await expect(page.locator('pre')).toBeVisible()
   await expect(next).toBeHidden()
+  await expect(page.getByText('Pageview received')).toBeHidden()
   await page.clock.runFor(250)
   await expect(page.locator('pre')).toBeHidden()
   await expect(next).toBeHidden()
+  await expect(page.getByText('Pageview received')).toBeHidden()
   await page.clock.runFor(500)
   await expect(next).toBeVisible()
   await expect(page.getByText('first.example.org')).toBeVisible()
@@ -691,12 +693,23 @@ test('a hidden installation resumes the beat without restarting the expansion', 
   await page.clock.runFor(600)
   await setHidden(page, true)
   await page.clock.fastForward(9000)
+  await page.route('**/tracking-status?*', (route) =>
+    route.fulfill({
+      json: {
+        server_time: '2027-06-20T10:00:03.000000Z',
+        last_pageview: { time: '2027-06-20T10:00:02.000000Z', host: 'second.example.org' },
+      },
+    }),
+  )
   const resumed = page.waitForResponse('**/tracking-status?*')
   await setHidden(page, false)
   await resumed
   await page.clock.runFor(300)
   await expect(page.locator('pre')).toBeVisible()
+  await page.getByRole('button', { name: 'Skip for now' }).focus()
   await page.clock.runFor(800)
+  await expect(page.getByText('second.example.org')).toBeVisible()
+  await expect(page.getByText('Pageview received')).toBeFocused()
   await expect(page.getByRole('button', { name: 'Continue to project' })).toBeVisible()
 })
 

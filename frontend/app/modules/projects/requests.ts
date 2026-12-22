@@ -119,6 +119,18 @@ function trackingTime(value: unknown) {
   )
 }
 
+function validPageview(view: unknown) {
+  return (
+    !!view &&
+    typeof view === 'object' &&
+    'host' in view &&
+    typeof view.host === 'string' &&
+    !!view.host &&
+    'time' in view &&
+    trackingTime(view.time)
+  )
+}
+
 export async function readTrackingStatus(id: string, signal: AbortSignal, since?: string) {
   const { data, response } = await request(signal, (api, attempt) =>
     api.GET('/api/projects/{id}/tracking-status', {
@@ -133,11 +145,7 @@ export async function readTrackingStatus(id: string, signal: AbortSignal, since?
     !data ||
     !trackingTime(data.server_time) ||
     (since === undefined && typeof data.has_pageviews !== 'boolean') ||
-    (view !== undefined &&
-      (typeof view.host !== 'string' ||
-        !view.host ||
-        !trackingTime(view.time) ||
-        data.has_pageviews === false))
+    (view !== undefined && (!validPageview(view) || data.has_pageviews === false))
   )
     throw new ApiError('unknown', response.status)
   return data

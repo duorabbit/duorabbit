@@ -35,12 +35,11 @@ const add = useTemplateRef<HTMLElement>('add')
 const visit = useTemplateRef<HTMLElement>('visit')
 const result = useTemplateRef<HTMLElement>('result')
 const { confirmed, visible } = useHeartbeat(newest, active, published)
-watch(received, async () => {
-  if (
-    heading.value?.parentElement?.contains(document.activeElement) &&
-    document.activeElement !== heading.value
-  ) {
-    await nextTick()
+watch([received, published, confirmed], async () => {
+  const focused = document.activeElement
+  if (!received.value || !focused || !heading.value?.parentElement?.contains(focused)) return
+  await nextTick()
+  if (!focused.isConnected || focused.closest('[inert]')) {
     result.value?.focus({ preventScroll: !confirmed.value })
   }
 })
@@ -130,12 +129,12 @@ onMounted(() => {
             :class="{ 'justify-center': published }"
           >
             <IconCheck
-              v-if="received"
+              v-if="confirmed"
               aria-hidden="true"
               class="rounded-full border p-0.5"
               :size="23"
             />
-            {{ received ? t('projects.received') : '' }}
+            {{ confirmed ? t('projects.received') : '' }}
           </p>
           <p v-if="confirmed && view" class="mt-3 wrap-anywhere">
             <strong class="block">{{ view.host }}</strong>
