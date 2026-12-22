@@ -77,11 +77,46 @@ export function createI18n(locale: string, messages: Catalog) {
       timeZone,
     }).format(date)
   }
-  return { t, retryAfter, dateTime, formatNumber, formatHour, dateRangeParts, formatPercent }
+  const relative = new Intl.RelativeTimeFormat(locale)
+  function timeAgo(ms: number) {
+    const minutes = Math.floor(ms / 60000)
+    if (!minutes) return t('projects.justNow')
+    if (minutes < 60) return relative.format(-minutes, 'minute')
+    if (minutes < 1440) return relative.format(-Math.floor(minutes / 60), 'hour')
+    return relative.format(-Math.floor(minutes / 1440), 'day')
+  }
+
+  function preciseTime(value: string, timeZone: string) {
+    return new Intl.DateTimeFormat(locale, {
+      dateStyle: 'medium',
+      timeStyle: 'medium',
+      timeZone,
+    }).format(new Date(value))
+  }
+  return {
+    timeAgo,
+    preciseTime,
+    t,
+    retryAfter,
+    dateTime,
+    formatNumber,
+    formatHour,
+    dateRangeParts,
+    formatPercent,
+  }
 }
 
-export const { t, retryAfter, dateTime, formatNumber, formatHour, dateRangeParts, formatPercent } =
-  createI18n('en', en)
+export const {
+  timeAgo,
+  preciseTime,
+  t,
+  retryAfter,
+  dateTime,
+  formatNumber,
+  formatHour,
+  dateRangeParts,
+  formatPercent,
+} = createI18n('en', en)
 
 export function accountError(code: unknown) {
   switch (code) {

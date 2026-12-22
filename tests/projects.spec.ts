@@ -1,4 +1,7 @@
+import { mockTrackingHistory } from './tracking-history'
 import { expect, test, type Page } from '@playwright/test'
+
+test.beforeEach(mockTrackingHistory)
 
 test.beforeEach(async ({ page }) => {
   await page.route('/api/setup', (route) => route.fulfill({ json: { needed: false } }))

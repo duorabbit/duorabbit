@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import RestoreProject from './RestoreProject.vue'
-import { t } from '~/shared/i18n'
+import { t, preciseTime, timeAgo } from '~/shared/i18n'
 import { isPersonalSettings } from '~/shared/routes'
 import type { GeneralControls, TrackingControls } from './project'
 import GeneralFields from './GeneralFields.vue'
 import { AppButton, AppDialog } from '~/shared/ui'
 import { useTrash } from './trash'
+import { useTrackingHistory } from './history'
 import TrackingScript from './TrackingScript.vue'
 import TrackingFields from './TrackingFields.vue'
 import PictureEditor from './PictureEditor.vue'
@@ -23,6 +24,25 @@ watchEffect(() => {
   if (project.value && !errorKey.value && ((!isFetching.value && !isPaused.value) || !online.value))
     opened.value = true
 })
+const router = useRouter()
+const scriptHeading = useTemplateRef<HTMLElement>('scriptHeading')
+const {
+  history,
+  age,
+  timeZone,
+  error: historyError,
+  refetch: retryHistory,
+} = useTrackingHistory(props.id, () =>
+  project.value &&
+  !project.value.delete_at &&
+  !props.masked &&
+  !unavailable.value &&
+  !errorKey.value &&
+  opened.value &&
+  !isPersonalSettings(router.currentRoute.value.name)
+    ? project.value.time_zone
+    : undefined,
+)
 const trash = useTrash()
 async function askDelete() {
   if ((await leave()) && project.value && !project.value.delete_at && !props.masked)
@@ -149,7 +169,6 @@ async function save(overwrite = false) {
     return true
   }
 }
-const router = useRouter()
 const form = useTemplateRef<HTMLFormElement>('form')
 const invalidField = shallowRef<HTMLElement>()
 const pending = shallowRef<(allow: boolean) => void>()
@@ -229,6 +248,7 @@ onActivated(() => {
         class="skeleton mt-5 grid gap-3 rounded-xl border border-(--line) p-5"
       >
         <div class="h-8 w-1/2" />
+        <div class="h-8 sm:h-12" />
         <div class="h-36 sm:h-12" />
         <div class="h-72 sm:h-52" />
         <div class="h-28 sm:h-12" />
@@ -250,6 +270,13 @@ onActivated(() => {
       <RestoreProject :project="project" />
     </template>
     <template v-else-if="project">
+      <div
+        v-if="history?.has_pageviews === false"
+        class="mt-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-(--line) p-4"
+      >
+        <strong>{{ t('projects.startCollecting') }}</strong>
+        <AppButton @click="scriptHeading?.focus()">{{ t('projects.installTracking') }}</AppButton>
+      </div>
       <section class="mt-8 rounded-xl border border-(--line) p-5">
         <h2>{{ project.name }}</h2>
         <code class="text-(--muted)">{{ project.id }}</code>
@@ -310,7 +337,26 @@ onActivated(() => {
         </form>
       </section>
       <section aria-labelledby="tracking-script" class="mt-5 rounded-xl border border-(--line) p-5">
-        <h2 id="tracking-script">{{ t('projects.script') }}</h2>
+        <h2 id="tracking-script" ref="scriptHeading" tabindex="-1">{{ t('projects.script') }}</h2>
+        <div class="mt-3 text-sm">
+          <p v-if="history?.last_pageview" class="wrap-anywhere">
+            {{ t('projects.lastView') }} · {{ timeAgo(age) }}
+            <strong class="block">{{ history.last_pageview.host }}</strong>
+            <time :datetime="history.last_pageview.time"
+              >{{ preciseTime(history.last_pageview.time, timeZone) }} {{ timeZone }}</time
+            >
+          </p>
+          <p v-else-if="history">
+            {{ history.has_pageviews ? t('projects.viewsExpired') : t('projects.noPageviews') }}
+          </p>
+          <div v-else-if="historyError" class="flex flex-wrap items-center gap-2">
+            <p role="alert">{{ t('projects.historyError') }}</p>
+            <AppButton variant="secondary" @click="retryHistory()">{{
+              t('common.retry')
+            }}</AppButton>
+          </div>
+          <p v-else>{{ t('common.loading') }}</p>
+        </div>
         <TrackingScript :key="project.id" :project="project" />
       </section>
       <section class="mt-5 rounded-xl border border-(--line) p-5">

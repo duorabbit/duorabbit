@@ -1,6 +1,9 @@
+import { mockTrackingHistory } from './tracking-history'
 import { setHidden } from './visibility'
 import { exerciseDomains } from './domain-controls'
 import { expect, test, type Page, type Route } from '@playwright/test'
+
+test.beforeEach(mockTrackingHistory)
 
 test.use({ locale: 'uk-UA', timezoneId: 'Europe/Paris' })
 

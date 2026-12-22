@@ -1,3 +1,4 @@
+import { mockTrackingHistory } from './tracking-history'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 const project = {
   id: 'z3v5x2mq7tbz',
@@ -57,6 +58,8 @@ async function expectPicture(avatar: Locator, color: 'red' | 'green') {
     )
     .toEqual(color === 'red' ? [255, 0, 0, 255] : [0, 128, 0, 255])
 }
+
+test.beforeEach(mockTrackingHistory)
 
 test('replacing and removing a picture updates both tabs and preserves the General draft', async ({
   context,

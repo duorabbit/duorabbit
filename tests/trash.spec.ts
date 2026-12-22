@@ -1,4 +1,7 @@
+import { mockTrackingHistory } from './tracking-history'
 import { expect, test } from '@playwright/test'
+
+test.beforeEach(mockTrackingHistory)
 
 const site = {
   id: 'z3v5x2mq7tbz',

@@ -1,7 +1,10 @@
+import { mockTrackingHistory } from './tracking-history'
 import { exerciseDomains } from './domain-controls'
 import { watchZoneMotion } from './zone-motion'
 import { serveAccountPage } from './account-page'
 import { expect, test, type Page } from '@playwright/test'
+
+test.beforeEach(mockTrackingHistory)
 
 const email = 'owner@example.org'
 const password = '  dusk Mars 7!  '

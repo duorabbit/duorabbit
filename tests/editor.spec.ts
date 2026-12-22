@@ -1,6 +1,9 @@
+import { mockTrackingHistory } from './tracking-history'
 import { exerciseDomains } from './domain-controls'
 import { watchZoneMotion } from './zone-motion'
 import { expect, test } from '@playwright/test'
+
+test.beforeEach(mockTrackingHistory)
 
 const project = {
   id: 'z3v5x2mq7tbz',
@@ -183,6 +186,7 @@ test('another tab refreshes the project without replacing a draft', async ({ pag
 })
 
 test('a masked logout prompt cannot save or survive session loss', async ({ page }) => {
+  await page.route(statusPath, (route) => route.fulfill({ json: recorded }))
   let writes = 0
   await page.route('/api/logout', (route) => {
     writes++
@@ -193,6 +197,7 @@ test('a masked logout prompt cannot save or survive session loss', async ({ page
     return route.fulfill({ json: project })
   })
   await page.goto(path)
+  await expect(page.getByText(recorded.last_pageview.host)).toBeVisible()
   await page.getByLabel('Project name').fill('Private draft')
   await page.getByRole('button', { name: 'Profile' }).click()
   for (let step = 0; step < 2; step++) await page.getByRole('button', { name: 'Log out' }).click()
@@ -214,6 +219,7 @@ test('a masked logout prompt cannot save or survive session loss', async ({ page
   ready.resolve(undefined)
   await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
   await expect(page.getByLabel('Project name')).toHaveCount(0)
+  await expect(page.getByText(recorded.last_pageview.host)).toHaveCount(0)
   expect(writes).toBe(0)
 })
 
@@ -260,7 +266,9 @@ test('switching project IDs waits for discard and never transfers a draft', asyn
   const other = { ...project, id: 'a3v5x2mq7tbz', name: 'Garden' }
   await page.route('/api/projects', (route) => route.fulfill({ json: [project, other] }))
   await page.route('/api/projects/' + other.id, (route) => route.fulfill({ json: other }))
+  await page.route(statusPath, (route) => route.fulfill({ json: recorded }))
   await page.goto(path)
+  await expect(page.getByText(recorded.last_pageview.host)).toBeVisible()
   const name = page.getByLabel('Project name')
   const tag = page.getByRole('region', { name: 'Tracking script' }).getByRole('code')
   await expect(tag).toContainText(`data-project="${project.id}"`)
@@ -277,6 +285,8 @@ test('switching project IDs waits for discard and never transfers a draft', asyn
   await expect(name).toHaveValue('Garden')
   await expect(tag).toContainText(`data-project="${other.id}"`)
   await expect(page.getByText('Unsaved changes')).toHaveCount(0)
+  await expect(page.getByText(recorded.last_pageview.host)).toHaveCount(0)
+  await expect(page.getByText('Start collecting pageviews')).toBeVisible()
 })
 
 test('invalid changes cancel departure and focus the first field', async ({ page }) => {
@@ -294,6 +304,11 @@ test('Tracking finds summer offsets and explicitly opens a restricted project', 
   page,
 }) => {
   await page.clock.setFixedTime(new Date('2026-07-01T12:00:00Z'))
+  let reads = 0
+  await page.route(statusPath, (route) => {
+    reads++
+    return route.fulfill({ json: recorded })
+  })
   const writes: unknown[] = []
   await page.route(endpoint, (route) => {
     if (route.request().method() === 'PUT') {
@@ -306,6 +321,7 @@ test('Tracking finds summer offsets and explicitly opens a restricted project', 
   })
   await page.goto(path)
   const zone = page.getByLabel('Time zone', { exact: true })
+  await expect(page.locator('time')).toContainText('Europe/Kyiv')
   await zone.click()
   const filter = page.getByRole('combobox', { name: 'Find a time zone' })
   await expect(filter).toBeFocused()
@@ -317,12 +333,15 @@ test('Tracking finds summer offsets and explicitly opens a restricted project', 
   await expect(zone).toBeFocused()
   await expect(zone).toContainText('America/New_York')
   await expect(zone).toContainText('UTC-04:00')
+  expect(reads).toBe(1)
   await page.getByLabel('Allow all domains').check()
   await page.getByRole('button', { name: 'Save changes' }).click()
   await expect(page.getByText('Unsaved changes')).toHaveCount(0)
   expect(writes).toEqual([
     { name: 'Orchard', description: 'Trees', time_zone: 'America/New_York', allowed_domains: [] },
   ])
+  await expect(page.locator('time')).toContainText('4:54:50 PM America/New_York')
+  expect(reads).toBe(2)
 })
 
 test('restricted domains stay restricted after removal and normalize pasted sites', async ({
@@ -567,4 +586,84 @@ test('warn when visitors may not reach the tracking script', async ({ page, base
   await page.goto('https://analytics.example.org' + path)
   await expect(script).toBeVisible()
   await expect(warning).toHaveCount(0)
+})
+
+test('a project without views offers installation without losing a draft', async ({ page }) => {
+  await page.goto(path)
+  const name = page.getByLabel('Project name')
+  await name.fill('Pear')
+  await expect(page.getByText('No pageviews recorded yet')).toBeVisible()
+  await expect(page.getByText('Start collecting pageviews')).toBeVisible()
+  await page.getByRole('button', { name: 'Install tracking script' }).press('Enter')
+  await expect(page.getByRole('heading', { name: 'Tracking script' })).toBeFocused()
+  await expect(page.getByRole('button', { name: 'Copy script' })).toBeVisible()
+  await expect(name).toHaveValue('Pear')
+})
+
+const recorded = {
+  server_time: '2027-06-20T20:59:50.000000Z',
+  has_pageviews: true,
+  last_pageview: { host: 'orchard.example.org', time: '2027-06-20T20:54:50.000000Z' },
+}
+const statusPath = endpoint + '/tracking-status'
+
+test('settings hide the last view at project midnight until retention is checked', async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date('2026-01-01T10:00:00Z') })
+  const release = Promise.withResolvers<undefined>()
+  let reads = 0
+  await page.route(statusPath, async (route) => {
+    if (++reads === 1) return route.fulfill({ json: recorded })
+    await release.promise
+    return route.fulfill({
+      json: { server_time: '2027-06-20T21:00:01.000000Z', has_pageviews: true },
+    })
+  })
+  await page.goto(path)
+  const script = page.getByRole('region', { name: 'Tracking script' })
+  await expect(script).toContainText('orchard.example.org')
+  await expect(script).toContainText('5 minutes ago')
+  await expect(script.locator('time')).toContainText('11:54:50 PM Europe/Kyiv')
+  await page.clock.fastForward(8000)
+  expect(reads).toBe(1)
+  await page.clock.fastForward(3000)
+  await expect(script).not.toContainText('orchard.example.org')
+  release.resolve(undefined)
+  await expect(script).toContainText('No pageviews remain in the retention period.')
+  await expect(script.locator('time')).toHaveCount(0)
+  await expect(page.getByText('Start collecting pageviews')).toHaveCount(0)
+  await expect(script.getByRole('button', { name: 'Copy script' })).toBeVisible()
+  expect(reads).toBe(2)
+})
+
+test('returning rechecks retention before displaying history and distinguishes a failed read', async ({
+  page,
+}) => {
+  const release = Promise.withResolvers<undefined>()
+  let reads = 0
+  await page.route(statusPath, async (route) => {
+    if (++reads === 1) return route.fulfill({ json: recorded })
+    await release.promise
+    if (reads === 2) return route.fulfill({ status: 500 })
+    return route.fulfill({ json: { server_time: recorded.server_time, has_pageviews: true } })
+  })
+  await page.goto(path)
+  const script = page.getByRole('region', { name: 'Tracking script' })
+  await expect(script).toContainText(recorded.last_pageview.host)
+  for (const hidden of [true, false]) {
+    await page.evaluate((value) => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }, hidden)
+  }
+  await expect(script).toBeVisible()
+  await expect(script).not.toContainText(recorded.last_pageview.host)
+  release.resolve(undefined)
+  await expect(script.getByRole('alert')).toBeVisible()
+  await expect(page.getByText('Start collecting pageviews')).toHaveCount(0)
+  await expect(script).not.toContainText('No pageviews')
+  await script.getByRole('button', { name: 'Try again' }).click()
+  await expect(script).toContainText('No pageviews remain in the retention period.')
+  await expect(page.getByText('Start collecting pageviews')).toHaveCount(0)
 })
