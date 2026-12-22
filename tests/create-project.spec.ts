@@ -586,6 +586,7 @@ test('installation switches steps by keyboard and survives a visit to Appearance
   await page.getByRole('link', { name: 'Settings', exact: true }).click()
   await page.getByRole('radio', { name: 'OpenRouter Lime' }).click()
   await page.getByRole('button', { name: 'Close', exact: true }).press('Enter')
+  await expect(page.getByRole('button', { name: 'Profile' })).toBeFocused()
   await page.getByRole('button', { name: 'Show script' }).press('Enter')
   await expect(page.getByRole('heading', { name: /Add the script/ })).toBeFocused()
   await expect(page.locator('pre')).toContainText(project.id)
@@ -635,4 +636,66 @@ test('installation waits for a fresh boundary and keeps it across steps and late
   await expect(page.getByText('two.example.org', { exact: true })).toBeVisible()
   await page.clock.fastForward(9000)
   expect(reads).toEqual([null, start, start, null])
+})
+
+async function receiveOnScriptStep(page: Page) {
+  const now = new Date('2027-06-20T10:00:00Z')
+  await page.clock.install({ time: now })
+  await page.route('**/tracking-status*', (route) =>
+    route.fulfill({
+      json: {
+        server_time: '2027-06-20T10:00:00.000000Z',
+        has_pageviews: true,
+        last_pageview: { time: '2027-06-20T10:00:01.000000Z', host: 'first.example.org' },
+      },
+    }),
+  )
+  await captureCreation(page)
+  await page.getByLabel('Project name').fill('Shop')
+  await page.getByRole('button', { name: 'Create project' }).click()
+  await expect(page.getByText('Waiting for a new pageview…')).toBeVisible()
+  await page.getByRole('button', { name: 'Copy script' }).focus()
+  await page.clock.pauseAt(new Date(now.getTime() + 60000))
+  await expect(page.getByText('Pageview received')).toBeVisible()
+}
+
+test('a first pageview stays beside the script for a second before expanding', async ({ page }) => {
+  await receiveOnScriptStep(page)
+  const next = page.getByRole('button', { name: 'Continue to project' })
+  await page.clock.runFor(900)
+  await expect(page.locator('pre')).toBeVisible()
+  await expect(next).toBeHidden()
+  await page.clock.runFor(250)
+  await expect(page.locator('pre')).toBeHidden()
+  await expect(next).toBeHidden()
+  await page.clock.runFor(500)
+  await expect(next).toBeVisible()
+  await expect(page.getByText('first.example.org')).toBeVisible()
+  await expect(page.getByText('Pageview received')).toBeFocused()
+})
+
+test('leaving during the first beat cancels the confirmation', async ({ page }) => {
+  await receiveOnScriptStep(page)
+  await page.clock.runFor(400)
+  await page.getByRole('button', { name: 'Skip for now' }).press('Enter')
+  await expect(page.getByRole('heading', { name: 'Project settings' })).toBeVisible()
+  await page.clock.runFor(2000)
+  await expect(page.getByText('Pageview received')).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Continue to project' })).toBeHidden()
+})
+
+test('a hidden installation resumes the beat without restarting the expansion', async ({
+  page,
+}) => {
+  await receiveOnScriptStep(page)
+  await page.clock.runFor(600)
+  await setHidden(page, true)
+  await page.clock.fastForward(9000)
+  const resumed = page.waitForResponse('**/tracking-status?*')
+  await setHidden(page, false)
+  await resumed
+  await page.clock.runFor(300)
+  await expect(page.locator('pre')).toBeVisible()
+  await page.clock.runFor(800)
+  await expect(page.getByRole('button', { name: 'Continue to project' })).toBeVisible()
 })

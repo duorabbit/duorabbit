@@ -3,7 +3,10 @@ import AppBrand from './AppBrand.vue'
 import SetupArt from './SetupArt.vue'
 import SetupSteps from './SetupSteps.vue'
 import { setupTransition } from './setupTransition'
-const props = defineProps<{ step?: 'account' | 'project' | 'installation' | undefined }>()
+const props = defineProps<{
+  installed?: boolean
+  step?: 'account' | 'project' | 'installation' | undefined
+}>()
 const bridge = inject(setupTransition, undefined)
 const layout = useTemplateRef<HTMLElement>('layout')
 const panel = useTemplateRef<HTMLElement>('panel')
@@ -36,7 +39,7 @@ onMounted(async () => {
     <article :class="{ installation: step === 'installation' }">
       <template v-if="step">
         <AppBrand class="mobile" />
-        <SetupSteps :step="step" :entering="entering" />
+        <SetupSteps :installed="installed" :step="step" :entering="entering" />
       </template>
       <div class="relative">
         <div v-if="entering" ref="previous" inert class="previous" />

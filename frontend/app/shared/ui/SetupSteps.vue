@@ -5,6 +5,7 @@ defineProps<{
   step: 'account' | 'project' | 'installation'
   standalone?: boolean
   entering?: boolean
+  installed?: boolean
 }>()
 </script>
 <template>
@@ -34,7 +35,12 @@ defineProps<{
       >{{ t('account.projectStep') }}
     </span>
     <span :aria-current="step === 'installation' ? 'step' : undefined">
-      <i>{{ t(standalone ? 'account.secondStep' : 'account.thirdStep') }}</i
+      <i v-if="installed"
+        ><IconCheck aria-hidden="true" /><span class="sr-only">{{
+          t('account.completed')
+        }}</span></i
+      >
+      <i v-else>{{ t(standalone ? 'account.secondStep' : 'account.thirdStep') }}</i
       >{{ t('projects.installation') }}
     </span>
   </div>
