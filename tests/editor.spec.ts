@@ -590,6 +590,9 @@ test('warn when visitors may not reach the tracking script', async ({ page, base
   await page.goto('https://analytics.example.org' + path)
   await expect(script).toBeVisible()
   await expect(warning).toHaveCount(0)
+  // Leave the simulated origin before removing interception and draining pending prefetches.
+  await page.goto('about:blank')
+  await page.unrouteAll({ behavior: 'wait' })
 })
 
 test('a project without views offers installation without losing a draft', async ({ page }) => {
