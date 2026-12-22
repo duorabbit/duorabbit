@@ -4,6 +4,7 @@ import { t } from '~/shared/i18n'
 import { isPersonalSettings } from '~/shared/routes'
 import { AppButton, AppDialog } from '~/shared/ui'
 import SetupLayout from '~/shared/ui/SetupLayout.vue'
+import SetupSteps from '~/shared/ui/SetupSteps.vue'
 import type { GeneralControls, TrackingControls } from './project'
 import GeneralFields from './GeneralFields.vue'
 import TrackingFields from './TrackingFields.vue'
@@ -138,6 +139,7 @@ async function submit() {
 <template>
   <Transition :appear="!first" name="project">
     <SetupLayout :step="first ? 'project' : undefined" :class="{ 'workspace-form': !first }">
+      <SetupSteps v-if="!first" standalone step="project" />
       <h1 ref="heading" tabindex="-1">{{ t(first ? 'projects.first' : 'projects.new') }}</h1>
       <p class="mt-2 text-(--muted)">{{ t('projects.intro') }}</p>
       <form
