@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import RestoreProject from './RestoreProject.vue'
 import { t } from '~/shared/i18n'
+import { isPersonalSettings } from '~/shared/routes'
 import type { GeneralControls, TrackingControls } from './project'
 import GeneralFields from './GeneralFields.vue'
 import { AppButton, AppDialog } from '~/shared/ui'
@@ -166,11 +167,7 @@ function leave() {
 }
 defineExpose({ leave, dirty })
 const removeGuard = router.beforeEach((to) => {
-  if (
-    to.name === 'settings-appearance' ||
-    to.name === 'settings-account' ||
-    (to.name === 'projects' && to.params.id === props.id)
-  )
+  if (isPersonalSettings(to.name) || (to.name === 'projects' && to.params.id === props.id))
     return true
   return leave()
 })

@@ -41,6 +41,40 @@ test('Help offers public links in keyboard order and returns focus to Help', asy
   await expect(menu).toBeHidden()
 })
 
+test('a Help link opens a new tab and returns focus to Profile', async ({ page, context }) => {
+  await context.route('https://**', (route) => route.fulfill({ body: 'Intercepted' }))
+  await page.goto('/')
+  const profile = page.getByRole('button', { name: 'Profile' })
+  await profile.click()
+  await page.getByRole('button', { name: 'Help' }).click()
+  const popup = page.waitForEvent('popup')
+  await page.getByRole('menuitem', { name: 'GitHub' }).click()
+  const tab = await popup
+  await expect(tab).toHaveURL('https://github.com/duorabbit/duorabbit')
+  await tab.close()
+  await expect(page.getByRole('menu', { name: 'Help' })).toBeHidden()
+  await expect(profile).toHaveAttribute('aria-expanded', 'false')
+  await expect(profile).toBeFocused()
+})
+
+test('Escape cancels a pending hover over Help when leaving Theme', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Profile' }).click()
+  const theme = page.getByRole('button', { name: 'Theme System' })
+  const help = page.getByRole('button', { name: 'Help' })
+  await theme.press('ArrowRight')
+  await expect(theme).toHaveAttribute('aria-expanded', 'true')
+  const start = new Date()
+  await page.clock.install({ time: start })
+  await page.clock.pauseAt(new Date(start.getTime() + 1000))
+  await help.hover()
+  await page.keyboard.press('Escape')
+  await expect(theme).toBeFocused()
+  await page.clock.runFor(500)
+  await expect(help).toHaveAttribute('aria-expanded', 'false')
+  await expect(theme).toBeFocused()
+})
+
 test('hover switches submenus and keeps Help open across the gap', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: 'Profile' }).click()

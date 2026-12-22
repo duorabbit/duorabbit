@@ -5,6 +5,7 @@ import { clearProjectSelection, useProjectUpdates } from '~/modules/projects'
 import { ThemePicker, useAppearance } from '~/modules/settings'
 import { AppButton } from '~/shared/ui'
 import { t } from '~/shared/i18n'
+import { isPersonalSettings } from '~/shared/routes'
 const appearanceStore = useAppearance()
 useHead(() => ({
   htmlAttrs: {
@@ -49,10 +50,7 @@ watch(
   { flush: 'sync' },
 )
 const publicPage = computed(() => route.value.name === 'not-found' || catalog.value)
-function personal(name: unknown) {
-  return name === 'settings-appearance' || name === 'settings-account'
-}
-const settings = computed(() => personal(route.value.name))
+const settings = computed(() => isPersonalSettings(route.value.name))
 const returnTo = ref('')
 let draftScroll: number | undefined
 watch(
@@ -66,7 +64,7 @@ watch(
 )
 watch(route, (current, previous) => {
   if (current.path !== '/projects/new') onboarding.value = false
-  if (personal(current.name) && !personal(previous.name)) {
+  if (isPersonalSettings(current.name) && !isPersonalSettings(previous.name)) {
     draftScroll = previous.path === '/projects/new' ? window.scrollY : undefined
     returnTo.value = previous.name === 'projects' ? previous.fullPath : ''
   }

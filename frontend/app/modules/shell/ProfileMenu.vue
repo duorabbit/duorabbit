@@ -69,6 +69,7 @@ async function show(menu: Submenu, focus = true) {
       ?.focus()
 }
 async function back() {
+  cancelHover()
   const menu = choosing.value
   choosing.value = undefined
   await nextTick()
@@ -76,10 +77,11 @@ async function back() {
 }
 function escape() {
   if (choosing.value) void back()
-  else {
-    open.value = false
-    props.trigger.focus()
-  }
+  else dismiss()
+}
+function dismiss() {
+  open.value = false
+  props.trigger.focus()
 }
 function position() {
   const el = panel.value
@@ -235,6 +237,7 @@ onUnmounted(() => {
               :href="repository + path"
               target="_blank"
               rel="noopener noreferrer"
+              @click="dismiss"
             >
               {{ t(label) }}<IconExternalLink class="ml-auto" aria-hidden="true" />
             </a>
