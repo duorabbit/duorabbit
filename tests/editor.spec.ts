@@ -195,7 +195,7 @@ test('a masked logout prompt cannot save or survive session loss', async ({ page
   await page.goto(path)
   await page.getByLabel('Project name').fill('Private draft')
   await page.getByRole('button', { name: 'Profile' }).click()
-  for (let step = 0; step < 2; step++) await page.getByRole('button', { name: 'Sign out' }).click()
+  for (let step = 0; step < 2; step++) await page.getByRole('button', { name: 'Log out' }).click()
   const dialog = page.getByRole('dialog', { name: 'Unsaved changes' })
   await expect(dialog).toBeVisible()
   const ready = Promise.withResolvers<undefined>()

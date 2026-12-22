@@ -3,7 +3,7 @@ import { IconCheck } from '@tabler/icons-vue'
 import { t } from '~/shared/i18n'
 import { AppShell } from '~/modules/shell'
 import { useLogout } from '~/modules/account'
-import { ThemeOptions } from '~/modules/settings'
+import { ThemeOptions, useAppearance } from '~/modules/settings'
 import {
   ProjectForm,
   ProjectAvatar,
@@ -18,6 +18,7 @@ definePageMeta({
   alias: ['/', '/projects/new', '/projects/trash', '/projects/:id([a-z0-9]+)/settings'],
   key: 'projects',
 })
+const appearance = useAppearance()
 const route = useRoute()
 const inTrash = computed(() => route.path === '/projects/trash')
 const id = computed(() => (typeof route.params.id === 'string' ? route.params.id : undefined))
@@ -55,6 +56,7 @@ async function logout() {
 </script>
 <template>
   <AppShell
+    :theme="t(`settings.${appearance.choice}`)"
     :email="email"
     :in-trash="inTrash"
     :sites="active"
@@ -75,7 +77,7 @@ async function logout() {
   >
     <template #avatar="{ site }"><ProjectAvatar :project="site" /></template>
     <TrashActions v-if="!masked" />
-    <template #theme><ThemeOptions /></template>
+    <template #theme="{ close }"><ThemeOptions @select="close" /></template>
     <p
       v-if="id && created === id"
       role="status"

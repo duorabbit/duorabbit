@@ -5,6 +5,7 @@ import { clearProjectSelection, useProjectUpdates } from '~/modules/projects'
 import { ThemePicker, useAppearance } from '~/modules/settings'
 import { AppButton } from '~/shared/ui'
 import { t } from '~/shared/i18n'
+import { isPersonalSettings } from '~/shared/routes'
 const appearanceStore = useAppearance()
 useHead(() => ({
   htmlAttrs: {
@@ -49,7 +50,7 @@ watch(
   { flush: 'sync' },
 )
 const publicPage = computed(() => route.value.name === 'not-found' || catalog.value)
-const appearance = computed(() => route.value.name === 'settings-appearance')
+const settings = computed(() => isPersonalSettings(route.value.name))
 const returnTo = ref('')
 let draftScroll: number | undefined
 watch(
@@ -63,14 +64,14 @@ watch(
 )
 watch(route, (current, previous) => {
   if (current.path !== '/projects/new') onboarding.value = false
-  if (current.name === 'settings-appearance') {
+  if (isPersonalSettings(current.name) && !isPersonalSettings(previous.name)) {
     draftScroll = previous.path === '/projects/new' ? window.scrollY : undefined
     returnTo.value = previous.name === 'projects' ? previous.fullPath : ''
   }
 })
 // History can restore scroll while the draft is still hidden for a session check.
 watchPostEffect(() => {
-  if (appearance.value || masked.value || draftScroll === undefined) return
+  if (settings.value || masked.value || draftScroll === undefined) return
   void nextTick(() => {
     if (masked.value || draftScroll === undefined) return
     if (route.value.fullPath === returnTo.value) window.scrollTo(0, draftScroll)
@@ -79,8 +80,11 @@ watchPostEffect(() => {
 })
 const pageProps = computed(() =>
   access.value?.screen === 'projects'
-    ? appearance.value
-      ? { returnTo: returnTo.value }
+    ? settings.value
+      ? {
+          returnTo: returnTo.value,
+          ...(route.value.name === 'settings-account' ? { email: access.value.user.email } : {}),
+        }
       : {
           email: access.value.user.email,
           masked: masked.value,
@@ -101,7 +105,7 @@ watchEffect(() => {
     const target = current.query.returnTo
     if (
       typeof target === 'string' &&
-      /^\/(?:projects(?:\/(?:new|trash|[a-z0-9]+\/settings))?|settings\/appearance)(?:[?#]|$)/.test(
+      /^\/(?:projects(?:\/(?:new|trash|[a-z0-9]+\/settings))?|settings\/(?:appearance|account))(?:[?#]|$)/.test(
         target,
       )
     ) {
@@ -109,11 +113,11 @@ watchEffect(() => {
       return
     }
   }
-  if (screen === 'projects' && (appearance.value || current.name === 'projects')) return
+  if (screen === 'projects' && (settings.value || current.name === 'projects')) return
   if (current.path === '/' + screen) return
   const bookmark =
     screen === 'login' &&
-    (appearance.value || (current.name === 'projects' && current.path !== '/')) &&
+    (settings.value || (current.name === 'projects' && current.path !== '/')) &&
     !session.value
   void router.replace({
     path: screen === 'projects' ? '/' : '/' + screen,
@@ -136,9 +140,7 @@ watchPostEffect(() => {
       <AppButton @click="retry">{{ t('common.retry') }}</AppButton>
     </section>
     <div
-      v-if="
-        access && (route.name === access.screen || (access.screen === 'projects' && appearance))
-      "
+      v-if="access && (route.name === access.screen || (access.screen === 'projects' && settings))"
       v-show="!masked"
       :key="session"
       :inert="masked"
@@ -146,7 +148,7 @@ watchPostEffect(() => {
       <p v-if="'notice' in access && access.notice" role="alert" class="px-16 pt-5 text-center">
         {{ access.notice }}
       </p>
-      <NuxtPage :keepalive="{ max: 2 }" v-bind="pageProps" />
+      <NuxtPage :keepalive="{ max: 2, exclude: 'AccountPage' }" v-bind="pageProps" />
     </div>
   </main>
   <ThemePicker :key="session" :masked="masked || access?.screen === 'projects'" />

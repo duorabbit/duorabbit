@@ -97,7 +97,7 @@ client.use({
     if (
       response.status === 401 &&
       !request.signal.aborted &&
-      !['/api/login', '/api/setup', '/api/me'].includes(schemaPath)
+      !['/api/login', '/api/setup', '/api/me', '/api/version'].includes(schemaPath)
     )
       session?.expired()
     if (response.ok) return

@@ -30,6 +30,8 @@ export async function checkAccess(signal: AbortSignal) {
 
 const actions: InjectionKey<{
   confirm: (access: Session, source?: 'registration' | 'existing') => void
+  passwordChanged: () => void
+  takePasswordNotice: () => boolean
   logout: () => void
 }> = Symbol()
 
@@ -42,6 +44,7 @@ export function useSessionActions() {
 export function useAccess(enabled: () => boolean, onRegistered: () => void) {
   const client = useQueryClient()
   const session = ref(0)
+  let changed = false
   let setupNotice: string | undefined
   const channel = coordinateSession(() => {
     reset(setupNotice)
@@ -67,6 +70,7 @@ export function useAccess(enabled: () => boolean, onRegistered: () => void) {
     })
   }
   function reset(notice?: string) {
+    changed = false
     setupNotice = notice
     waiting.value = false
     void client.cancelQueries({ queryKey: accountKeys.access() })
@@ -81,6 +85,16 @@ export function useAccess(enabled: () => boolean, onRegistered: () => void) {
         if (source === 'registration') onRegistered()
       }
       client.setQueryData(accountKeys.access(), access)
+    },
+    passwordChanged() {
+      reset()
+      changed = true
+      channel.login()
+    },
+    takePasswordNotice() {
+      const show = changed
+      changed = false
+      return show
     },
     logout: () => {
       endSession(false)

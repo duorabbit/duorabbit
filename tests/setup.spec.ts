@@ -436,15 +436,16 @@ test('first project keeps one mobile logo and keyboard access to the profile and
   await expect(page.getByRole('navigation')).toHaveCount(0)
   await profile.press('Enter')
   const dialog = page.getByRole('dialog')
-  await expect(dialog.getByRole('link', { name: 'Appearance' })).toHaveAttribute(
+  await expect(dialog.getByRole('link', { name: 'Settings' })).toHaveAttribute(
     'href',
     '/settings/appearance',
   )
+  await dialog.getByRole('button', { name: 'Theme System' }).press('Enter')
   const dark = dialog.getByRole('menuitemradio', { name: 'Dark' })
   await dark.press('Enter')
-  await expect(dark).toBeChecked()
-  await dialog.getByRole('button', { name: 'Sign out' }).press('Enter')
-  await expect(page.getByRole('dialog', { name: 'Sign out?' })).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Theme Dark' })).toBeFocused()
+  await dialog.getByRole('button', { name: 'Log out' }).press('Enter')
+  await expect(page.getByRole('dialog', { name: 'Log out?' })).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(profile).toBeFocused()
   await page.getByLabel('Project name').focus()
@@ -610,7 +611,7 @@ test('Appearance returns to the first draft and scroll position in the ordinary 
   await page.mouse.wheel(0, 120)
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(120)
   await page.getByRole('button', { name: 'Profile' }).click()
-  await page.getByRole('link', { name: 'Appearance', exact: true }).press('Enter')
+  await page.getByRole('link', { name: 'Settings', exact: true }).press('Enter')
   const release = Promise.withResolvers<undefined>()
   await page.route('/api/me', async (route) => {
     await release.promise
@@ -688,7 +689,7 @@ test('sign-out from the first project requires confirmation', async ({ page }) =
     return route.fulfill({ status: 204 })
   })
   await page.getByRole('button', { name: 'Profile' }).click()
-  const logout = page.getByRole('button', { name: 'Sign out' })
+  const logout = page.getByRole('button', { name: 'Log out' })
   await logout.click()
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
   expect(logouts).toBe(0)
@@ -728,4 +729,33 @@ test('session loss discards the first draft even when the same owner signs in ag
 test('domain controls in setup', async ({ page }) => {
   await firstProject(page)
   await exerciseDomains(page)
+})
+
+test('first project opens the profile below the avatar and Theme on the left', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 560 })
+  await firstProject(page)
+  const trigger = page.getByRole('button', { name: 'Profile' })
+  await trigger.press('Space')
+  const panel = page.getByRole('dialog', { name: 'Profile' })
+  await expect
+    .poll(async () => {
+      const a = await trigger.boundingBox()
+      const b = await panel.boundingBox()
+      return a && b && [Math.round(b.y - a.y - a.height), Math.round(b.x + b.width - a.x - a.width)]
+    })
+    .toEqual([8, 0])
+  const theme = panel.getByRole('button', { name: 'Theme System' })
+  await theme.hover()
+  const options = page.getByRole('menu', { name: 'Theme' })
+  await expect(options).toBeVisible()
+  const rect = await panel.boundingBox()
+  const sub = await options.boundingBox()
+  expect(sub && rect && sub.x + sub.width < rect.x).toBe(true)
+  if (!sub) throw new Error('Missing theme menu')
+  await page.mouse.move(sub.x + 40, sub.y + 30, { steps: 12 })
+  await expect(options).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(theme).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(trigger).toBeFocused()
 })

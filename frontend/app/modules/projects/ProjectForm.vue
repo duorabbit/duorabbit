@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useCreateProject, creationError } from './mutations'
 import { t } from '~/shared/i18n'
+import { isPersonalSettings } from '~/shared/routes'
 import { AppButton, AppDialog } from '~/shared/ui'
 import SetupLayout from '~/shared/ui/SetupLayout.vue'
 import type { GeneralControls, TrackingControls } from './project'
@@ -50,7 +51,7 @@ function leave() {
 }
 defineExpose({ dirty, leave })
 const removeGuard = router.beforeEach((to) => {
-  if (to.path === '/projects/new' || (to.name === 'settings-appearance' && !busy.value)) return true
+  if (to.path === '/projects/new' || (isPersonalSettings(to.name) && !busy.value)) return true
   return leave()
 })
 function beforeUnload(event: BeforeUnloadEvent) {

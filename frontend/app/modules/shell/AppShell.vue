@@ -11,6 +11,7 @@ import {
   IconX,
 } from '@tabler/icons-vue'
 import ProjectSwitcher from './ProjectSwitcher.vue'
+import ProfileMenu from './ProfileMenu.vue'
 import ProfileButton from './ProfileButton.vue'
 import SidebarLinks from './SidebarLinks.vue'
 import { AppTooltip, AppBrand, AppDialog, AppButton } from '~/shared/ui'
@@ -25,6 +26,7 @@ const props = defineProps<{
   detail: boolean
   creating: boolean
   firstVisit: boolean
+  theme: string
   email: string
   busy: boolean
   message: string
@@ -49,15 +51,19 @@ const profile = ref(false)
 const confirm = ref(false)
 const cancel = useTemplateRef<HTMLButtonElement>('cancel')
 function confirmLogout() {
-  if (props.dirty) profile.value = false
+  if (props.dirty) confirm.value = false
   emit('signOut')
 }
-function showProfile() {
+const trigger = ref<HTMLElement>()
+function showProfile(event: MouseEvent) {
+  if (!(event.currentTarget instanceof HTMLElement)) return
+  trigger.value = event.currentTarget
   emit('clear')
   confirm.value = false
-  profile.value = true
+  profile.value = !profile.value
 }
 async function ask() {
+  profile.value = false
   confirm.value = true
   await nextTick()
   cancel.value?.focus()
@@ -70,6 +76,7 @@ const drawer = ref(false)
 const saved = ref(false)
 const collapsed = computed(() => !wide.value || saved.value)
 function resize() {
+  profile.value = false
   wide.value = desktop.matches
   phone.value = mobile.matches
   drawer.value = false
@@ -80,6 +87,7 @@ watch(
     drawer.value = false
     switching.value = false
     profile.value = false
+    confirm.value = false
   },
 )
 onMounted(() => {
@@ -115,6 +123,7 @@ function toggle() {
 function shortcut(event: KeyboardEvent) {
   if (
     !profile.value &&
+    !confirm.value &&
     !drawer.value &&
     !switching.value &&
     !props.masked &&
@@ -139,6 +148,7 @@ onActivated(() => {
 })
 onDeactivated(() => {
   switching.value = false
+  confirm.value = false
   profile.value = false
   window.removeEventListener('keydown', shortcut)
 })
@@ -207,7 +217,11 @@ onDeactivated(() => {
           @navigate="drawer = false"
           @home="windowScroll"
         /><AppTooltip :disabled="!collapsed" :label="email"
-          ><ProfileButton :email="email" :compact="collapsed" @click="showProfile"
+          ><ProfileButton
+            :email="email"
+            :compact="collapsed"
+            :aria-expanded="profile"
+            @click="showProfile"
         /></AppTooltip>
       </aside>
       <AppDialog v-if="!masked" v-model="drawer" drawer :title="t('shell.navigation')">
@@ -258,41 +272,49 @@ onDeactivated(() => {
             }}</span></template
           >
         </nav>
-        <ProfileButton v-if="phone" compact :email="email" @click="showProfile" />
+        <ProfileButton
+          v-if="phone"
+          compact
+          :email="email"
+          :aria-expanded="profile"
+          @click="showProfile"
+        />
       </header>
     </template>
-    <ProfileButton v-else compact class="setup-profile" :email="email" @click="showProfile" />
-    <AppDialog
-      v-if="!masked"
+    <ProfileButton
+      v-else
+      compact
+      class="setup-profile"
+      :email="email"
+      :aria-expanded="profile"
+      @click="showProfile"
+    />
+    <ProfileMenu
+      v-if="!masked && trigger && profile"
       v-model="profile"
-      :title="confirm ? t('shell.confirm') : t('shell.profile')"
+      :trigger="trigger"
+      :first-visit="firstVisit"
+      :phone="phone"
+      :collapsed="collapsed"
+      :theme="theme"
+      :email="email"
+      @logout="ask"
     >
-      <template v-if="confirm">
-        <h2>{{ t('shell.confirm') }}</h2>
-        <p class="my-4">{{ t('shell.explanation') }}</p>
-        <p v-if="message" role="alert">{{ message }}</p>
-        <div class="flex justify-end gap-2">
-          <button ref="cancel" @click="profile = false">{{ t('shell.cancel') }}</button>
-          <AppButton :busy="busy" @click="confirmLogout">{{ t('account.signOut') }}</AppButton>
-        </div>
-      </template>
-      <template v-else>
-        <div class="flex items-center justify-between">
-          <strong class="wrap-anywhere">{{ email }}</strong
-          ><button :aria-label="t('settings.close')" @click="profile = false">
-            <IconX aria-hidden="true" />
-          </button>
-        </div>
-        <p class="my-2 text-sm">{{ t('settings.theme') }}</p>
-        <slot name="theme" />
-        <NuxtLink
-          class="flex min-h-11 items-center font-medium"
-          to="/settings/appearance"
-          @click="profile = false"
-          >{{ t(firstVisit ? 'settings.appearance' : 'settings.title') }}</NuxtLink
-        >
-        <button class="mt-3 w-full" @click="ask">{{ t('account.signOut') }}</button>
-      </template>
+      <template #default="{ close }"><slot name="theme" :close="close" /></template>
+    </ProfileMenu>
+    <AppDialog
+      v-if="!masked && trigger"
+      v-model="confirm"
+      :return-focus="trigger"
+      :title="t('shell.confirm')"
+    >
+      <h2>{{ t('shell.confirm') }}</h2>
+      <p class="my-4">{{ t('shell.explanation') }}</p>
+      <p v-if="message" role="alert">{{ message }}</p>
+      <div class="flex justify-end gap-2">
+        <button ref="cancel" @click="confirm = false">{{ t('shell.cancel') }}</button>
+        <AppButton :busy="busy" @click="confirmLogout">{{ t('account.signOut') }}</AppButton>
+      </div>
     </AppDialog>
     <slot />
     <SidebarLinks
