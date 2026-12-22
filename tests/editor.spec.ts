@@ -507,7 +507,10 @@ test('the active time zone scrolls above the phone keyboard without changing the
 
 test('domain controls in editor', async ({ page }) => {
   await page.goto(path)
-  await page.getByRole('button', { name: 'Remove example.org' }).click()
+  const remove = page.getByRole('button', { name: 'Remove example.org' })
+  await remove.click()
+  // Removing the tag can cancel its hover transition while the group collapses.
+  await expect(remove).toHaveCount(0)
   await page.getByText('Allow all domains', { exact: true }).click()
   await exerciseDomains(page)
 })

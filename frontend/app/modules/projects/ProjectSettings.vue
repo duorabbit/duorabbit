@@ -270,6 +270,7 @@ onActivated(() => {
         <div class="h-72 sm:h-52" />
         <div class="h-28 sm:h-12" />
         <div class="h-14 sm:h-6" />
+        <div class="h-12 w-44" />
       </div>
       <div aria-hidden="true" class="mt-5 h-32 rounded-xl border border-(--line)" />
     </div>
