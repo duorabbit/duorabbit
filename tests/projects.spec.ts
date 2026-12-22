@@ -445,7 +445,7 @@ test('settings stay fresh for five minutes and never show another project or an 
   await expect(page.getByRole('heading', { name: 'Orchard', exact: true })).toHaveCount(0)
   const loadingHeight = await height()
   release.resolve(undefined)
-  await expect(page.getByText('Updated')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Updated', exact: true })).toBeVisible()
   expect(Math.abs((await height()) - loadingHeight)).toBeLessThan(120)
   expect(lists).toBe(2)
 })
