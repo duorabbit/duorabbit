@@ -155,7 +155,7 @@
   "projects.move": "Move to Trash",
   "projects.historyError": "Couldn’t load the last pageview.",
   "projects.viewsExpired": "No pageviews remain in the retention period.",
-  "projects.lastView": "Last pageview",
+  "projects.lastView": "Last pageview · {age}",
   "projects.justNow": "Just now",
   "projects.noPageviews": "No pageviews recorded yet",
   "projects.startCollecting": "Start collecting pageviews",

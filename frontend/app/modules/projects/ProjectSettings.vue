@@ -340,7 +340,7 @@ onActivated(() => {
         <h2 id="tracking-script" ref="scriptHeading" tabindex="-1">{{ t('projects.script') }}</h2>
         <div class="mt-3 text-sm">
           <p v-if="history?.last_pageview" class="wrap-anywhere">
-            {{ t('projects.lastView') }} · {{ timeAgo(age) }}
+            {{ t('projects.lastView', { age: timeAgo(age) }) }}
             <strong class="block">{{ history.last_pageview.host }}</strong>
             <time :datetime="history.last_pageview.time"
               >{{ preciseTime(history.last_pageview.time, timeZone) }} {{ timeZone }}</time
