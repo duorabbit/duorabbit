@@ -224,6 +224,16 @@ onActivated(() => {
         <div v-if="hasDomains" class="h-52" />
         <div class="h-24" />
       </div>
+      <div
+        aria-hidden="true"
+        class="skeleton mt-5 grid gap-3 rounded-xl border border-(--line) p-5"
+      >
+        <div class="h-8 w-1/2" />
+        <div class="h-36 sm:h-12" />
+        <div class="h-72 sm:h-52" />
+        <div class="h-28 sm:h-12" />
+        <div class="h-14 sm:h-6" />
+      </div>
       <div aria-hidden="true" class="mt-5 h-32 rounded-xl border border-(--line)" />
     </div>
     <template v-else-if="missing || unavailable">
