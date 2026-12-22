@@ -33,7 +33,6 @@ const heading = useTemplateRef<HTMLElement>('heading')
 const published = ref(props.repeat)
 const add = useTemplateRef<HTMLElement>('add')
 const visit = useTemplateRef<HTMLElement>('visit')
-const scriptStep = useTemplateRef<HTMLElement>('scriptStep')
 const result = useTemplateRef<HTMLElement>('result')
 const { confirmed, visible } = useHeartbeat(newest, active, published)
 watch(received, async () => {
@@ -82,7 +81,6 @@ onMounted(() => {
     <p class="mt-2 wrap-anywhere text-(--muted)">{{ project.name }}</p>
     <section
       v-if="!published"
-      ref="scriptStep"
       :inert="received"
       :class="{ leaving: received, paused: !visible }"
       class="mt-5 rounded-2xl border border-(--line) p-4"

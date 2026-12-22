@@ -96,6 +96,7 @@ export function useHeartbeat(
   const canvas = useTemplateRef<HTMLCanvasElement>('trace')
   const confirmed = ref(false)
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  const reduceMotion = () => reduced.matches || document.documentElement.dataset.motion === 'on'
   const hidden = ref(document.hidden)
   const visible = computed(() => active() && !hidden.value)
   let frame = 0
@@ -148,9 +149,9 @@ export function useHeartbeat(
     frame = requestAnimationFrame(tick)
   }
   watch(newest, (_, old) => {
-    if (!reduced.matches) beats.push(Math.max(elapsed, (beats.at(-1) ?? -1200) + 1160))
+    if (!reduceMotion()) beats.push(Math.max(elapsed, (beats.at(-1) ?? -1200) + 1160))
     if (old) return
-    if (published.value || reduced.matches) {
+    if (published.value || reduceMotion()) {
       published.value = true
       confirmed.value = true
     } else {
@@ -161,7 +162,7 @@ export function useHeartbeat(
   function resume() {
     cancelAnimationFrame(frame)
     if (!visible.value) return
-    if (reduced.matches) {
+    if (reduceMotion()) {
       beats = []
       expansion?.cancel()
       first = undefined
@@ -177,7 +178,7 @@ export function useHeartbeat(
   }
   watch(visible, resume)
   const resize = new ResizeObserver(() => {
-    if (reduced.matches && visible.value && canvas.value) draw(canvas.value, 0, [], true)
+    if (reduceMotion() && visible.value && canvas.value) draw(canvas.value, 0, [], true)
   })
   onMounted(() => {
     if (canvas.value) resize.observe(canvas.value)

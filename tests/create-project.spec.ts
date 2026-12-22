@@ -343,6 +343,14 @@ for (const failure of ['timeout', 'server error'] as const) {
   })
 }
 
+async function reduceMotionInAppearance(page: Page) {
+  await page.route('/api/setup', (route) => route.fulfill({ json: { needed: false } }))
+  await page.route('/api/me', (route) => route.fulfill({ json: { email: 'owner@example.org' } }))
+  await page.route('/api/projects', (route) => route.fulfill({ json: [] }))
+  await page.goto('/settings/appearance')
+  await page.getByRole('radio', { name: 'On', exact: true }).press('Space')
+}
+
 for (const motion of ['normal', 'system', 'Appearance']) {
   test(`creation feedback respects ${motion} motion and survives a session check`, async ({
     page,
@@ -351,15 +359,7 @@ for (const motion of ['normal', 'system', 'Appearance']) {
       colorScheme: motion === 'system' ? 'dark' : 'light',
       reducedMotion: motion === 'system' ? 'reduce' : 'no-preference',
     })
-    if (motion === 'Appearance') {
-      await page.route('/api/setup', (route) => route.fulfill({ json: { needed: false } }))
-      await page.route('/api/me', (route) =>
-        route.fulfill({ json: { email: 'owner@example.org' } }),
-      )
-      await page.route('/api/projects', (route) => route.fulfill({ json: [] }))
-      await page.goto('/settings/appearance')
-      await page.getByRole('radio', { name: 'On', exact: true }).press('Space')
-    }
+    if (motion === 'Appearance') await reduceMotionInAppearance(page)
     const release = Promise.withResolvers<undefined>()
     let posts = 0
     await openForm(page, async (route) => {
@@ -697,5 +697,11 @@ test('a hidden installation resumes the beat without restarting the expansion', 
   await page.clock.runFor(300)
   await expect(page.locator('pre')).toBeVisible()
   await page.clock.runFor(800)
+  await expect(page.getByRole('button', { name: 'Continue to project' })).toBeVisible()
+})
+
+test('reduced motion in Appearance skips the first beat immediately', async ({ page }) => {
+  await reduceMotionInAppearance(page)
+  await receiveOnScriptStep(page)
   await expect(page.getByRole('button', { name: 'Continue to project' })).toBeVisible()
 })
