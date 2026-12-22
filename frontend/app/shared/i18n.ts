@@ -11,6 +11,7 @@ export const parameters = {
   'projects.zoneOffset': ['offset'],
   'projects.hostCount': ['count'],
   'projects.removeHost': ['host'],
+  'projects.scriptLabel': ['name'],
   'projects.created': ['name', 'timeZone'],
 } as const
 

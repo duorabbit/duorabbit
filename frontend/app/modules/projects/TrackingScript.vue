@@ -39,7 +39,9 @@ onBeforeUnmount(() => {
     <p>{{ t('projects.installScript') }}</p>
     <div class="min-w-0 rounded-xl border border-(--line)">
       <div class="flex flex-wrap items-center justify-between gap-2 border-b border-(--line) p-3">
-        <strong class="wrap-anywhere">{{ t('projects.scriptLabel') }} · {{ project.name }}</strong>
+        <strong class="wrap-anywhere">{{
+          t('projects.scriptLabel', { name: project.name })
+        }}</strong>
         <div class="flex flex-wrap items-center gap-2">
           <span role="status">{{ feedback }}</span>
           <AppButton @click="copy"
