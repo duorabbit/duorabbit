@@ -8,6 +8,7 @@ import { t, preciseTime } from '~/shared/i18n'
 import { AppButton } from '~/shared/ui'
 import SetupLayout from '~/shared/ui/SetupLayout.vue'
 import SetupSteps from '~/shared/ui/SetupSteps.vue'
+import TrackingDiagnostics from './TrackingDiagnostics.vue'
 import TrackingScript from './TrackingScript.vue'
 import { useProject } from './queries'
 import { rememberProject } from './selection'
@@ -22,7 +23,11 @@ const active = () =>
   !!project.value &&
   !missing.value &&
   !project.value.delete_at
-const { since, received, view, failed, newest } = useVerification(props.id, active)
+const { since, received, view, failed, newest, delayed, retry, paused } = useVerification(
+  props.id,
+  active,
+)
+
 const zone = computed(() => displayZone(project.value?.time_zone ?? 'UTC'))
 const heading = useTemplateRef<HTMLElement>('heading')
 const published = ref(props.repeat)
@@ -90,60 +95,73 @@ onMounted(() => {
     </section>
     <section
       class="mt-4 border-(--line)"
-      :class="published ? 'rounded-2xl border p-4' : 'flex items-center gap-3 border-t pt-4'"
+      :class="published ? 'rounded-2xl border p-4' : 'border-t pt-4'"
     >
-      <div
-        ref="graph"
-        aria-hidden="true"
-        class="graph"
-        :class="published ? 'h-[114px]' : 'h-[46px] w-[28%] shrink-0'"
-      >
-        <canvas ref="trace" />
-      </div>
-      <div
-        :class="{
-          'text-center mt-4': published && received,
-          'opacity-0': published && received && !confirmed,
-          receipt: confirmed,
-          paused: !visible,
-        }"
-      >
+      <div :class="{ 'flex items-center gap-3': !published }">
         <div
-          v-if="!published || !received"
-          class="flex flex-wrap items-center justify-between gap-2"
-          :class="{ 'mt-4': published }"
+          ref="graph"
+          aria-hidden="true"
+          class="graph"
+          :class="published ? 'h-[114px]' : 'h-[46px] w-[28%] shrink-0'"
         >
-          <h2 ref="visit" tabindex="-1">{{ t('projects.visitSite') }}</h2>
-          <AppButton v-if="published" variant="secondary" @click="showVisit(false)">{{
-            t('projects.showScript')
-          }}</AppButton>
+          <canvas ref="trace" />
         </div>
-        <p
-          ref="result"
-          tabindex="-1"
-          role="status"
-          class="flex items-center gap-2 font-medium text-(--accent-text)"
-          :class="{ 'justify-center': published }"
+        <div
+          :class="{
+            'text-center mt-4': published && received,
+            'opacity-0': published && received && !confirmed,
+            receipt: confirmed,
+            paused: !visible,
+          }"
         >
-          <IconCheck
-            v-if="received"
-            aria-hidden="true"
-            class="rounded-full border p-0.5"
-            :size="23"
-          />
-          {{ received ? t('projects.received') : '' }}
-        </p>
-        <p v-if="confirmed && view" class="mt-3 wrap-anywhere">
-          <strong class="block">{{ view.host }}</strong>
-          <time :datetime="view.time">{{ preciseTime(view.time, zone) }} {{ zone }}</time>
-        </p>
-        <p v-if="failed" role="alert">{{ t('projects.historyError') }}</p>
-        <p v-else-if="!since">{{ t('projects.preparing') }}</p>
-        <p v-else-if="!received">{{ t('projects.waiting') }}</p>
-        <p v-if="since && published && !received" class="mt-2">
-          {{ t('projects.visitInstructions') }}
-        </p>
+          <div
+            v-if="!published || !received"
+            class="flex flex-wrap items-center justify-between gap-2"
+            :class="{ 'mt-4': published }"
+          >
+            <h2 ref="visit" tabindex="-1">{{ t('projects.visitSite') }}</h2>
+            <AppButton v-if="published" variant="secondary" @click="showVisit(false)">{{
+              t('projects.showScript')
+            }}</AppButton>
+          </div>
+          <p
+            ref="result"
+            tabindex="-1"
+            role="status"
+            class="flex items-center gap-2 font-medium text-(--accent-text)"
+            :class="{ 'justify-center': published }"
+          >
+            <IconCheck
+              v-if="received"
+              aria-hidden="true"
+              class="rounded-full border p-0.5"
+              :size="23"
+            />
+            {{ received ? t('projects.received') : '' }}
+          </p>
+          <p v-if="confirmed && view" class="mt-3 wrap-anywhere">
+            <strong class="block">{{ view.host }}</strong>
+            <time :datetime="view.time">{{ preciseTime(view.time, zone) }} {{ zone }}</time>
+          </p>
+          <template v-if="!failed">
+            <p v-if="!since">{{ t('projects.preparing') }}</p>
+            <p v-else-if="!received">{{ t('projects.waiting') }}</p>
+          </template>
+        </div>
       </div>
+      <TrackingDiagnostics v-if="delayed && !failed" />
+      <div v-if="failed" class="flex flex-wrap items-center gap-2">
+        <p role="alert">
+          {{ paused ? t('projects.verificationPaused') : t('projects.verificationError') }}
+        </p>
+        <AppButton variant="secondary" :disabled="paused" @click="retry">{{
+          t('common.retry')
+        }}</AppButton>
+      </div>
+      <p v-if="since && !failed && !received" class="mt-2">
+        <span v-if="published">{{ t('projects.visitInstructions') }} </span>
+        {{ t('projects.reloadSite') }}
+      </p>
     </section>
     <AppButton
       v-if="!published || !received || confirmed"
