@@ -2,7 +2,11 @@
 import { loadRouteLocation } from 'vue-router'
 import { setupTransition } from '~/shared/ui/setupTransition'
 import { useAccess } from '~/modules/account'
-import { clearProjectSelection, useProjectUpdates } from '~/modules/projects'
+import {
+  clearProjectSelection,
+  useProjectUpdates,
+  provideTrackingDeadlines,
+} from '~/modules/projects'
 import { PersonalSettings, ThemePicker, useAppearance } from '~/modules/settings'
 import { AppButton } from '~/shared/ui'
 import { t } from '~/shared/i18n'
@@ -36,6 +40,7 @@ provide(
 watch(onboarding, (active) => {
   if (!active) bridge.value?.replaceChildren()
 })
+provideTrackingDeadlines(session)
 useProjectUpdates()
 watch(
   access,

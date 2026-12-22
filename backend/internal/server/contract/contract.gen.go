@@ -142,7 +142,7 @@ type Error struct {
 	// Code - `route_not_found` (404): there is no such operation.
 	// - `cross_origin` (403): a page of another origin sent a request that can change something.
 	// - `invalid_request` (400): the body did not arrive whole, is not JSON or has a field of
-	//   another type.
+	//   another type, or `since` is not a valid tracking time.
 	// - `request_too_large` (413): the body is larger than 64 KiB, or than 1 MiB if it is a picture.
 	// - `unauthenticated` (401): there is no session, or it has ended.
 	// - `invalid_credentials` (401): no user has this address and this password.
@@ -150,7 +150,8 @@ type Error struct {
 	// - `too_many_attempts` (429): too many wrong passwords for this address. `Retry-After` tells when
 	//   to try again.
 	// - `already_set_up` (409): the first user exists.
-	// - `project_not_found` (404): no project has this identifier.
+	// - `project_not_found` (404): no project has this identifier, or the project waits for its
+	//   erase and cannot receive events or show its tracking status.
 	// - `picture_not_found` (404): the project has no picture.
 	// - `invalid_email` (400): not a plain ASCII address with a dot in its domain, or longer than
 	//   254 characters.
@@ -185,7 +186,7 @@ type Error struct {
 // ErrorCode - `route_not_found` (404): there is no such operation.
 //   - `cross_origin` (403): a page of another origin sent a request that can change something.
 //   - `invalid_request` (400): the body did not arrive whole, is not JSON or has a field of
-//     another type.
+//     another type, or `since` is not a valid tracking time.
 //   - `request_too_large` (413): the body is larger than 64 KiB, or than 1 MiB if it is a picture.
 //   - `unauthenticated` (401): there is no session, or it has ended.
 //   - `invalid_credentials` (401): no user has this address and this password.
@@ -193,7 +194,8 @@ type Error struct {
 //   - `too_many_attempts` (429): too many wrong passwords for this address. `Retry-After` tells when
 //     to try again.
 //   - `already_set_up` (409): the first user exists.
-//   - `project_not_found` (404): no project has this identifier.
+//   - `project_not_found` (404): no project has this identifier, or the project waits for its
+//     erase and cannot receive events or show its tracking status.
 //   - `picture_not_found` (404): the project has no picture.
 //   - `invalid_email` (400): not a plain ASCII address with a dot in its domain, or longer than
 //     254 characters.
@@ -327,11 +329,39 @@ type ProjectSettings struct {
 	TimeZone string `json:"time_zone"`
 }
 
+// RecordedPageview defines model for RecordedPageview.
+type RecordedPageview struct {
+	// Host The page hostname or IP address without a port.
+	Host string `json:"host"`
+
+	// Time UTC with exactly six fractional digits.
+	//
+	// Example: 2026-12-20T09:01:02.123456Z
+	Time TrackingTime `json:"time"`
+}
+
 // Setup defines model for Setup.
 type Setup struct {
 	// Needed True until the first user exists.
 	Needed bool `json:"needed"`
 }
+
+// TrackingStatus defines model for TrackingStatus.
+type TrackingStatus struct {
+	// HasPageviews Present only without since. Includes known views erased by retention.
+	HasPageviews *bool             `json:"has_pageviews,omitempty"`
+	LastPageview *RecordedPageview `json:"last_pageview,omitempty"`
+
+	// ServerTime UTC with exactly six fractional digits.
+	//
+	// Example: 2026-12-20T09:01:02.123456Z
+	ServerTime TrackingTime `json:"server_time"`
+}
+
+// TrackingTime UTC with exactly six fractional digits.
+//
+// Example: 2026-12-20T09:01:02.123456Z
+type TrackingTime = string
 
 // User defines model for User.
 type User struct {
@@ -367,6 +397,12 @@ type GetStatsParams struct {
 
 	// To The last day of the period.
 	To openapi_types.Date `form:"to" json:"to"`
+}
+
+// GetTrackingStatusParams defines parameters for GetTrackingStatus.
+type GetTrackingStatusParams struct {
+	// Since Only include views received strictly after this server time.
+	Since *TrackingTime `form:"since,omitempty" json:"since,omitempty"`
 }
 
 // SendEventJSONRequestBody defines body for SendEvent for application/json ContentType.
@@ -437,6 +473,9 @@ type ServerInterface interface {
 	// GetStats The views and the visitors of a project on each day of a period
 	// (GET /api/projects/{id}/stats)
 	GetStats(w http.ResponseWriter, r *http.Request, id ProjectId, params GetStatsParams)
+	// GetTrackingStatus The latest recorded pageview of an active project
+	// (GET /api/projects/{id}/tracking-status)
+	GetTrackingStatus(w http.ResponseWriter, r *http.Request, id ProjectId, params GetTrackingStatusParams)
 	// GetSetup Whether the server still needs its first user
 	// (GET /api/setup)
 	GetSetup(w http.ResponseWriter, r *http.Request)
@@ -839,6 +878,48 @@ func (siw *ServerInterfaceWrapper) GetStats(w http.ResponseWriter, r *http.Reque
 	handler.ServeHTTP(w, r)
 }
 
+// GetTrackingStatus operation middleware
+func (siw *ServerInterfaceWrapper) GetTrackingStatus(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ProjectId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetTrackingStatusParams
+
+	// ------------- Optional query parameter "since" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "since", r.URL.Query(), &params.Since, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "since"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "since", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTrackingStatus(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetSetup operation middleware
 func (siw *ServerInterfaceWrapper) GetSetup(w http.ResponseWriter, r *http.Request) {
 
@@ -1016,6 +1097,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/projects/{id}", wrapper.ChangeProject)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/projects/{id}/restore", wrapper.RestoreProject)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/projects/{id}/erase", wrapper.EraseProject)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/projects/{id}/tracking-status", wrapper.GetTrackingStatus)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/projects/{id}/stats", wrapper.GetStats)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/projects/{id}/picture", wrapper.DeletePicture)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/projects/{id}/picture", wrapper.GetPicture)
@@ -1724,6 +1806,46 @@ func (response GetStatsdefaultJSONResponse) VisitGetStatsResponse(w http.Respons
 	return err
 }
 
+type GetTrackingStatusRequestObject struct {
+	Id     ProjectId `json:"id"`
+	Params GetTrackingStatusParams
+}
+
+type GetTrackingStatusResponseObject interface {
+	VisitGetTrackingStatusResponse(w http.ResponseWriter) error
+}
+
+type GetTrackingStatus200JSONResponse TrackingStatus
+
+func (response GetTrackingStatus200JSONResponse) VisitGetTrackingStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTrackingStatusdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetTrackingStatusdefaultJSONResponse) VisitGetTrackingStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetSetupRequestObject struct {
 }
 
@@ -1903,6 +2025,9 @@ type StrictServerInterface interface {
 	// GetStats The views and the visitors of a project on each day of a period
 	// (GET /api/projects/{id}/stats)
 	GetStats(ctx context.Context, request GetStatsRequestObject) (GetStatsResponseObject, error)
+	// GetTrackingStatus The latest recorded pageview of an active project
+	// (GET /api/projects/{id}/tracking-status)
+	GetTrackingStatus(ctx context.Context, request GetTrackingStatusRequestObject) (GetTrackingStatusResponseObject, error)
 	// GetSetup Whether the server still needs its first user
 	// (GET /api/setup)
 	GetSetup(ctx context.Context, request GetSetupRequestObject) (GetSetupResponseObject, error)
@@ -2392,6 +2517,33 @@ func (sh *strictHandler) GetStats(w http.ResponseWriter, r *http.Request, id Pro
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetStatsResponseObject); ok {
 		if err := validResponse.VisitGetStatsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTrackingStatus operation middleware
+func (sh *strictHandler) GetTrackingStatus(w http.ResponseWriter, r *http.Request, id ProjectId, params GetTrackingStatusParams) {
+	var request GetTrackingStatusRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetTrackingStatus(ctx, request.(GetTrackingStatusRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTrackingStatus")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTrackingStatusResponseObject); ok {
+		if err := validResponse.VisitGetTrackingStatusResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

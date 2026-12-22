@@ -1,4 +1,7 @@
+import { mockTrackingHistory } from './tracking-history'
 import { expect, test } from '@playwright/test'
+
+test.beforeEach(mockTrackingHistory)
 
 const site = (i: number) => ({
   id: 'a' + String(i).padStart(11, '0'),

@@ -3,7 +3,10 @@ import AppBrand from './AppBrand.vue'
 import SetupArt from './SetupArt.vue'
 import SetupSteps from './SetupSteps.vue'
 import { setupTransition } from './setupTransition'
-const props = defineProps<{ step?: 'account' | 'project' | undefined }>()
+const props = defineProps<{
+  installed?: boolean
+  step?: 'account' | 'project' | 'installation' | undefined
+}>()
 const bridge = inject(setupTransition, undefined)
 const layout = useTemplateRef<HTMLElement>('layout')
 const panel = useTemplateRef<HTMLElement>('panel')
@@ -33,10 +36,10 @@ onMounted(async () => {
     <aside v-if="step">
       <div class="w-full"><AppBrand large /><SetupArt /></div>
     </aside>
-    <article>
+    <article :class="{ installation: step === 'installation' }">
       <template v-if="step">
         <AppBrand class="mobile" />
-        <SetupSteps :step="step" :entering="entering" />
+        <SetupSteps :installed="installed" :step="step" :entering="entering" />
       </template>
       <div class="relative">
         <div v-if="entering" ref="previous" inert class="previous" />
@@ -93,6 +96,10 @@ aside > div {
   min-height: 100svh;
   padding: 40px 20px;
 }
+.split article.installation {
+  width: min(100%, 530px);
+  padding-top: 64px;
+}
 .split article {
   width: min(100%, 446px);
   margin-inline: auto;
@@ -110,7 +117,8 @@ aside > div {
   aside {
     display: none;
   }
-  .split article {
+  .split article,
+  .split article.installation {
     padding: max(30px, env(safe-area-inset-top)) 21px 64px;
   }
   .mobile {

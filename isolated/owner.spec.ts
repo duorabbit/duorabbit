@@ -66,6 +66,7 @@ test('the owner can postpone a project and return to it after signing in', async
   await button('Create project').click()
   await expect(page).toHaveURL(/\/projects\/[a-z2-7]{12}\/settings$/)
   await expect(page.getByText('Project created')).toBeVisible()
+  await button('Skip for now').click()
   await expect(button('Remove example.org')).toBeVisible()
   await page.goBack()
   await expect(page).toHaveURL(/\/projects$/)
@@ -170,8 +171,15 @@ test('the owner can create a first project without leaving setup', async ({ page
   await page.getByRole('button', { name: 'Create project' }).click()
   await expect(page).toHaveURL(/\/projects\/[a-z2-7]{12}\/settings$/)
   await expect(page.getByText('Project created')).toBeVisible()
-  await expect(page.getByRole('group', { name: 'First setup' })).toHaveCount(0)
+  await expect(page.getByRole('group', { name: 'First setup' })).toContainText(
+    /Account.*Project.*Installation/,
+  )
+  await expect(page.getByRole('navigation')).toHaveCount(0)
+  await expect(page.locator('pre')).toContainText(
+    new URL(page.url()).pathname.split('/')[2] ?? 'missing project ID',
+  )
   await page.reload()
+  await expect(page.getByRole('group', { name: 'First setup' })).toHaveCount(0)
   await expect(page.getByLabel('Allow all domains')).toBeChecked()
   await expect(page.getByLabel('Description')).toHaveValue('')
   await expect(page.getByLabel('Project name')).toHaveValue('Orchard')

@@ -1,4 +1,7 @@
+import { mockTrackingHistory } from './tracking-history'
 import { expect, test, type Page } from '@playwright/test'
+
+test.beforeEach(mockTrackingHistory)
 
 test.beforeEach(async ({ page }) => {
   await page.route('/api/setup', (route) => route.fulfill({ json: { needed: false } }))
@@ -419,6 +422,11 @@ test('settings stay fresh for five minutes and never show another project or an 
   const height = () => page.evaluate(() => document.documentElement.scrollHeight)
   await expect(page.getByRole('status')).toHaveText('Loading…')
   const firstHeight = await height()
+  const history = Promise.withResolvers<undefined>()
+  await page.route('**/tracking-status', async (route) => {
+    await history.promise
+    await route.fallback()
+  })
   first.resolve(undefined)
   const home = async () => {
     await page.getByRole('button', { name: 'Expand sidebar' }).click()
@@ -427,6 +435,10 @@ test('settings stay fresh for five minutes and never show another project or an 
     await expect(page.getByRole('searchbox')).toBeVisible()
   }
   await expect(page.getByRole('heading', { name: 'Orchard', exact: true })).toBeVisible()
+  await expect(page.getByText('Start collecting pageviews')).toHaveCount(0)
+  expect(Math.abs((await height()) - firstHeight)).toBeLessThan(120)
+  history.resolve(undefined)
+  await expect(page.getByText('Start collecting pageviews')).toBeVisible()
   expect(Math.abs((await height()) - firstHeight)).toBeLessThan(120)
   await page.clock.setFixedTime(new Date(now.getTime() + 299999))
   await home()
@@ -445,7 +457,7 @@ test('settings stay fresh for five minutes and never show another project or an 
   await expect(page.getByRole('heading', { name: 'Orchard', exact: true })).toHaveCount(0)
   const loadingHeight = await height()
   release.resolve(undefined)
-  await expect(page.getByText('Updated')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Updated', exact: true })).toBeVisible()
   expect(Math.abs((await height()) - loadingHeight)).toBeLessThan(120)
   expect(lists).toBe(2)
 })

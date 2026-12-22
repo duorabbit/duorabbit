@@ -48,3 +48,25 @@ func (q *Queries) FindSalt(ctx context.Context, arg FindSaltParams) ([]byte, err
 	err := row.Scan(&salt)
 	return salt, err
 }
+
+const hasTrackingHistory = `-- name: HasTrackingHistory :one
+SELECT EXISTS (SELECT 1 FROM tracking_history WHERE project_id = ?)
+`
+
+func (q *Queries) HasTrackingHistory(ctx context.Context, projectID string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasTrackingHistory, projectID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const rememberTracking = `-- name: RememberTracking :one
+INSERT INTO tracking_history (project_id) VALUES (?) RETURNING project_id
+`
+
+func (q *Queries) RememberTracking(ctx context.Context, projectID string) (string, error) {
+	row := q.db.QueryRowContext(ctx, rememberTracking, projectID)
+	var project_id string
+	err := row.Scan(&project_id)
+	return project_id, err
+}

@@ -1,6 +1,9 @@
+import { mockTrackingHistory } from './tracking-history'
 import { setHidden } from './visibility'
 import { exerciseDomains } from './domain-controls'
 import { expect, test, type Page, type Route } from '@playwright/test'
+
+test.beforeEach(mockTrackingHistory)
 
 test.use({ locale: 'uk-UA', timezoneId: 'Europe/Paris' })
 
@@ -247,6 +250,12 @@ test('confirmation starts one refresh shared with the list', async ({ page }) =>
   await expect(page.getByText('Project created')).toBeVisible()
   await expect.poll(() => reads).toBe(1)
   await expect(page).toHaveURL('/projects/' + project.id + '/settings')
+  await expect(page.getByRole('group', { name: 'Project setup' })).toContainText(
+    /Project.*Installation/,
+  )
+  await expect(page.getByRole('heading', { name: 'Install the tracking script' })).toBeFocused()
+  await expect(page.locator('pre')).toContainText(project.id)
+  await page.getByRole('button', { name: 'Skip for now' }).press('Enter')
   await expect(page.getByLabel('Project name')).toHaveValue('Saved')
   await expect(page.getByLabel('Description')).toHaveValue('Server description')
   await page.getByRole('button', { name: 'All projects' }).click()
@@ -334,6 +343,14 @@ for (const failure of ['timeout', 'server error'] as const) {
   })
 }
 
+async function reduceMotionInAppearance(page: Page) {
+  await page.route('/api/setup', (route) => route.fulfill({ json: { needed: false } }))
+  await page.route('/api/me', (route) => route.fulfill({ json: { email: 'owner@example.org' } }))
+  await page.route('/api/projects', (route) => route.fulfill({ json: [] }))
+  await page.goto('/settings/appearance')
+  await page.getByRole('radio', { name: 'On', exact: true }).press('Space')
+}
+
 for (const motion of ['normal', 'system', 'Appearance']) {
   test(`creation feedback respects ${motion} motion and survives a session check`, async ({
     page,
@@ -342,15 +359,7 @@ for (const motion of ['normal', 'system', 'Appearance']) {
       colorScheme: motion === 'system' ? 'dark' : 'light',
       reducedMotion: motion === 'system' ? 'reduce' : 'no-preference',
     })
-    if (motion === 'Appearance') {
-      await page.route('/api/setup', (route) => route.fulfill({ json: { needed: false } }))
-      await page.route('/api/me', (route) =>
-        route.fulfill({ json: { email: 'owner@example.org' } }),
-      )
-      await page.route('/api/projects', (route) => route.fulfill({ json: [] }))
-      await page.goto('/settings/appearance')
-      await page.getByRole('radio', { name: 'On', exact: true }).press('Space')
-    }
+    if (motion === 'Appearance') await reduceMotionInAppearance(page)
     const release = Promise.withResolvers<undefined>()
     let posts = 0
     await openForm(page, async (route) => {
@@ -557,4 +566,155 @@ for (const width of [320, 767, 768, 1440]) {
 test('domain controls in New project', async ({ page }) => {
   await captureCreation(page)
   await exerciseDomains(page)
+})
+
+test('installation switches steps by keyboard and survives a visit to Appearance', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  const writes = await captureCreation(page)
+  await page.getByLabel('Project name').fill('Shop')
+  await page.getByRole('button', { name: 'Create project' }).press('Enter')
+  const publish = page.getByRole('button', { name: 'I’ve published the script' })
+  await expect(publish).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  await publish.press('Enter')
+  await expect(page.getByRole('heading', { name: /Visit your site/ })).toBeFocused()
+  await expect(page.locator('pre')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Profile' }).click()
+  await page.getByRole('link', { name: 'Settings', exact: true }).click()
+  await page.getByRole('radio', { name: 'OpenRouter Lime' }).click()
+  await page.getByRole('button', { name: 'Close', exact: true }).press('Enter')
+  await expect(page.getByRole('button', { name: 'Profile' })).toBeFocused()
+  await page.getByRole('button', { name: 'Show script' }).press('Enter')
+  await expect(page.getByRole('heading', { name: /Add the script/ })).toBeFocused()
+  await expect(page.locator('pre')).toContainText(project.id)
+  expect(writes).toHaveLength(1)
+})
+
+test('installation waits for a fresh boundary and keeps it across steps and later pageviews', async ({
+  page,
+}) => {
+  await page.clock.install()
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const start = '2027-06-20T10:00:00.123450Z'
+  const gate = Promise.withResolvers<undefined>()
+  const reads: (string | null)[] = []
+  let view: { time: string; host: string } | undefined = { time: start, host: 'old.example.org' }
+  await page.route('**/tracking-status*', async (route) => {
+    reads.push(new URL(route.request().url()).searchParams.get('since'))
+    await gate.promise
+    await route.fulfill({ json: { server_time: start, has_pageviews: true, last_pageview: view } })
+  })
+  await captureCreation(page)
+  await page.getByLabel('Project name').fill('Shop')
+  await page.getByRole('button', { name: 'Create project' }).click()
+  await expect(page.getByText('Preparing verification…')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Copy script' })).toBeVisible()
+  await page.getByRole('button', { name: /published the script/ }).click()
+  const instructions = page.getByText(/Open your published site/)
+  await expect(instructions).toBeHidden()
+  await page.clock.fastForward(9000)
+  expect(reads).toEqual([null])
+  gate.resolve(undefined)
+  await expect(instructions).toBeVisible()
+  await page.getByRole('button', { name: 'Show script' }).click()
+  const success = page.getByText('Pageview received', { exact: true })
+  await expect(success).toBeHidden()
+  view = { time: '2027-06-20T10:00:00.123451Z', host: 'one.example.org' }
+  await page.clock.fastForward(3000)
+  await expect(success).toBeVisible()
+  await expect(success).toBeFocused()
+  await expect(page.getByText(view.host, { exact: true })).toBeVisible()
+  view = { time: '2027-06-20T10:00:00.123452Z', host: 'two.example.org' }
+  await page.clock.fastForward(3000)
+  await expect(page.getByText(view.host, { exact: true })).toBeVisible()
+  await expect(page.locator('time')).toContainText(/10:00:00.*UTC/)
+  expect(reads).toEqual([null, start, start])
+  await page.getByRole('button', { name: 'Continue to project' }).click()
+  await expect(page.getByText('two.example.org', { exact: true })).toBeVisible()
+  await page.clock.fastForward(9000)
+  expect(reads).toEqual([null, start, start, null])
+})
+
+async function receiveOnScriptStep(page: Page) {
+  const now = new Date('2027-06-20T10:00:00Z')
+  await page.clock.install({ time: now })
+  await page.route('**/tracking-status*', (route) =>
+    route.fulfill({
+      json: {
+        server_time: '2027-06-20T10:00:00.000000Z',
+        has_pageviews: true,
+        last_pageview: { time: '2027-06-20T10:00:01.000000Z', host: 'first.example.org' },
+      },
+    }),
+  )
+  await captureCreation(page)
+  await page.getByLabel('Project name').fill('Shop')
+  await page.getByRole('button', { name: 'Create project' }).click()
+  await expect(page.getByText('Waiting for a new pageview…')).toBeVisible()
+  await page.getByRole('button', { name: 'Copy script' }).focus()
+  await page.clock.pauseAt(new Date(now.getTime() + 60000))
+  await expect(page.getByText('Waiting for a new pageview…')).toBeHidden()
+}
+
+test('a first pageview stays beside the script for a second before expanding', async ({ page }) => {
+  await receiveOnScriptStep(page)
+  const next = page.getByRole('button', { name: 'Continue to project' })
+  await page.clock.runFor(900)
+  await expect(page.locator('pre')).toBeVisible()
+  await expect(next).toBeHidden()
+  await expect(page.getByText('Pageview received')).toBeHidden()
+  await page.clock.runFor(250)
+  await expect(page.locator('pre')).toBeHidden()
+  await expect(next).toBeHidden()
+  await expect(page.getByText('Pageview received')).toBeHidden()
+  await page.clock.runFor(500)
+  await expect(next).toBeVisible()
+  await expect(page.getByText('first.example.org')).toBeVisible()
+  await expect(page.getByText('Pageview received')).toBeFocused()
+})
+
+test('leaving during the first beat cancels the confirmation', async ({ page }) => {
+  await receiveOnScriptStep(page)
+  await page.clock.runFor(400)
+  await page.getByRole('button', { name: 'Skip for now' }).press('Enter')
+  await expect(page.getByRole('heading', { name: 'Project settings' })).toBeVisible()
+  await page.clock.runFor(2000)
+  await expect(page.getByText('Pageview received')).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Continue to project' })).toBeHidden()
+})
+
+test('a hidden installation resumes the beat without restarting the expansion', async ({
+  page,
+}) => {
+  await receiveOnScriptStep(page)
+  await page.clock.runFor(600)
+  await setHidden(page, true)
+  await page.clock.fastForward(9000)
+  await page.route('**/tracking-status?*', (route) =>
+    route.fulfill({
+      json: {
+        server_time: '2027-06-20T10:00:03.000000Z',
+        last_pageview: { time: '2027-06-20T10:00:02.000000Z', host: 'second.example.org' },
+      },
+    }),
+  )
+  const resumed = page.waitForResponse('**/tracking-status?*')
+  await setHidden(page, false)
+  await resumed
+  await page.clock.runFor(300)
+  await expect(page.locator('pre')).toBeVisible()
+  await page.getByRole('button', { name: 'Skip for now' }).focus()
+  await page.clock.runFor(800)
+  await expect(page.getByText('second.example.org')).toBeVisible()
+  await expect(page.getByText('Pageview received')).toBeFocused()
+  await expect(page.getByRole('button', { name: 'Continue to project' })).toBeVisible()
+})
+
+test('reduced motion in Appearance skips the first beat immediately', async ({ page }) => {
+  await reduceMotionInAppearance(page)
+  await receiveOnScriptStep(page)
+  await expect(page.getByRole('button', { name: 'Continue to project' })).toBeVisible()
 })

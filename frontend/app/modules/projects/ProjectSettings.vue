@@ -1,11 +1,14 @@
 <script setup lang="ts">
+import ProjectInstallation from './ProjectInstallation.vue'
 import RestoreProject from './RestoreProject.vue'
-import { t } from '~/shared/i18n'
+import { t, preciseTime, timeAgo } from '~/shared/i18n'
 import { isPersonalSettings } from '~/shared/routes'
 import type { GeneralControls, TrackingControls } from './project'
 import GeneralFields from './GeneralFields.vue'
 import { AppButton, AppDialog } from '~/shared/ui'
 import { useTrash } from './trash'
+import { useTrackingHistory } from './history'
+import TrackingScript from './TrackingScript.vue'
 import TrackingFields from './TrackingFields.vue'
 import PictureEditor from './PictureEditor.vue'
 import { rememberProject } from './selection'
@@ -22,6 +25,32 @@ watchEffect(() => {
   if (project.value && !errorKey.value && ((!isFetching.value && !isPaused.value) || !online.value))
     opened.value = true
 })
+const router = useRouter()
+const verifying = ref(false)
+async function closeVerification() {
+  verifying.value = false
+  await nextTick()
+  scriptHeading.value?.focus()
+}
+const scriptHeading = useTemplateRef<HTMLElement>('scriptHeading')
+const {
+  history,
+  age,
+  timeZone,
+  error: historyError,
+  refetch: retryHistory,
+} = useTrackingHistory(props.id, () =>
+  project.value &&
+  !project.value.delete_at &&
+  !props.masked &&
+  !verifying.value &&
+  !unavailable.value &&
+  !errorKey.value &&
+  opened.value &&
+  !isPersonalSettings(router.currentRoute.value.name)
+    ? project.value.time_zone
+    : undefined,
+)
 const trash = useTrash()
 async function askDelete() {
   if ((await leave()) && project.value && !project.value.delete_at && !props.masked)
@@ -87,6 +116,7 @@ watch(
 function shortcut(event: KeyboardEvent) {
   if (
     router.currentRoute.value.name !== 'projects' ||
+    verifying.value ||
     pending.value ||
     document.querySelector('[role="dialog"]') ||
     props.masked ||
@@ -148,7 +178,6 @@ async function save(overwrite = false) {
     return true
   }
 }
-const router = useRouter()
 const form = useTemplateRef<HTMLFormElement>('form')
 const invalidField = shallowRef<HTMLElement>()
 const pending = shallowRef<(allow: boolean) => void>()
@@ -191,7 +220,12 @@ async function saveAndLeave() {
   const request = pending.value
   const ok = await save()
   if (!ok && !props.masked) {
-    invalidField.value = form.value?.querySelector<HTMLElement>('[aria-invalid=true]') ?? undefined
+    verifying.value = false
+    await nextTick()
+    invalidField.value =
+      form.value?.querySelector<HTMLElement>('[aria-invalid=true]') ??
+      form.value?.querySelector<HTMLElement>('.save-bar [role=alert]') ??
+      undefined
     await nextTick()
   }
   if (request === pending.value) finish(!!ok && !props.masked)
@@ -206,7 +240,15 @@ onActivated(() => {
 })
 </script>
 <template>
-  <section class="mx-auto w-[90%] max-w-3xl pt-12 pb-56">
+  <ProjectInstallation
+    v-if="verifying"
+    :id="id"
+    :first="false"
+    repeat
+    :masked="masked"
+    @close="closeVerification"
+  />
+  <section v-show="!verifying" class="mx-auto w-[90%] max-w-3xl pt-12 pb-56">
     <h1>{{ t('projects.settings') }}</h1>
     <div v-if="(isFetching || isPaused) && (!project || !opened)" role="status">
       <span class="sr-only">{{ t('common.loading') }}</span>
@@ -222,6 +264,18 @@ onActivated(() => {
         <div class="h-32" />
         <div v-if="hasDomains" class="h-52" />
         <div class="h-24" />
+      </div>
+      <div
+        aria-hidden="true"
+        class="skeleton mt-5 grid gap-3 rounded-xl border border-(--line) p-5"
+      >
+        <div class="h-8 w-1/2" />
+        <div class="h-8 sm:h-12" />
+        <div class="h-36 sm:h-12" />
+        <div class="h-72 sm:h-52" />
+        <div class="h-28 sm:h-12" />
+        <div class="h-14 sm:h-6" />
+        <div class="h-12 w-44" />
       </div>
       <div aria-hidden="true" class="mt-5 h-32 rounded-xl border border-(--line)" />
     </div>
@@ -239,6 +293,13 @@ onActivated(() => {
       <RestoreProject :project="project" />
     </template>
     <template v-else-if="project">
+      <div
+        v-if="history?.has_pageviews === false"
+        class="mt-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-(--line) p-4"
+      >
+        <strong>{{ t('projects.startCollecting') }}</strong>
+        <AppButton @click="scriptHeading?.focus()">{{ t('projects.installTracking') }}</AppButton>
+      </div>
       <section class="mt-8 rounded-xl border border-(--line) p-5">
         <h2>{{ project.name }}</h2>
         <code class="text-(--muted)">{{ project.id }}</code>
@@ -267,9 +328,9 @@ onActivated(() => {
             />
           </section>
           <div v-if="dirty" class="save-bar">
-            <p v-if="message" role="alert">{{ t(message) }}</p>
+            <p v-if="message" tabindex="-1" role="alert">{{ t(message) }}</p>
             <template v-if="uncertain">
-              <p role="alert">{{ t('projects.unconfirmed') }}</p>
+              <p tabindex="-1" role="alert">{{ t('projects.unconfirmed') }}</p>
               <AppButton variant="secondary" :disabled="busy" @click="uncertain = undefined">{{
                 t('projects.editDraft')
               }}</AppButton>
@@ -278,7 +339,7 @@ onActivated(() => {
               }}</AppButton>
             </template>
             <template v-else-if="conflict">
-              <p role="alert">{{ t('projects.conflict') }}</p>
+              <p tabindex="-1" role="alert">{{ t('projects.conflict') }}</p>
               <AppButton variant="secondary" :disabled="busy" @click="discard">{{
                 t('projects.reload')
               }}</AppButton>
@@ -297,6 +358,36 @@ onActivated(() => {
             </template>
           </div>
         </form>
+      </section>
+      <section
+        v-if="!verifying"
+        aria-labelledby="tracking-script"
+        class="mt-5 rounded-xl border border-(--line) p-5"
+      >
+        <h2 id="tracking-script" ref="scriptHeading" tabindex="-1">{{ t('projects.script') }}</h2>
+        <div class="mt-3 text-sm">
+          <p v-if="history?.last_pageview" class="wrap-anywhere">
+            {{ t('projects.lastView', { age: timeAgo(age) }) }}
+            <strong class="block">{{ history.last_pageview.host }}</strong>
+            <time :datetime="history.last_pageview.time"
+              >{{ preciseTime(history.last_pageview.time, timeZone) }} {{ timeZone }}</time
+            >
+          </p>
+          <p v-else-if="history">
+            {{ history.has_pageviews ? t('projects.viewsExpired') : t('projects.noPageviews') }}
+          </p>
+          <div v-else-if="historyError" class="flex flex-wrap items-center gap-2">
+            <p role="alert">{{ t('projects.historyError') }}</p>
+            <AppButton variant="secondary" @click="retryHistory()">{{
+              t('common.retry')
+            }}</AppButton>
+          </div>
+          <p v-else>{{ t('common.loading') }}</p>
+        </div>
+        <TrackingScript :key="project.id" :project="project" />
+        <AppButton class="mt-4" :disabled="busy" @click="verifying = true">{{
+          t('projects.verifyInstallation')
+        }}</AppButton>
       </section>
       <section class="mt-5 rounded-xl border border-(--line) p-5">
         <h2>{{ t('projects.danger') }}</h2>

@@ -110,3 +110,43 @@ export async function eraseProject(id: string, signal: AbortSignal) {
   )
   if (response.status !== 204) throw new ApiError('unknown', response.status)
 }
+
+function trackingTime(value: unknown) {
+  return (
+    typeof value === 'string' &&
+    /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/.test(value) &&
+    Number.isFinite(Date.parse(value))
+  )
+}
+
+function validPageview(view: unknown) {
+  return (
+    !!view &&
+    typeof view === 'object' &&
+    'host' in view &&
+    typeof view.host === 'string' &&
+    !!view.host &&
+    'time' in view &&
+    trackingTime(view.time)
+  )
+}
+
+export async function readTrackingStatus(id: string, signal: AbortSignal, since?: string) {
+  const { data, response } = await request(signal, (api, attempt) =>
+    api.GET('/api/projects/{id}/tracking-status', {
+      params: { path: { id }, query: { since } },
+      signal: attempt,
+      cache: 'no-store',
+    }),
+  )
+  const view = data?.last_pageview
+  if (
+    response.status !== 200 ||
+    !data ||
+    !trackingTime(data.server_time) ||
+    (since === undefined && typeof data.has_pageviews !== 'boolean') ||
+    (view !== undefined && (!validPageview(view) || data.has_pageviews === false))
+  )
+    throw new ApiError('unknown', response.status)
+  return data
+}
