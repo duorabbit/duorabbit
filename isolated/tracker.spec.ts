@@ -1,5 +1,6 @@
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { text } from 'node:stream/consumers'
 import { expect, type Page, type Request } from '@playwright/test'
 import { asVisitor, traces } from '../tests/site'
 import { test as server } from './server'
@@ -11,9 +12,11 @@ interface Site {
 }
 
 // A project on the disposable server and a site of another origin that embeds the tracker for it.
-const test = server.extend<{ domains: string[]; site: Site }>({
+const test = server.extend<{ domains: string[]; tracker: string; site: Site }>({
   domains: [[], { option: true }],
-  site: async ({ baseURL, playwright, domains }, use) => {
+  // Where the site takes the script from, and so where the script sends the views.
+  tracker: ({ baseURL }, use) => use(baseURL ?? ''),
+  site: async ({ baseURL, playwright, domains, tracker }, use) => {
     // Its own cookies: a session in the browser would be a trace of the tracker.
     const api = await playwright.request.newContext({ baseURL })
     try {
@@ -24,7 +27,7 @@ const test = server.extend<{ domains: string[]; site: Site }>({
       })
       expect(created.status()).toBe(201)
       const { id } = (await created.json()) as { id: string }
-      const tag = `<script defer src="${baseURL ?? ''}/script.js" data-project="${id}" referrerpolicy="no-referrer"></script>`
+      const tag = `<script defer src="${tracker}/script.js" data-project="${id}" referrerpolicy="no-referrer"></script>`
       // A real server and not page.route: Chromium keeps a substituted page away from local addresses.
       const site = createServer(({ url }, response) => {
         response.setHeader('Content-Type', 'text/html')
@@ -54,6 +57,53 @@ const test = server.extend<{ domains: string[]; site: Site }>({
   },
 })
 
+interface Relay {
+  origin: string
+  bodies: string[]
+  mode: 'pass' | 'fail' | 'hang'
+}
+
+// Playwright does not show a request that a page sends while it is being left, so here a server between the site
+// and duoRabbit counts them.
+const relayed = test.extend<{ relay: Relay }>({
+  relay: async ({ baseURL, userAgent }, use) => {
+    const relay: Relay = { origin: '', bodies: [], mode: 'pass' }
+    const middle = createServer((request, response) => {
+      void (async () => {
+        const body = await text(request)
+        if (request.method === 'POST') {
+          relay.bodies.push(body)
+          if (relay.mode === 'hang') return
+          if (relay.mode === 'fail') {
+            response.writeHead(503, { 'Access-Control-Allow-Origin': '*' }).end()
+            return
+          }
+        }
+        const answer = await fetch((baseURL ?? '') + (request.url ?? ''), {
+          method: request.method ?? 'GET',
+          headers: { 'User-Agent': userAgent ?? '' },
+          body: body || null,
+        })
+        response
+          .writeHead(answer.status, {
+            'Content-Type': answer.headers.get('Content-Type') ?? '',
+            'Access-Control-Allow-Origin': '*',
+          })
+          .end(await answer.text())
+      })()
+    })
+    await new Promise<void>((resolve) => middle.listen(0, '127.0.0.1', resolve))
+    relay.origin = `http://127.0.0.1:${String((middle.address() as AddressInfo).port)}`
+    try {
+      await use(relay)
+    } finally {
+      middle.close()
+      middle.closeAllConnections()
+    }
+  },
+  tracker: ({ relay }, use) => use(relay.origin),
+})
+
 // Chromium without a window calls itself HeadlessChrome, and the server does not count that.
 // Playwright turns off the cache of pages for Back, which every browser has, and the shell that it runs
 // without a window restores nothing from it.
@@ -79,6 +129,26 @@ const watch = (page: Page, baseURL?: string) => {
   return { events, errors }
 }
 
+// The time in the page stands still until the test moves it.
+const stopClock = async (page: Page) => {
+  const start = Date.now()
+  await page.clock.install({ time: start })
+  await page.clock.pauseAt(start + 1000)
+  return start + 1000
+}
+
+// Waits until the page knows how its request ended, and so waits for the next attempt.
+const ended = async (page: Page, request?: Request) => {
+  await expect.poll(() => request?.failure() ?? request?.existingResponse()).toBeTruthy()
+  await page.evaluate(() => undefined)
+}
+
+// A request of the test itself: what the script sent before it has been seen by now.
+const nothingMore = (page: Page) =>
+  page.evaluate(async () => {
+    await fetch(location.href)
+  })
+
 test('a page of another site sends one view with its referrer', async ({ page, baseURL, site }) => {
   await asVisitor(page)
   const { events, errors } = watch(page, baseURL)
@@ -90,6 +160,7 @@ test('a page of another site sends one view with its referrer', async ({ page, b
   expect(event?.headers()['content-type']).toMatch(/^text\/plain\b/)
   expect(event?.postDataJSON()).toEqual({
     project: site.project,
+    id: expect.any(String),
     url: `${site.origin}/`,
     referrer: 'http://example.com/',
   })
@@ -154,10 +225,11 @@ test('a new path is a view, other changes of the address are not, and no trace s
   await page.goBack()
   await page.goBack()
   await expect.poll(() => events.length).toBe(3)
+  const id = expect.any(String)
   expect(events.map((event) => event.postDataJSON() as unknown)).toEqual([
-    { project: site.project, url: `${site.origin}/`, referrer: '' },
-    { project: site.project, url: `${site.origin}/shoes` },
-    { project: site.project, url: `${site.origin}/` },
+    { project: site.project, id, url: `${site.origin}/`, referrer: '' },
+    { project: site.project, id, url: `${site.origin}/shoes` },
+    { project: site.project, id, url: `${site.origin}/` },
   ])
   expect(
     await Promise.all(events.map(async (event) => (await event.response())?.status())),
@@ -190,7 +262,11 @@ test('a page that Back restores from the cache of the browser is a view again', 
   // Only a page from the cache keeps what was put into it before it was left.
   expect(await page.evaluate(() => 'restored' in window)).toBe(true)
   await expect.poll(() => events.length).toBe(3)
-  expect(events[2]?.postDataJSON()).toEqual({ project: site.project, url: `${site.origin}/shoes` })
+  expect(events[2]?.postDataJSON()).toEqual({
+    project: site.project,
+    id: expect.any(String),
+    url: `${site.origin}/shoes`,
+  })
   await expect.poll(site.pageviews).toBe(3)
   expect(errors).toEqual([])
 })
@@ -226,6 +302,7 @@ test('a page that the browser renders in advance is a view only when the visitor
   await expect.poll(() => events.length).toBe(1)
   expect(events[0]?.postDataJSON()).toEqual({
     project: site.project,
+    id: expect.any(String),
     url: `${site.origin}/shoes`,
     referrer: '',
   })
@@ -268,6 +345,266 @@ test('a browser that keeps storage from the page still sends a view', async ({
   await expect.poll(() => events.length).toBe(1)
   expect(errors).toEqual([])
 })
+
+for (const [name, taken] of [
+  ['a view whose request was cut off', false],
+  ['a view that the server took, but whose answer was lost,', true],
+] as const) {
+  test(`${name} is sent again after 3 seconds and counts once`, async ({ page, baseURL, site }) => {
+    await asVisitor(page)
+    await stopClock(page)
+    const { events, errors } = watch(page, baseURL)
+    await page.route(
+      `${baseURL ?? ''}/api/event`,
+      async (route) => {
+        if (taken) await route.fetch()
+        await route.abort()
+      },
+      { times: 1 },
+    )
+    await page.goto(`${site.origin}/`)
+    await expect.poll(() => events.length).toBe(1)
+    await ended(page, events[0])
+    await expect.poll(site.pageviews).toBe(taken ? 1 : 0)
+
+    await page.clock.fastForward(2999)
+    await nothingMore(page)
+    expect(events).toHaveLength(1)
+    await page.clock.fastForward(1)
+    await expect.poll(() => events.length).toBe(2)
+    expect(events[1]?.postData()).toBe(events[0]?.postData())
+    expect((await events[1]?.response())?.status()).toBe(202)
+
+    // The server writes both at once, so a second copy that counted would make 3.
+    await page.evaluate(() => {
+      history.pushState(null, '', '/shoes')
+    })
+    await expect.poll(site.pageviews).toBe(2)
+    expect(errors).toEqual([])
+  })
+}
+
+test('a view that never arrives is sent 4 times, and neither the page nor the browser shows it', async ({
+  page,
+  baseURL,
+  site,
+}) => {
+  await asVisitor(page)
+  await stopClock(page)
+  await page.goto(`${site.origin}/untracked`)
+  const before = await traces(page)
+  const { events, errors } = watch(page, baseURL)
+  await page.route(`${baseURL ?? ''}/api/event`, (route) => route.abort())
+  await page.goto(`${site.origin}/`)
+
+  await expect.poll(() => events.length).toBe(1)
+  for (const [sent, pause] of [3000, 10_000, 30_000].entries()) {
+    await ended(page, events[sent])
+    await page.clock.fastForward(pause - 1)
+    await nothingMore(page)
+    expect(events).toHaveLength(sent + 1)
+    await page.clock.fastForward(1)
+    await expect.poll(() => events.length).toBe(sent + 2)
+  }
+  await ended(page, events[3])
+  await page.clock.fastForward(200_000)
+  await nothingMore(page)
+  expect(events).toHaveLength(4)
+  expect(new Set(events.map((event) => event.postData())).size).toBe(1)
+  expect(await traces(page)).toEqual(before)
+  expect(errors).toEqual([])
+})
+
+for (const [status, requests] of [
+  [500, 2],
+  [503, 2],
+  [403, 1],
+  [404, 1],
+] as const) {
+  test(`a view that got ${String(status)} is ${requests > 1 ? '' : 'not '}sent again`, async ({
+    page,
+    baseURL,
+    site,
+  }) => {
+    await asVisitor(page)
+    await stopClock(page)
+    const { events, errors } = watch(page, baseURL)
+    await page.route(
+      `${baseURL ?? ''}/api/event`,
+      (route) => route.fulfill({ status, headers: { 'Access-Control-Allow-Origin': '*' } }),
+      { times: 1 },
+    )
+    await page.goto(`${site.origin}/`)
+    await expect.poll(() => events.length).toBe(1)
+    await ended(page, events[0])
+    await page.clock.fastForward(3000)
+    await nothingMore(page)
+    expect(events).toHaveLength(requests)
+    expect(errors).toEqual([])
+  })
+}
+
+test('a view is not sent again more than 5 minutes after it, also when the device slept', async ({
+  page,
+  baseURL,
+  site,
+}) => {
+  await asVisitor(page)
+  const start = await stopClock(page)
+  const { events } = watch(page, baseURL)
+  await page.route(`${baseURL ?? ''}/api/event`, (route) => route.abort())
+  await page.goto(`${site.origin}/`)
+  await expect.poll(() => events.length).toBe(1)
+  await ended(page, events[0])
+
+  // Only the date moves during a sleep: the timers and performance.now() stand still in some browsers.
+  await page.clock.setSystemTime(start + 297_000)
+  await page.clock.fastForward(3000)
+  await expect.poll(() => events.length).toBe(2)
+  await ended(page, events[1])
+  await page.clock.fastForward(10_000)
+  await nothingMore(page)
+  expect(events).toHaveLength(2)
+})
+
+test('views of a single-page application are sent again each on its own', async ({
+  page,
+  baseURL,
+  site,
+}) => {
+  await asVisitor(page)
+  await stopClock(page)
+  const { events, errors } = watch(page, baseURL)
+  await page.goto(`${site.origin}/`)
+  await expect.poll(() => events.length).toBe(1)
+  for (const [index, [path, cutOff]] of (
+    [
+      ['/shoes', true],
+      ['/hats', false],
+      ['/bags', true],
+    ] as const
+  ).entries()) {
+    if (cutOff) {
+      await page.route(`${baseURL ?? ''}/api/event`, (route) => route.abort(), { times: 1 })
+    }
+    await page.evaluate((to) => {
+      history.pushState(null, '', to)
+    }, path)
+    await expect.poll(() => events.length).toBe(index + 2)
+    await ended(page, events[index + 1])
+  }
+  await page.clock.fastForward(3000)
+
+  await expect.poll(() => events.length).toBe(6)
+  expect(events[4]?.postData()).toBe(events[1]?.postData())
+  expect(events[5]?.postData()).toBe(events[3]?.postData())
+  const ids = events.map((event) => (event.postDataJSON() as { id: string }).id)
+  expect(new Set(ids).size).toBe(4)
+  await expect.poll(site.pageviews).toBe(4)
+  expect(errors).toEqual([])
+})
+
+// A request of the test itself on the same way: one that the page sent while it was being left has arrived by now.
+const relayIdle = (page: Page, relay: Relay) =>
+  page.evaluate(async (url) => {
+    await fetch(url)
+  }, `${relay.origin}/script.js`)
+
+relayed('leaving the page sends a view that waits at once', async ({ page, site, relay }) => {
+  await asVisitor(page)
+  await stopClock(page)
+  const { events, errors } = watch(page, relay.origin)
+  relay.mode = 'fail'
+  await page.goto(`${site.origin}/`)
+  await expect.poll(() => events.length).toBe(1)
+  await ended(page, events[0])
+  relay.mode = 'pass'
+  await page.goto(`${site.origin}/untracked`)
+
+  await expect.poll(() => relay.bodies.length).toBe(2)
+  expect(relay.bodies[1]).toBe(relay.bodies[0])
+  await expect.poll(site.pageviews).toBe(1)
+  expect(errors).toEqual([])
+})
+
+relayed(
+  'leaving the page does not send a view that the server took',
+  async ({ page, site, relay }) => {
+    await asVisitor(page)
+    await stopClock(page)
+    const { events } = watch(page, relay.origin)
+    relay.mode = 'fail'
+    await page.goto(`${site.origin}/`)
+    await expect.poll(() => events.length).toBe(1)
+    await ended(page, events[0])
+    relay.mode = 'pass'
+    await page.clock.fastForward(3000)
+    await expect.poll(() => events.length).toBe(2)
+    await ended(page, events[1])
+    await page.evaluate(() => {
+      history.pushState(null, '', '/shoes')
+    })
+    await expect.poll(() => events.length).toBe(3)
+    await ended(page, events[2])
+    await page.goto(`${site.origin}/untracked`)
+
+    await relayIdle(page, relay)
+    expect(relay.bodies).toHaveLength(3)
+  },
+)
+
+for (const [name, mode, age] of [
+  ['is still on its way', 'hang', 0],
+  ['is older than 5 minutes', 'fail', 300_001],
+] as const) {
+  relayed(`leaving the page does not send a view that ${name}`, async ({ page, site, relay }) => {
+    await asVisitor(page)
+    const start = await stopClock(page)
+    const { events } = watch(page, relay.origin)
+    relay.mode = mode
+    await page.goto(`${site.origin}/`)
+    await expect.poll(() => relay.bodies.length).toBe(1)
+    if (mode !== 'hang') await ended(page, events[0])
+    await page.clock.setSystemTime(start + age)
+    await page.goto(`${site.origin}/untracked`)
+
+    await relayIdle(page, relay)
+    expect(relay.bodies).toHaveLength(1)
+  })
+}
+
+relayed(
+  'a page that Back restores goes on with the attempts that are left',
+  async ({ page, site, relay }) => {
+    await asVisitor(page)
+    await stopClock(page)
+    const { events, errors } = watch(page, relay.origin)
+    relay.mode = 'fail'
+    await page.goto(`${site.origin}/`)
+    await expect.poll(() => events.length).toBe(1)
+    await ended(page, events[0])
+    await page.goto(`${site.origin}/untracked`)
+    await expect.poll(() => relay.bodies.length).toBe(2)
+    relay.mode = 'pass'
+    await page.evaluate(() => {
+      history.back()
+    })
+    await page.waitForURL(`${site.origin}/`, { waitUntil: 'commit' })
+    await expect.poll(() => relay.bodies.length).toBe(3)
+
+    // Of the pauses 3, 10 and 30 seconds the attempt during the leave has used up the first.
+    await page.clock.fastForward(9999)
+    await nothingMore(page)
+    expect(relay.bodies).toHaveLength(3)
+    await page.clock.fastForward(1)
+    await expect.poll(() => relay.bodies.length).toBe(4)
+    expect(relay.bodies[1]).toBe(relay.bodies[0])
+    expect(relay.bodies[2]).not.toBe(relay.bodies[0])
+    expect(relay.bodies[3]).toBe(relay.bodies[0])
+    await expect.poll(site.pageviews).toBe(2)
+    expect(errors).toEqual([])
+  },
+)
 
 test.describe('a site outside the allowed domains', () => {
   test.use({ domains: ['example.com'] })

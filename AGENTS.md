@@ -185,18 +185,35 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
      the count of erased events when it is not zero.
   4. It deletes the salts whose end has passed, so that none outlives the next hour after midnight in the zone of its
      project. A stop cancels this step.
-  5. It forgets the full buckets of both limits of events, so that without new events a hash of an address goes within
-     about an hour too, and logs one line with how many events were over each limit since the last such line, when
-     there were any. The stop logs it once more after the last write of the buffer and the end of the cleanup: the
-     requests that run after the signal count too.
+  5. It forgets the full buckets of both limits of events and the old `id` of events, so that without new events a
+     hash of an address or of an `id` goes within about an hour too, and logs one line with how many events were over
+     each limit since the last such line, when there were any. The stop logs it once more after the last write of the
+     buffer and the end of the cleanup: the requests that run after the signal count too.
 - The events wait in a buffer, which goes to DuckDB through its `Appender` a second after its first event or at
   once when it has 500. Write it with a context that is never canceled: a canceled one can leave the connection of
   an `Appender` broken.
 - A project takes 300 events from one address at once and then one a second, and from all addresses
   `EVENT_LIMIT_PER_HOUR` events at once and as many again over each hour, evenly. An address in IPv6 is its /64, as in
   the hash of a visitor, and `User-Agent` does not matter. `Accept` in `backend/internal/event` checks the project, the
-  domain, the bot, the limit of the address, the limit of the project, and then come the salt and the buffer: what is
-  refused earlier does not use up what comes later. An event over a limit gets 202, like a bot, and is dropped.
+  domain, the room in the buffer, the bot, the limit of the address, the limit of the project, and then come the salt,
+  the duplicate and the buffer: what is refused earlier does not use up what comes later. An event over a limit gets
+  202, like a bot, and is dropped.
+- An event that finds the buffer full gets 503 with `events_overloaded`. The check comes before the bot and the limits,
+  so that the answer tells nothing about them and a refusal uses up no limit. Another event can take the last place
+  after it, so the room is checked again under the lock that adds the event. Only one refused there has used up its
+  place in both limits.
+- An event can have an `id`, random for each view. One whose project and `id` the server took in the last 10 minutes is
+  a duplicate: it gets 202 and does not count, but uses up its place in both limits. The `id` is remembered last, under
+  the lock that adds the event and after the room is checked. Otherwise an event that got 500 or 503, or was over a
+  limit, would be a duplicate when it is sent again, and the view would be lost. The memory is a third
+  `limit.Limiter`, with one token that comes back in 10 minutes, and the `id` is not in DuckDB: after a restart, or when
+  there is no room for a new key, a view that is sent again counts twice.
+- The tracker sends a view up to 4 times, with the same body and so the same `id`: again 3, 10 and 30 seconds after
+  the attempt before it failed, when `fetch` fails or the status is 500 or above. Any other answer is final. It has no
+  rules for single statuses, because our 500 and the error page of a proxy have no CORS header and look like a failed
+  request. On `pagehide` each view that waits makes its next attempt at once. No attempt starts more than 5 minutes
+  after the view: the 10 minutes in which the server knows the `id` must be longer. What waits is only in the memory
+  of the page, never in the storage of the browser.
 - The limit of an address does not hold when the client is in `TRUSTED_PROXIES`, with `X-Forwarded-For` or without it:
   it is a proxy then, and all visitors can be behind it. The limit of the project holds.
 - Every limit in memory on how often something may happen to a key goes through `backend/internal/limit`. It keeps a
@@ -205,8 +222,11 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
   key that finds no room is not limited.
 - An event whose row the `Appender` refuses is dropped, and the rest of its batch is written. A batch that DuckDB
   does not take stays in the buffer and is tried again a second later, also when 500 events wait. The buffer holds
-  10 000 events and discards the rest, while the answer stays 202. Each failed write is one line in the log with
-  the counts of the refused, discarded and waiting events, and a failed last write tells how many are lost.
+  10 000 events, together with the batch that is being written. Each failed write is one line in the log with the
+  counts of the refused, discarded and waiting events: `refused` are those whose row DuckDB did not take, and
+  `discarded` those that got 503 since the last such line. When the last write loses events, `count` in its line has
+  only events that the server took, and `discarded` the refusals. When it loses none but there were refusals, the log
+  gets the ordinary line of a failed write.
 - A request handler ends soon after the context of its request is done. A stop gives the running requests
   8 seconds, cuts the rest off, writes the buffer of events the last time and waits one more second for their
   handlers before it closes the databases. If a handler is still running then, the program ends without closing
@@ -248,7 +268,10 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
   shutdown. Never take the address for writes from `SERVER_ADDR`.
 - The tracker sends events only in the tests of `isolated/`. They turn `navigator.webdriver` off and set a
   `userAgent` without `HeadlessChrome`: the tracker is silent in an automated browser, and the server does
-  not count a headless one.
+  not count a headless one. The clock of the page is moved, so that no test waits for the next attempt.
+- Playwright does not show a request that a page sends during `pagehide`, neither in `page.route` nor in
+  `page.on('request')`. The tests of leaving a page count the views on a Node.js server of their own, which passes them
+  on to duoRabbit. It serves `/script.js` too, because the tracker sends the views to where it came from.
 - Go tests cover the rest: the API with a fresh database for each test, because the first setup works only
   once, and also settings, storage, logs, the stop. They start the whole program through
   `run`, with their own environment, data directory and dashboard files, and talk to it over real HTTP.
@@ -265,7 +288,8 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
   passwords, which setups, logins and password changes cost a hash or a score, a password that changes during a
   login or another change, the removal of ended sessions and of ended counters of attempts.
 - The tests of `backend/internal/limit` are one more, only for what happens when there is no room for a new key and
-  for `Sweep`.
+  for `Sweep`. So is the one inside `backend/internal/event`, for the cleanup that forgets the old `id` of events: only
+  the room that it makes shows it, and using that up over HTTP takes a minute.
 - The last one is the two tests of `openSQLite` with tables of their own: what its parameters promise to every
   transaction and connection.
 - A test of an exit code or a signal starts the program as a process of its own, with `startProcess` or,
@@ -283,15 +307,17 @@ run through `go tool` at the version in `tools/<tool>/go.mod`.
 The product promises privacy-first, cookieless analytics, and the logs keep that promise at every level,
 `debug` included. A log line never holds the IP address of a client, the email address of a user, the name,
 description, domains or identifier of a project, `User-Agent`, `Referer`, the path or parameters of a
-request, its headers, cookies or body, the hash of a visitor or a salt. Log the pattern of the route instead
-of the path. The text of an error or a panic can quote a request too, so check it before you log it.
+request, its headers, cookies or body, the `id` of an event or its hash, the hash of a visitor or a salt.
+Nor does it tell how many duplicates came. Log the pattern of the route instead of the path. The text of an
+error or a panic can quote a request too, so check it before you log it.
 
 - `server.Supervise` writes the line of each request: method, route, status, duration. A method that HTTP
   does not know is `OTHER`. `unmatched` is an address that the router does not match and every `CONNECT`.
   `aborted` marks an answer that was cut off.
 - The line of `POST /api/event` with a status below 500 is at the level `debug`, like that of `/livez` with 200:
   every view of a site sends one, a refused one too when a stranger has copied the script, and the owner of the
-  site sees the reason in the browser.
+  site sees the reason in the browser. So is the line with 503: while DuckDB takes no events every view gets one, and
+  the failed writes have lines of their own.
 - An expected error of an operation has a status and a code of its own and leaves only the line of the
   request. An unexpected one, and a panic in any handler, give the client a 500 with `internal_error` and
   the log the types of the error and the stack, never the text. Only the text of a panic from Go itself is

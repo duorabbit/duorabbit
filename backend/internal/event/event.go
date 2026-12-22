@@ -40,11 +40,16 @@ const (
 	maxAddress = 2000        // bytes in the address of a page or of where the visitor came from
 
 	clientBurst = 300 // events that a project takes from one client at once, and then one a second
+
+	// For which an event with the id of one that was taken is a duplicate: longer than the 5 minutes in which the
+	// tracker sends a view again.
+	idMemory = 10 * time.Minute
 )
 
 var (
 	ErrInvalidEvent     = errors.New("the event has no project or no address of a page")
 	ErrDomainNotAllowed = errors.New("the page is not on a domain of the project")
+	ErrOverloaded       = errors.New("the buffer of events is full")
 	ErrInvalidPeriod    = errors.New("the period ends before it begins or is too long")
 )
 
@@ -56,6 +61,7 @@ type Service struct {
 	retentionDays int // whole days before today whose events stay
 	clientLimit   *limit.Limiter
 	projectLimit  *limit.Limiter
+	takenIDs      *limit.Limiter // allows each id of a project once in idMemory
 	logger        *slog.Logger
 
 	overClientLimit, overProjectLimit atomic.Int64 // events that were dropped since the last line in the log
@@ -63,7 +69,7 @@ type Service struct {
 	mu        sync.Mutex
 	buffer    []pageview
 	writing   int           // events taken from the buffer that still count for its limit
-	discarded int           // events that came to a full buffer, since the last line in the log
+	discarded int           // events that a full buffer refused, since the last line in the log
 	waiting   chan struct{} // the buffer has got its first event
 	full      chan struct{} // the buffer has a batch
 }
@@ -92,6 +98,7 @@ func New(duckdb, sqlite *sql.DB, projects *project.Service, retentionDays, event
 		retentionDays: retentionDays,
 		clientLimit:   limit.New(clientBurst, clientBurst*time.Second),
 		projectLimit:  limit.New(eventLimit, time.Hour),
+		takenIDs:      limit.New(1, idMemory),
 		logger:        logger,
 
 		overClientLimit:  atomic.Int64{},
@@ -108,10 +115,12 @@ func New(duckdb, sqlite *sql.DB, projects *project.Service, retentionDays, event
 
 // Accept takes a view of the page at pageURL in the project, seen at now by the client with its User-Agent, after a
 // visit to referrer. It fails with ErrInvalidEvent, then with project.ErrNotFound also when the project waits for its
-// erase, and then with ErrDomainNotAllowed. It leaves out the views of bots, then those over the limit of the client and
-// then those over the limit of the project. A client that is a proxy has no limit: anyone can be behind it.
+// erase, then with ErrDomainNotAllowed, and then with ErrOverloaded when the buffer is full. It leaves out the views of
+// bots, then those over the limit of the client and then those over the limit of the project. A client that is a proxy
+// has no limit: anyone can be behind it. Last it leaves out an event whose id, unless it is empty, it took for the same
+// project in the last 10 minutes.
 func (s *Service) Accept(
-	ctx context.Context, projectID, pageURL, referrer string, client netip.Addr, clientIsProxy bool, userAgent string,
+	ctx context.Context, projectID, id, pageURL, referrer string, client netip.Addr, clientIsProxy bool, userAgent string,
 	now time.Time,
 ) error {
 	page, err := url.Parse(pageURL)
@@ -130,6 +139,13 @@ func (s *Service) Accept(
 		return host == domain || strings.HasSuffix(host, "."+domain)
 	}) {
 		return ErrDomainNotAllowed
+	}
+	// Before the bots and the limits, so that a refusal tells nothing about them and does not use up the limits.
+	s.mu.Lock()
+	full := s.refuseIfFull()
+	s.mu.Unlock()
+	if full {
+		return ErrOverloaded
 	}
 	agent := useragent.Parse(userAgent)
 	if agent.Bot || userAgent == "" || isTester(userAgent) { // every browser names itself
@@ -165,10 +181,14 @@ func (s *Service) Accept(
 		device:      deviceOf(agent),
 	}
 	s.mu.Lock()
-	if s.writing+len(s.buffer) >= maxBuffer {
-		s.discarded++
+	if s.refuseIfFull() { // another event may have taken the last place meanwhile
 		s.mu.Unlock()
-		return nil // the script could do nothing about it anyway
+		return ErrOverloaded
+	}
+	// Last, so that only an event that was taken makes its next attempt a duplicate: one that failed has to count then.
+	if id != "" && !s.takenIDs.Allow(projectID+"\x00"+id, now) {
+		s.mu.Unlock()
+		return nil
 	}
 	s.buffer = append(s.buffer, viewed)
 	size := len(s.buffer)
@@ -180,6 +200,15 @@ func (s *Service) Accept(
 		notify(s.full)
 	}
 	return nil
+}
+
+// refuseIfFull reports whether an event finds no room, and counts it as discarded then. Call it with mu locked.
+func (s *Service) refuseIfFull() bool {
+	if s.writing+len(s.buffer) < maxBuffer {
+		return false
+	}
+	s.discarded++
+	return true
 }
 
 // visitor is the same number for the same address and browser on the same site of the project, as long as its salt
@@ -257,11 +286,12 @@ func (s *Service) DeleteEndedSalts(ctx context.Context, now time.Time) error {
 	return nil
 }
 
-// ForgetFullLimits forgets the clients and projects whose limits are whole again at now. Without it the hash of an
-// address would stay in memory until the next event.
+// ForgetFullLimits forgets the clients and projects whose limits are whole again at now, and the ids of events that no
+// longer make a duplicate. Without it their hashes would stay in memory until the next event.
 func (s *Service) ForgetFullLimits(now time.Time) {
 	s.clientLimit.Sweep(now)
 	s.projectLimit.Sweep(now)
+	s.takenIDs.Sweep(now)
 }
 
 // LogDropped logs how many events were over each limit since its last line, if there were any.
@@ -419,9 +449,9 @@ func (s *Service) write(ctx context.Context, last bool) (failed bool) {
 		// The text of an error of DuckDB can quote a row.
 		fields = []any{"type", errtype.Of(cause)}
 	}
-	if last {
+	if lost := refused + waiting; last && lost > 0 {
 		s.logger.ErrorContext(ctx, "lost the events that DuckDB did not take",
-			append(fields, "count", refused+discarded+waiting)...)
+			append(fields, "count", lost, "discarded", discarded)...)
 	} else {
 		s.logger.ErrorContext(ctx, "could not write every event",
 			append(fields, "refused", refused, "discarded", discarded, "waiting", waiting)...)
