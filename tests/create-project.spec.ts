@@ -347,6 +347,7 @@ for (const motion of ['normal', 'system', 'Appearance']) {
       await page.route('/api/me', (route) =>
         route.fulfill({ json: { email: 'owner@example.org' } }),
       )
+      await page.route('/api/projects', (route) => route.fulfill({ json: [] }))
       await page.goto('/settings/appearance')
       await page.getByRole('radio', { name: 'On', exact: true }).press('Space')
     }

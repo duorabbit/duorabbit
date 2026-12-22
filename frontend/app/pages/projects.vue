@@ -24,10 +24,17 @@ const appearance = useAppearance()
 const inTrash = computed(() => props.projectRoute.path === '/projects/trash')
 const id = computed(() => {
   if (typeof props.projectRoute.params.id === 'string') return props.projectRoute.params.id
-  if (props.behindSettings && props.projectRoute.path === '/' && active.value) return landingProject(active.value)?.id
+  if (props.behindSettings && props.projectRoute.path === '/' && active.value)
+    return landingProject(active.value)?.id
   return undefined
 })
-const props = defineProps<{ email: string; projectRoute: {path:string;params:Record<string,unknown>}; behindSettings: boolean; masked: boolean; firstVisit: boolean }>()
+const props = defineProps<{
+  email: string
+  projectRoute: { path: string; params: Record<string, unknown> }
+  behindSettings: boolean
+  masked: boolean
+  firstVisit: boolean
+}>()
 provideTrash(() => props.masked)
 const { active, trash } = useProjects()
 const recent = useRecentProjects(active)

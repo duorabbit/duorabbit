@@ -126,7 +126,7 @@ test.describe('touch controls', () => {
             box.right <= width,
         ),
       ).toBe(true)
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
     }
     await accents.last().tap()
     await expect(accents.last()).toBeChecked()

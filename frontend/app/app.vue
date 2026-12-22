@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { loadRouteLocation } from 'vue-router'
 import { setupTransition } from '~/shared/ui/setupTransition'
 import { useAccess } from '~/modules/account'
 import { clearProjectSelection, useProjectUpdates } from '~/modules/projects'
@@ -52,18 +53,28 @@ watch(
 const publicPage = computed(() => route.value.name === 'not-found' || catalog.value)
 const settings = computed(() => isPersonalSettings(route.value.name))
 let savedScroll: number | undefined
-const background = shallowRef(router.resolve('/'))
-watch(session, () => {
-  onboarding.value = false
-  savedScroll = undefined
-  background.value = router.resolve('/')
-}, { flush: 'sync' })
+function projectLocation(path: string) {
+  return { ...router.resolve(path), name: 'projects' }
+}
+const background = shallowRef(projectLocation('/'))
+// A bookmark can open Settings before the router has loaded the project page.
+const projectsReady = ref(false)
+void loadRouteLocation(background.value).then(() => {
+  projectsReady.value = true
+})
+watch(
+  session,
+  () => {
+    onboarding.value = false
+    savedScroll = undefined
+    background.value = projectLocation('/')
+  },
+  { flush: 'sync' },
+)
 watch(route, (current, previous) => {
-  if (isPersonalSettings(current.name)) {
-    if (previous.name === 'projects') {
-      background.value = router.resolve(previous.fullPath)
-      savedScroll = window.scrollY
-    }
+  if (isPersonalSettings(current.name) && previous.name === 'projects') {
+    background.value = projectLocation(previous.fullPath)
+    savedScroll = window.scrollY
   }
   if (current.path !== '/projects/new') onboarding.value = false
 })
@@ -82,13 +93,13 @@ watchEffect(() => {
   if (history.state.current !== route.value.fullPath) return
   const back = history.state.back
   if (typeof back === 'string' && router.resolve(back).name === 'projects') {
-    background.value = router.resolve(back)
+    background.value = projectLocation(back)
     return
   }
   history.replace('/')
   history.push(route.value.fullPath)
 })
-const projectRoute = computed(() => settings.value ? background.value : route.value)
+const projectRoute = computed(() => (settings.value ? background.value : route.value))
 
 watchEffect(() => {
   const current = route.value
@@ -147,10 +158,23 @@ watchPostEffect(() => {
       </p>
       <template v-if="access.screen === 'projects'">
         <div :inert="settings">
-          <NuxtPage keepalive :route="projectRoute" :project-route="projectRoute" :behind-settings="settings" :email="access.user.email" :masked="masked" :first-visit="onboarding && projectRoute.path === '/projects/new'" />
+          <NuxtPage
+            v-if="!settings || projectsReady"
+            keepalive
+            :route="projectRoute"
+            v-bind="{
+              projectRoute,
+              behindSettings: settings,
+              email: access.user.email,
+              masked,
+              firstVisit: onboarding && projectRoute.path === '/projects/new',
+            }"
+          />
         </div>
         <PersonalSettings v-if="settings" :masked="masked">
-          <RouterView v-bind="route.name === 'settings-account' ? {email:access.user.email} : {}" />
+          <RouterView
+            v-bind="route.name === 'settings-account' ? { email: access.user.email } : {}"
+          />
         </PersonalSettings>
       </template>
       <NuxtPage v-else />

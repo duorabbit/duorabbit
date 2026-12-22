@@ -1,3 +1,4 @@
+import { setHidden } from './visibility'
 import { type Page, expect, test } from '@playwright/test'
 
 test.beforeEach(async ({ context }) => {
@@ -13,7 +14,9 @@ test.beforeEach(async ({ context }) => {
   })
 })
 
-test('Account shows the owner and returns from Personal to the same draft', async ({ page }) => {
+test('one Back from Settings restores the address, draft, scroll and profile focus', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1280, height: 400 })
   await page.goto('/projects/new?source=test#draft')
   const name = page.getByLabel('Project name')
@@ -76,7 +79,7 @@ test('one password change clears fields and drafts across tabs', async ({ page, 
   const submit = await fillPasswords(page)
   await submit.dblclick()
   await expect(submit).toBeDisabled()
-  await page.getByRole('link', {name:'Appearance'}).click()
+  await page.getByRole('link', { name: 'Appearance' }).click()
   await expect(submit).toBeDisabled()
   await page.keyboard.press('Escape')
   await expect(page).toHaveURL('/settings/account')
@@ -139,23 +142,23 @@ test('losing the response leaves the result unknown and never replays the change
   expect(attempts).toBe(1)
 })
 
-test('Settings keeps navigation and dismissal visible while the form scrolls', async ({page})=>{
-  await page.emulateMedia({reducedMotion:'reduce'})
+test('Settings keeps navigation and dismissal visible while the form scrolls', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/settings/account')
-  const dialog = page.getByRole('dialog',{name:'Settings'})
-  const close = dialog.getByRole('button',{name:'Close'})
-  const account = dialog.getByRole('link',{name:'Account'})
-  const appearance = dialog.getByRole('link',{name:'Appearance'})
-  for (const width of [320,767,768,1280]) {
-    await page.setViewportSize({width,height:400})
-    await expect(account).toHaveAttribute('aria-current','page')
+  const dialog = page.getByRole('dialog', { name: 'Settings' })
+  const close = dialog.getByRole('button', { name: 'Close' })
+  const account = dialog.getByRole('link', { name: 'Account' })
+  const appearance = dialog.getByRole('link', { name: 'Appearance' })
+  for (const width of [320, 767, 768, 1280]) {
+    await page.setViewportSize({ width, height: 400 })
+    await expect(account).toHaveAttribute('aria-current', 'page')
     const box = await dialog.boundingBox()
     if (width < 768) {
-      expect(box).toEqual({x:0,y:0,width,height:400})
+      expect(box).toEqual({ x: 0, y: 0, width, height: 400 })
       expect((await account.boundingBox())?.y).toBe((await appearance.boundingBox())?.y)
     } else {
       expect(box?.height).toBeLessThanOrEqual(340)
-      expect(box?.width).toBeLessThanOrEqual(Math.min(820,width-32))
+      expect(box?.width).toBeLessThanOrEqual(Math.min(820, width - 32))
     }
     const before = await close.boundingBox()
     await dialog.getByLabel('Repeat new password').focus()
@@ -163,8 +166,80 @@ test('Settings keeps navigation and dismissal visible while the form scrolls', a
     await expect(account).toBeInViewport()
     expect(await close.boundingBox()).toEqual(before)
     await appearance.click()
-    await expect(appearance).toHaveAttribute('aria-current','page')
+    await expect(appearance).toHaveAttribute('aria-current', 'page')
     expect(await dialog.boundingBox()).toEqual(box)
     await account.click()
   }
+})
+
+test('the focused password and validation stay above the phone keyboard', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.goto('/settings/account')
+  const submit = await fillPasswords(page, 'different')
+  const repeat = page.getByLabel('Repeat new password')
+  await page.evaluate(() => {
+    const viewport = window.visualViewport
+    if (!viewport) throw new Error('Missing visual viewport')
+    Object.defineProperty(viewport, 'height', { value: 260 })
+    viewport.dispatchEvent(new Event('resize'))
+  })
+  await expect.poll(async () => (await repeat.boundingBox())?.y).toBeLessThan(216)
+  await submit.click()
+  const alert = page.getByRole('alert')
+  await expect(alert).toHaveText('Passwords do not match.')
+  await expect
+    .poll(async () => alert.evaluate((el) => el.getBoundingClientRect().bottom))
+    .toBeLessThanOrEqual(260)
+})
+
+test('Settings traps focus and dismisses with Escape or the backdrop', async ({ page }) => {
+  await page.goto('/projects/new')
+  const profile = page.getByRole('button', { name: 'Profile' })
+  await profile.click()
+  await page.getByRole('link', { name: 'Account' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Settings' })
+  const close = dialog.getByRole('button', { name: 'Close' })
+  await expect(dialog).toHaveCSS('animation-duration', '0.18s')
+  await expect(close).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(dialog.getByRole('button', { name: 'Change password' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(close).toBeFocused()
+  await fillPasswords(page)
+  await dialog.getByRole('link', { name: 'Appearance' }).click()
+  await dialog.getByRole('link', { name: 'Account' }).click()
+  await expect(dialog.getByLabel('Repeat new password')).toHaveValue('')
+  await page.keyboard.press('Escape')
+  await expect(profile).toBeFocused()
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await profile.click()
+  await page.getByRole('link', { name: 'Settings', exact: true }).click()
+  await expect(dialog).toHaveCSS('animation-duration', '0s')
+  await page.mouse.click(10, 10)
+  await expect(profile).toBeFocused()
+})
+
+test('access checks mask both the dialog and the draft until the session is confirmed', async ({
+  page,
+}) => {
+  await page.goto('/projects/new')
+  const name = page.getByLabel('Project name')
+  await name.fill('Private')
+  await page.getByRole('button', { name: 'Profile' }).click()
+  await page.getByRole('link', { name: 'Account' }).click()
+  await fillPasswords(page)
+  const gate = Promise.withResolvers<undefined>()
+  await page.route('/api/me', async (route) => {
+    await gate.promise
+    await route.fulfill({ json: { email: 'owner@example.org' } })
+  })
+  await setHidden(page, true)
+  await setHidden(page, false)
+  await expect(page.getByRole('status')).toHaveText('Loading…')
+  await expect(name).toBeHidden()
+  await expect(page.getByLabel('Repeat new password')).toBeHidden()
+  gate.resolve(undefined)
+  await expect(page.getByLabel('Repeat new password')).toHaveValue('new secret')
+  await page.keyboard.press('Escape')
+  await expect(name).toHaveValue('Private')
 })

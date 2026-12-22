@@ -17,10 +17,10 @@ test('floating sidebars follow the user across screen sizes independently of col
   page,
 }) => {
   await page.goto('/settings/appearance')
-  const nav = page.getByRole('navigation', { name: 'Settings' })
-  await expect(nav).toHaveCSS('box-shadow', 'none')
+  const background = page.getByRole('complementary', { includeHidden: true })
+  await expect(background).toHaveCSS('box-shadow', 'none')
   await page.getByRole('radio', { name: 'Floating' }).press('Space')
-  await expect(nav).not.toHaveCSS('box-shadow', 'none')
+  await expect(background).not.toHaveCSS('box-shadow', 'none')
   await page.reload()
   await expect(page.getByRole('radio', { name: 'Floating' })).toBeChecked()
   await page.goto('/projects?view=all')
@@ -34,7 +34,7 @@ test('floating sidebars follow the user across screen sizes independently of col
   await expect(sidebar.getByRole('button', { name: 'Expand sidebar' })).toBeVisible()
   await page.goto('/settings/appearance')
   await page.getByRole('button', { name: 'Reset to defaults' }).click()
-  await expect(nav).toHaveCSS('box-shadow', 'none')
+  await expect(background).toHaveCSS('box-shadow', 'none')
   await page.goto('/projects?view=all')
   await expect(sidebar.getByRole('button', { name: 'Expand sidebar' })).toBeVisible()
 })

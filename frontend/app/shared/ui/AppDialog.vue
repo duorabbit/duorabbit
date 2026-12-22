@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { DialogRoot, DialogPortal, DialogOverlay, DialogContent, DialogTitle } from 'reka-ui'
-defineProps<{ title: string; settings?: boolean; drawer?: boolean; anchor?: DOMRect; returnFocus?: HTMLElement | undefined }>()
+defineProps<{
+  title: string
+  settings?: boolean
+  drawer?: boolean
+  anchor?: DOMRect
+  returnFocus?: HTMLElement
+}>()
 const open = defineModel<boolean>({ required: true })
 const viewportStyle = ref<Record<string, string>>({})
 watchEffect((onCleanup) => {
@@ -39,7 +45,7 @@ watchEffect((onCleanup) => {
           (event) => {
             if (returnFocus?.isConnected) {
               event.preventDefault()
-              returnFocus.focus({preventScroll:true})
+              returnFocus.focus()
             }
           }
         "
@@ -109,10 +115,37 @@ watchEffect((onCleanup) => {
     padding-bottom: max(18px, env(safe-area-inset-bottom));
   }
 }
- .blurred {backdrop-filter:blur(3px)}
-.panel.settings {display:grid;grid-template-columns:195px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);width:min(820px,100% - 48px);height:min(680px,85dvh);overflow:hidden;padding:0;border-radius:20px;box-shadow:0 30px 100px #0005;animation:appear 180ms ease-out}
-@keyframes appear {from {opacity:0;scale:.98}}
-@media(max-width:767px){
-.panel.settings {height:var(--visible-height,100dvh);width:100%;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr);padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);border:none;border-radius:0}
+.blurred {
+  backdrop-filter: blur(3px);
+}
+.panel.settings {
+  display: grid;
+  grid-template-columns: 195px minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  width: min(820px, 100% - 48px);
+  height: min(680px, 85dvh);
+  overflow: hidden;
+  padding: 0;
+  border-radius: 20px;
+  box-shadow: 0 30px 100px #0005;
+  animation: appear 180ms ease-out;
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+    scale: 0.98;
+  }
+}
+@media (max-width: 767px) {
+  .panel.settings {
+    height: var(--visible-height, 100dvh);
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+      env(safe-area-inset-left);
+    border: none;
+    border-radius: 0;
+  }
 }
 </style>
