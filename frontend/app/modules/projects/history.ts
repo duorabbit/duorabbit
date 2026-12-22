@@ -25,6 +25,10 @@ function untilTomorrow(now: number, format: Intl.DateTimeFormat) {
   return high - now
 }
 
+export function displayZone(name: string) {
+  return calendar(name).resolvedOptions().timeZone === 'UTC' ? 'UTC' : name
+}
+
 export function useTrackingHistory(id: string, zone: () => string | undefined) {
   const { data, isFetching, isPaused, error, refetch } = useQuery({
     queryKey: computed(() => [...projectKeys.tracking(id), zone()]),
@@ -41,10 +45,7 @@ export function useTrackingHistory(id: string, zone: () => string | undefined) {
     zone() && !isFetching.value && !isPaused.value && !error.value ? data.value : undefined,
   )
   const age = ref(0)
-  const timeZone = computed(() => {
-    const name = zone() ?? 'UTC'
-    return calendar(name).resolvedOptions().timeZone === 'UTC' ? 'UTC' : name
-  })
+  const timeZone = computed(() => displayZone(zone() ?? 'UTC'))
   watch(
     history,
     (status, _, cleanup) => {

@@ -1,3 +1,4 @@
+import { setHidden } from './visibility'
 import { mockTrackingHistory } from './tracking-history'
 import { exerciseDomains } from './domain-controls'
 import { watchZoneMotion } from './zone-motion'
@@ -666,4 +667,76 @@ test('returning rechecks retention before displaying history and distinguishes a
   await script.getByRole('button', { name: 'Try again' }).click()
   await expect(script).toContainText('No pageviews remain in the retention period.')
   await expect(page.getByText('Start collecting pageviews')).toHaveCount(0)
+})
+
+test('verification from settings preserves a draft, resumes after access and forgets expired details', async ({
+  page,
+}) => {
+  await page.clock.install()
+  const start = '2027-06-20T10:00:00.123450Z'
+  const reads: (string | null)[] = []
+  let view: { host: string; time: string } | undefined = { host: 'old.example.org', time: start }
+  await page.route(statusPath + '*', (route) => {
+    reads.push(new URL(route.request().url()).searchParams.get('since'))
+    return route.fulfill({ json: { server_time: start, has_pageviews: true, last_pageview: view } })
+  })
+  await page.goto(path)
+  await expect(page.getByText('old.example.org')).toBeVisible()
+  const name = page.getByLabel('Project name')
+  await name.fill('Draft')
+  await page.getByRole('button', { name: 'Verify installation' }).click()
+  await expect(page.getByText(/Open your published site/)).toBeVisible()
+  await expect(page.getByText('Pageview received')).toBeHidden()
+  expect(reads).toEqual([null, null])
+  await setHidden(page, true)
+  await page.clock.fastForward(18000)
+  const gate = Promise.withResolvers<undefined>()
+  await page.route('/api/me', async (route) => {
+    await gate.promise
+    await route.fulfill({ json: { email: 'owner@example.org' } })
+  })
+  await setHidden(page, false)
+  await page.clock.fastForward(5000)
+  expect(reads).toEqual([null, null])
+  view = { host: 'new.example.org', time: '2027-06-20T10:00:00.123451Z' }
+  gate.resolve(undefined)
+  await expect(page.getByText('new.example.org')).toBeVisible()
+  expect(reads).toEqual([null, null, start])
+  const retention = Promise.withResolvers<undefined>()
+  let checks = 0
+  await page.route(statusPath + '*', async (route) => {
+    checks++
+    await retention.promise
+    await route.fallback()
+  })
+  await page.getByRole('button', { name: 'Profile' }).click()
+  await page.getByRole('link', { name: 'Settings', exact: true }).click()
+  await expect(page.getByRole('radio', { name: 'OpenRouter Lime' })).toBeVisible()
+  await page.clock.fastForward(9000)
+  expect(checks).toBe(0)
+  view = undefined
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(page.getByText('Pageview received')).toBeVisible()
+  await expect(page.getByText('new.example.org')).toHaveCount(0)
+  retention.resolve(undefined)
+  await expect.poll(() => reads.length).toBe(4)
+  await expect(page.getByText('new.example.org')).toHaveCount(0)
+  await expect(page.getByText('Pageview received')).toBeVisible()
+  await page.getByRole('button', { name: 'Back to settings' }).click()
+  await expect(name).toHaveValue('Draft')
+  await expect(page.getByText('Start collecting pageviews')).toBeHidden()
+  await expect(page.getByText('No pageviews remain in the retention period.')).toBeVisible()
+  expect(reads).toEqual([null, null, start, start, null])
+})
+
+test('a missing tracking status checks project availability before leaving verification', async ({
+  page,
+}) => {
+  await page.goto(path)
+  await expect(page.getByText('Start collecting pageviews')).toBeVisible()
+  const missing = { status: 404, json: { code: 'project_not_found' } }
+  await page.route(statusPath, (route) => route.fulfill(missing))
+  await page.route(endpoint, (route) => route.fulfill(missing))
+  await page.getByRole('button', { name: 'Verify installation' }).click()
+  await expect(page.getByText('Project not found')).toBeVisible()
 })

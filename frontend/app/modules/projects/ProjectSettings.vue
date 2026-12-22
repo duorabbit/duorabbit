@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ProjectInstallation from './ProjectInstallation.vue'
 import RestoreProject from './RestoreProject.vue'
 import { t, preciseTime, timeAgo } from '~/shared/i18n'
 import { isPersonalSettings } from '~/shared/routes'
@@ -25,6 +26,12 @@ watchEffect(() => {
     opened.value = true
 })
 const router = useRouter()
+const verifying = ref(false)
+async function closeVerification() {
+  verifying.value = false
+  await nextTick()
+  scriptHeading.value?.focus()
+}
 const scriptHeading = useTemplateRef<HTMLElement>('scriptHeading')
 const {
   history,
@@ -36,6 +43,7 @@ const {
   project.value &&
   !project.value.delete_at &&
   !props.masked &&
+  !verifying.value &&
   !unavailable.value &&
   !errorKey.value &&
   opened.value &&
@@ -108,6 +116,7 @@ watch(
 function shortcut(event: KeyboardEvent) {
   if (
     router.currentRoute.value.name !== 'projects' ||
+    verifying.value ||
     pending.value ||
     document.querySelector('[role="dialog"]') ||
     props.masked ||
@@ -226,7 +235,15 @@ onActivated(() => {
 })
 </script>
 <template>
-  <section class="mx-auto w-[90%] max-w-3xl pt-12 pb-56">
+  <ProjectInstallation
+    v-if="verifying"
+    :id="id"
+    :first="false"
+    repeat
+    :masked="masked"
+    @close="closeVerification"
+  />
+  <section v-show="!verifying" class="mx-auto w-[90%] max-w-3xl pt-12 pb-56">
     <h1>{{ t('projects.settings') }}</h1>
     <div v-if="(isFetching || isPaused) && (!project || !opened)" role="status">
       <span class="sr-only">{{ t('common.loading') }}</span>
@@ -336,7 +353,11 @@ onActivated(() => {
           </div>
         </form>
       </section>
-      <section aria-labelledby="tracking-script" class="mt-5 rounded-xl border border-(--line) p-5">
+      <section
+        v-if="!verifying"
+        aria-labelledby="tracking-script"
+        class="mt-5 rounded-xl border border-(--line) p-5"
+      >
         <h2 id="tracking-script" ref="scriptHeading" tabindex="-1">{{ t('projects.script') }}</h2>
         <div class="mt-3 text-sm">
           <p v-if="history?.last_pageview" class="wrap-anywhere">
@@ -358,6 +379,9 @@ onActivated(() => {
           <p v-else>{{ t('common.loading') }}</p>
         </div>
         <TrackingScript :key="project.id" :project="project" />
+        <AppButton class="mt-4" :disabled="busy" @click="verifying = true">{{
+          t('projects.verifyInstallation')
+        }}</AppButton>
       </section>
       <section class="mt-5 rounded-xl border border-(--line) p-5">
         <h2>{{ t('projects.danger') }}</h2>

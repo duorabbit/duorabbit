@@ -103,6 +103,7 @@ async function logout() {
       :id="id"
       :key="id"
       :first="created.first"
+      :masked="masked || behindSettings"
       @close="created = undefined"
     />
     <ProjectSettings

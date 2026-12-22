@@ -591,3 +591,48 @@ test('installation switches steps by keyboard and survives a visit to Appearance
   await expect(page.locator('pre')).toContainText(project.id)
   expect(writes).toHaveLength(1)
 })
+
+test('installation waits for a fresh boundary and keeps it across steps and later pageviews', async ({
+  page,
+}) => {
+  await page.clock.install()
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const start = '2027-06-20T10:00:00.123450Z'
+  const gate = Promise.withResolvers<undefined>()
+  const reads: (string | null)[] = []
+  let view: { time: string; host: string } | undefined = { time: start, host: 'old.example.org' }
+  await page.route('**/tracking-status*', async (route) => {
+    reads.push(new URL(route.request().url()).searchParams.get('since'))
+    await gate.promise
+    await route.fulfill({ json: { server_time: start, has_pageviews: true, last_pageview: view } })
+  })
+  await captureCreation(page)
+  await page.getByLabel('Project name').fill('Shop')
+  await page.getByRole('button', { name: 'Create project' }).click()
+  await expect(page.getByText('Preparing verification…')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Copy script' })).toBeVisible()
+  await page.getByRole('button', { name: /published the script/ }).click()
+  const instructions = page.getByText(/Open your published site/)
+  await expect(instructions).toBeHidden()
+  await page.clock.fastForward(9000)
+  expect(reads).toEqual([null])
+  gate.resolve(undefined)
+  await expect(instructions).toBeVisible()
+  await page.getByRole('button', { name: 'Show script' }).click()
+  const success = page.getByText('Pageview received', { exact: true })
+  await expect(success).toBeHidden()
+  view = { time: '2027-06-20T10:00:00.123451Z', host: 'one.example.org' }
+  await page.clock.fastForward(3000)
+  await expect(success).toBeVisible()
+  await expect(success).toBeFocused()
+  await expect(page.getByText(view.host, { exact: true })).toBeVisible()
+  view = { time: '2027-06-20T10:00:00.123452Z', host: 'two.example.org' }
+  await page.clock.fastForward(3000)
+  await expect(page.getByText(view.host, { exact: true })).toBeVisible()
+  await expect(page.locator('time')).toContainText(/10:00:00.*UTC/)
+  expect(reads).toEqual([null, start, start])
+  await page.getByRole('button', { name: 'Continue to project' }).click()
+  await expect(page.getByText('two.example.org', { exact: true })).toBeVisible()
+  await page.clock.fastForward(9000)
+  expect(reads).toEqual([null, start, start, null])
+})
