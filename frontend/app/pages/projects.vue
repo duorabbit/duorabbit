@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { IconCheck } from '@tabler/icons-vue'
 import { t } from '~/shared/i18n'
 import { AppShell } from '~/modules/shell'
 import { useLogout } from '~/modules/account'
@@ -14,6 +13,7 @@ import {
   useProjects,
   ProjectsScreen,
   ProjectSettings,
+  ProjectInstallation,
 } from '~/modules/projects'
 definePageMeta({
   alias: ['/', '/projects/new', '/projects/trash', '/projects/:id([a-z0-9]+)/settings'],
@@ -46,12 +46,12 @@ watchEffect(() => {
 })
 const router = useRouter()
 const creating = computed(() => props.projectRoute.path === '/projects/new')
-const created = ref('')
+const created = ref<{ id: string; first: boolean }>()
 watch(id, (value) => {
-  if (value !== created.value) created.value = ''
+  if (value !== created.value?.id) created.value = undefined
 })
 function confirm(projectId: string) {
-  created.value = projectId
+  created.value = { id: projectId, first: props.firstVisit }
   void router.replace('/projects/' + projectId + '/settings')
 }
 function create() {
@@ -77,7 +77,7 @@ async function logout() {
     :current="current"
     :creating="creating"
     :masked="masked"
-    :first-visit="firstVisit"
+    :first-visit="firstVisit || !!created?.first"
     :busy="busy"
     :message="message"
     :detail="!!id"
@@ -90,16 +90,6 @@ async function logout() {
     <template #avatar="{ site }"><ProjectAvatar :project="site" /></template>
     <TrashActions v-if="!masked" />
     <template #theme="{ close }"><ThemeOptions @select="close" /></template>
-    <p
-      v-if="id && created === id"
-      role="status"
-      class="mt-5 flex items-center justify-center gap-2 font-medium text-(--accent-text)"
-    >
-      <Transition appear name="confirmation">
-        <IconCheck aria-hidden="true" :size="20" />
-      </Transition>
-      {{ t('projects.success') }}
-    </p>
     <ProjectForm
       v-if="creating"
       ref="editor"
@@ -107,6 +97,13 @@ async function logout() {
       :masked="masked"
       @created="confirm"
       @cancel="home"
+    />
+    <ProjectInstallation
+      v-else-if="id && created?.id === id"
+      :id="id"
+      :key="id"
+      :first="created.first"
+      @close="created = undefined"
     />
     <ProjectSettings
       v-else-if="id"
@@ -126,14 +123,3 @@ async function logout() {
     />
   </AppShell>
 </template>
-<style scoped>
-.confirmation-enter-active {
-  stroke-dasharray: 24;
-  animation: check 200ms ease-out;
-}
-@keyframes check {
-  from {
-    stroke-dashoffset: 24;
-  }
-}
-</style>

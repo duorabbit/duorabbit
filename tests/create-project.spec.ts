@@ -250,6 +250,12 @@ test('confirmation starts one refresh shared with the list', async ({ page }) =>
   await expect(page.getByText('Project created')).toBeVisible()
   await expect.poll(() => reads).toBe(1)
   await expect(page).toHaveURL('/projects/' + project.id + '/settings')
+  await expect(page.getByRole('group', { name: 'Project setup' })).toContainText(
+    /Project.*Installation/,
+  )
+  await expect(page.getByRole('heading', { name: 'Install the tracking script' })).toBeFocused()
+  await expect(page.locator('pre')).toContainText(project.id)
+  await page.getByRole('button', { name: 'Skip for now' }).press('Enter')
   await expect(page.getByLabel('Project name')).toHaveValue('Saved')
   await expect(page.getByLabel('Description')).toHaveValue('Server description')
   await page.getByRole('button', { name: 'All projects' }).click()
@@ -560,4 +566,28 @@ for (const width of [320, 767, 768, 1440]) {
 test('domain controls in New project', async ({ page }) => {
   await captureCreation(page)
   await exerciseDomains(page)
+})
+
+test('installation switches steps by keyboard and survives a visit to Appearance', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  const writes = await captureCreation(page)
+  await page.getByLabel('Project name').fill('Shop')
+  await page.getByRole('button', { name: 'Create project' }).press('Enter')
+  const publish = page.getByRole('button', { name: 'I’ve published the script' })
+  await expect(publish).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  await publish.press('Enter')
+  await expect(page.getByRole('heading', { name: /Visit your site/ })).toBeFocused()
+  await expect(page.locator('pre')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Profile' }).click()
+  await page.getByRole('link', { name: 'Settings', exact: true }).click()
+  await page.getByRole('radio', { name: 'OpenRouter Lime' }).click()
+  await page.getByRole('button', { name: 'Close', exact: true }).press('Enter')
+  await page.getByRole('button', { name: 'Show script' }).press('Enter')
+  await expect(page.getByRole('heading', { name: /Add the script/ })).toBeFocused()
+  await expect(page.locator('pre')).toContainText(project.id)
+  expect(writes).toHaveLength(1)
 })

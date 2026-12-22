@@ -1,16 +1,20 @@
 <script setup lang="ts">
 import { IconCheck } from '@tabler/icons-vue'
 import { t } from '~/shared/i18n'
-defineProps<{ step: 'account' | 'project'; entering?: boolean }>()
+defineProps<{
+  step: 'account' | 'project' | 'installation'
+  standalone?: boolean
+  entering?: boolean
+}>()
 </script>
 <template>
   <div
     role="group"
-    :aria-label="t('account.firstSetup')"
+    :aria-label="t(standalone ? 'projects.setup' : 'account.firstSetup')"
     class="steps"
-    :class="{ entering, complete: step === 'project' }"
+    :class="{ entering, complete: step === 'installation' }"
   >
-    <span :aria-current="step === 'account' ? 'step' : undefined">
+    <span v-if="!standalone" :aria-current="step === 'account' ? 'step' : undefined">
       <i v-if="step === 'account'">{{ t('account.firstStep') }}</i>
       <i v-else class="done"
         ><span v-if="entering" aria-hidden="true" class="number">{{ t('account.firstStep') }}</span
@@ -21,7 +25,17 @@ defineProps<{ step: 'account' | 'project'; entering?: boolean }>()
       {{ t('account.accountStep') }}
     </span>
     <span :aria-current="step === 'project' ? 'step' : undefined">
-      <i>{{ t('account.secondStep') }}</i>{{ t('account.projectStep') }}
+      <i v-if="step === 'installation'" class="done"
+        ><IconCheck aria-hidden="true" /><span class="sr-only">{{
+          t('account.completed')
+        }}</span></i
+      >
+      <i v-else>{{ t(standalone ? 'account.firstStep' : 'account.secondStep') }}</i
+      >{{ t('account.projectStep') }}
+    </span>
+    <span :aria-current="step === 'installation' ? 'step' : undefined">
+      <i>{{ t(standalone ? 'account.secondStep' : 'account.thirdStep') }}</i
+      >{{ t('projects.installation') }}
     </span>
   </div>
 </template>
@@ -67,6 +81,7 @@ i {
   background: var(--accent);
   border-color: transparent;
 }
+.steps > span[aria-current]::before,
 .complete > span + span::before {
   background-size: 100% 100%;
 }
@@ -84,7 +99,7 @@ i {
   stroke-dasharray: 24;
   animation: check 200ms 65ms ease-out backwards;
 }
-.entering > span + span::before {
+.entering > span[aria-current]::before {
   animation: connect 160ms 150ms ease backwards;
 }
 .entering [aria-current] i {
@@ -133,13 +148,24 @@ i {
     color: var(--muted);
   }
 }
-@media (max-width: 380px) {
+@media (max-width: 450px), (min-width: 661px) and (max-width: 840px) {
   .steps {
     font-size: 13px;
-    gap: 7px;
+    justify-content: space-between;
+    gap: 2px;
+  }
+  .steps > span {
+    gap: 3px;
+  }
+  i {
+    width: 21px;
+    height: 21px;
+  }
+  svg {
+    width: 17px;
   }
   .steps > span + span::before {
-    width: 12px;
+    width: 6px;
     margin: 0;
   }
 }
