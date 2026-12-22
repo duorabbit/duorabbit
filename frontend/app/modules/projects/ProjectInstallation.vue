@@ -7,6 +7,7 @@ import { t, preciseTime } from '~/shared/i18n'
 import { AppButton } from '~/shared/ui'
 import SetupLayout from '~/shared/ui/SetupLayout.vue'
 import SetupSteps from '~/shared/ui/SetupSteps.vue'
+import TrackingDiagnostics from './TrackingDiagnostics.vue'
 import TrackingScript from './TrackingScript.vue'
 import { useProject } from './queries'
 import { rememberProject } from './selection'
@@ -15,7 +16,7 @@ const props = defineProps<{ id: string; first: boolean; masked: boolean; repeat?
 const emit = defineEmits<{ close: [] }>()
 const { data: project, missing } = useProject(props.id)
 const router = useRouter()
-const { since, received, view, failed } = useVerification(
+const { since, received, view, failed, delayed, retry, paused } = useVerification(
   props.id,
   () =>
     !props.masked &&
@@ -97,11 +98,20 @@ onMounted(() => {
         <strong class="block">{{ view.host }}</strong>
         <time :datetime="view.time">{{ preciseTime(view.time, zone) }} {{ zone }}</time>
       </p>
-      <p v-if="failed" role="alert">{{ t('projects.historyError') }}</p>
+      <TrackingDiagnostics v-if="delayed && !failed" />
+      <div v-if="failed" class="flex flex-wrap items-center gap-2">
+        <p role="alert">
+          {{ paused ? t('projects.verificationPaused') : t('projects.verificationError') }}
+        </p>
+        <AppButton variant="secondary" :disabled="paused" @click="retry">{{
+          t('common.retry')
+        }}</AppButton>
+      </div>
       <p v-else-if="!since">{{ t('projects.preparing') }}</p>
       <p v-else-if="!received">{{ t('projects.waiting') }}</p>
-      <p v-if="since && published && !received" class="mt-2">
-        {{ t('projects.visitInstructions') }}
+      <p v-if="since && !failed && !received" class="mt-2">
+        <span v-if="published">{{ t('projects.visitInstructions') }} </span>
+        {{ t('projects.reloadSite') }}
       </p>
     </section>
     <AppButton class="mt-3 w-full" variant="secondary" @click="emit('close')">{{
