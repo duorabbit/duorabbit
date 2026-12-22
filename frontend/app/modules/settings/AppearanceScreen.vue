@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { IconCheck } from '@tabler/icons-vue'
-import { t, formatNumber, dateRangeParts, formatPercent } from '~/shared/i18n'
+import { IconCheck, IconRestore } from '@tabler/icons-vue'
+import { t } from '~/shared/i18n'
 import TypographySettings from './TypographySettings.vue'
 import {
   useAppearance,
@@ -14,212 +14,188 @@ import LayoutOption from './LayoutOption.vue'
 import PersonalSettings from './PersonalSettings.vue'
 defineProps<{ returnTo: string }>()
 const store = useAppearance()
-const dates = dateRangeParts(Date.UTC(2026, 11, 1), Date.UTC(2026, 11, 7))
 </script>
 <template>
   <PersonalSettings :return-to="returnTo">
     <h1>{{ t('settings.appearance') }}</h1>
-    <p class="mt-2">{{ t('settings.local') }}</p>
+    <p class="mt-2 text-(--muted) text-[13px]">{{ t('settings.local') }}</p>
     <div class="studio">
-      <div>
-        <fieldset>
-          <legend>{{ t('settings.theme') }}</legend>
-          <div class="grid grid-cols-3 gap-1">
-            <label v-for="theme in themes" :key="theme">
-              <input
-                type="radio"
-                name="theme"
-                class="absolute inset-0 cursor-pointer opacity-0"
-                :checked="theme === store.choice"
-                @change="store.select(theme)"
-              />
-              <span class="mini" :class="theme"></span>
-              <span class="flex items-center gap-1"
-                ><IconCheck v-if="theme === store.choice" aria-hidden="true" />{{
-                  t(`settings.${theme}`)
-                }}</span
-              >
-            </label>
-          </div>
-        </fieldset>
-        <fieldset class="my-6">
-          <legend>{{ t('settings.accent') }}</legend>
-          <div class="flex flex-wrap gap-1">
-            <label v-for="accent in accents" :key="accent" :title="t(`settings.${accent}`)">
-              <input
-                type="radio"
-                name="accent"
-                class="absolute inset-0 cursor-pointer opacity-0"
-                :aria-label="t(`settings.${accent}`)"
-                :checked="accent === store.accent"
-                @change="store.setAccent(accent)"
-              />
-              <span class="tone" :class="`accent-${accent}`"
-                ><IconCheck v-if="accent === store.accent" aria-hidden="true"
-              /></span>
-            </label>
-          </div>
-          <p class="mt-2">{{ t(`settings.${store.accent}`) }}</p>
-        </fieldset>
-        <TypographySettings />
-        <LayoutOption
-          name="sidebar"
-          :options="sidebarOptions"
-          :selected="store.sidebar"
-          @select="store.setSidebar"
-        />
-        <LayoutOption
-          name="density"
-          :options="densityOptions"
-          :selected="store.density"
-          @select="store.setDensity"
-        />
-        <LayoutOption
-          name="motion"
-          :options="motionOptions"
-          :selected="store.motion"
-          @select="store.setMotion"
-        />
-        <button class="border border-(--line)" @click="store.reset">
-          {{ t('settings.reset') }}
-        </button>
-      </div>
-      <figure>
-        <figcaption class="flex justify-between items-center">
-          <h2>{{ t('settings.preview') }}</h2>
-          <span>{{ t('settings.sample') }}</span>
-        </figcaption>
-        <div class="example">
-          <p class="flex flex-wrap justify-between gap-1">
-            <span>{{ t('settings.visitors') }}</span>
-            <span
-              ><span
-                v-for="(part, index) in dates"
-                :key="index"
-                :class="{ numeric: part.type === 'day' }"
-                >{{ part.value }}</span
-              ></span
-            >
-          </p>
-          <strong class="text-3xl">{{ formatNumber(24863) }}</strong>
-          <svg viewBox="0 0 300 90" class="my-4 w-full" aria-hidden="true">
-            <path d="M0 20H300M0 45H300M0 70H300" stroke="var(--line)" />
-            <path
-              d="M0 70L25 55 50 62 75 35 100 42 125 26 150 48 175 38 200 44 225 17 250 28 275 22 300 6"
-              stroke="var(--accent)"
-              stroke-width="3"
-              fill="none"
+      <fieldset>
+        <legend class="sr-only">{{ t('settings.theme') }}</legend>
+        <div class="grid grid-cols-3 gap-3 mb-2">
+          <label v-for="theme in themes" :key="theme">
+            <input
+              type="radio"
+              name="theme"
+              class="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+              :checked="theme === store.choice"
+              @change="store.select(theme)"
             />
-          </svg>
-          <div
-            v-for="(count, key) in { google: 9050, direct: 6286, github: 2117, social: 1382 }"
-            :key="key"
-            class="flex justify-between gap-3 py-[var(--preview-padding,8px)] border-t border-(--line)"
-          >
-            <span>{{ t(`settings.${key}`) }}</span><b>{{ formatNumber(count) }}</b>
-          </div>
-          <div
-            class="flex justify-between gap-3 py-[var(--preview-padding,8px)] border-t border-(--line)"
-          >
-            <span>{{ t('settings.bounce') }}</span><b>{{ formatPercent(0.382) }}</b>
-          </div>
+            <span class="mini" aria-hidden="true">
+              <svg
+                v-for="palette in theme === 'system' ? ['light', 'dark'] : [theme]"
+                :key="palette"
+                :style="{ colorScheme: palette }"
+                viewBox="0 0 170 67"
+                preserveAspectRatio="none"
+              >
+                <rect width="170" height="67" fill="var(--field)" />
+                <rect
+                  x="11"
+                  y="9"
+                  width="166"
+                  height="65"
+                  rx="6"
+                  fill="var(--surface)"
+                  stroke="var(--line)"
+                />
+                <path d="M50 9V67M60 40H160M60 55H160" stroke="var(--line)" />
+                <rect x="18" y="18" width="25" height="5" rx="2" fill="var(--accent)" />
+                <path
+                  d="M19 32H40M19 41H35M19 50H41M61 21H89"
+                  stroke="var(--muted)"
+                  opacity=".35"
+                  stroke-width="3"
+                  stroke-linecap="round"
+                />
+                <path
+                  d="M60 54L71 46 80 49 96 33 109 41 122 29 134 34 147 21 160 16V61H60Z"
+                  fill="var(--accent)"
+                  opacity=".12"
+                />
+                <path
+                  d="M60 54L71 46 80 49 96 33 109 41 122 29 134 34 147 21 160 16"
+                  fill="none"
+                  stroke="var(--accent)"
+                  stroke-width="2.5"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </span>
+            <span class="flex items-center gap-1"
+              ><IconCheck v-if="theme === store.choice" aria-hidden="true" />{{
+                t(`settings.${theme}`)
+              }}</span
+            >
+          </label>
         </div>
-      </figure>
+      </fieldset>
+      <div class="setting-row" role="group" aria-labelledby="accent">
+        <span id="accent">{{ t('settings.accent') }}</span>
+        <div class="swatches flex flex-wrap">
+          <label v-for="accent in accents" :key="accent" :title="t(`settings.${accent}`)">
+            <input
+              type="radio"
+              name="accent"
+              class="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+              :aria-label="t(`settings.${accent}`)"
+              :checked="accent === store.accent"
+              @change="store.setAccent(accent)"
+            />
+            <span class="tone" :class="`accent-${accent}`"
+              ><IconCheck v-if="accent === store.accent" aria-hidden="true"
+            /></span>
+          </label>
+        </div>
+      </div>
+      <TypographySettings />
+      <LayoutOption
+        name="sidebar"
+        :options="sidebarOptions"
+        :selected="store.sidebar"
+        @select="store.setSidebar"
+      />
+      <LayoutOption
+        name="density"
+        :options="densityOptions"
+        :selected="store.density"
+        @select="store.setDensity"
+      />
+      <LayoutOption
+        name="motion"
+        :options="motionOptions"
+        :selected="store.motion"
+        @select="store.setMotion"
+      />
+      <button type="button" class="mt-4 border border-(--line) text-sm" @click="store.reset">
+        <IconRestore aria-hidden="true" />{{ t('settings.reset') }}
+      </button>
     </div>
   </PersonalSettings>
 </template>
 <style scoped>
-legend {
-  font-weight: 600;
-  margin-bottom: 10px;
-}
 label {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
   cursor: pointer;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  min-height: 44px;
-  min-width: 44px;
-  padding: 5px;
-  position: relative;
 }
 label:has(:checked) {
-  border-color: var(--focus);
-  background: color-mix(in srgb, var(--accent) 7%, transparent);
+  color: var(--text);
+  font-weight: 600;
 }
 label:has(:focus-visible) {
   outline: 2px solid var(--focus);
-  outline-offset: 2px;
+  outline-offset: 4px;
+  border-radius: 9px;
 }
 .mini {
-  height: 44px;
+  pointer-events: none;
   width: 100%;
-  border-radius: 5px;
+  height: 67px;
+  position: relative;
+  overflow: hidden;
+  border-radius: 9px;
   border: 1px solid var(--line);
-  background: linear-gradient(90deg, #eceef1 25%, white 25%);
 }
-.dark {
-  background: linear-gradient(90deg, #34363c 25%, #191a20 25%);
+.mini svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
 }
-.system {
-  background: linear-gradient(115deg, #fff 50%, #191a20 50%);
+.mini svg + svg {
+  clip-path: polygon(66% 0, 100% 0, 100% 100%, 34% 100%);
 }
-.mini::before {
-  content: '';
-  display: block;
-  margin: 10px 0 0 33%;
-  width: 48%;
-  height: 5px;
-  border-radius: 4px;
-  background: var(--accent);
-  box-shadow: 0 10px #9297a5;
+.swatches label {
+  width: 44px;
+  height: 44px;
+}
+label:hover :is(.mini, .tone) {
+  box-shadow: 0 0 0 2px var(--line);
+}
+:checked + :is(.mini, .tone) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .tone {
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
   background: var(--accent);
   color: var(--on-accent);
 }
 
 .studio {
+  margin-top: 20px;
+  max-width: 600px;
+}
+.studio :deep(.setting-row) {
   display: flex;
-  flex-direction: column-reverse;
-  gap: var(--section-gap, 28px);
-  margin-top: var(--section-gap, 28px);
-}
-.example {
-  padding: 20px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--field);
-  margin-top: 14px;
-  font-family: var(--chart-labels);
-}
-.example :is(strong, b, .numeric) {
-  white-space: nowrap;
-  font-family: var(--chart-numbers);
-  font-variant-numeric: tabular-nums lining-nums;
-}
-p,
-figcaption span {
-  color: var(--muted);
-}
-@media (min-width: 920px) {
-  .studio {
-    display: grid;
-    grid-template-columns: 0.85fr 1.15fr;
-    align-items: start;
-  }
-  figure {
-    position: sticky;
-    top: 30px;
-  }
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  border-bottom: 1px solid var(--line);
+  padding: var(--settings-padding, 8px) 0;
+  font-size: 14px;
+  font-weight: 550;
 }
 </style>
