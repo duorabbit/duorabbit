@@ -172,25 +172,37 @@ test('Settings keeps navigation and dismissal visible while the form scrolls', a
   }
 })
 
-test('the focused password and validation stay above the phone keyboard', async ({ page }) => {
-  await page.setViewportSize({ width: 320, height: 640 })
-  await page.goto('/settings/account')
-  const submit = await fillPasswords(page, 'different')
-  const repeat = page.getByLabel('Repeat new password')
-  await page.evaluate(() => {
-    const viewport = window.visualViewport
-    if (!viewport) throw new Error('Missing visual viewport')
-    Object.defineProperty(viewport, 'height', { value: 260 })
-    viewport.dispatchEvent(new Event('resize'))
+for (const width of [320, 768]) {
+  test(`the focused password and validation stay above the keyboard at ${String(width)}px`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.setViewportSize({ width, height: 640 })
+    await page.goto('/settings/account')
+    const submit = await fillPasswords(page, 'different')
+    const repeat = page.getByLabel('Repeat new password')
+    await page.evaluate(() => {
+      const viewport = window.visualViewport
+      if (!viewport) throw new Error('Missing visual viewport')
+      Object.defineProperty(viewport, 'height', { value: 260 })
+      Object.defineProperty(viewport, 'offsetTop', { value: 40 })
+      viewport.dispatchEvent(new Event('resize'))
+    })
+    const dialog = page.getByRole('dialog', { name: 'Settings' })
+    await expect
+      .poll(async () => dialog.boundingBox())
+      .toMatchObject(width === 320 ? { y: 40, height: 260 } : { y: 59.5, height: 221 })
+    await expect
+      .poll(async () => repeat.evaluate((el) => el.getBoundingClientRect().bottom))
+      .toBeLessThanOrEqual(300)
+    await submit.click()
+    const alert = page.getByRole('alert')
+    await expect(alert).toHaveText('Passwords do not match.')
+    await expect
+      .poll(async () => alert.evaluate((el) => el.getBoundingClientRect().bottom))
+      .toBeLessThanOrEqual(300)
   })
-  await expect.poll(async () => (await repeat.boundingBox())?.y).toBeLessThan(216)
-  await submit.click()
-  const alert = page.getByRole('alert')
-  await expect(alert).toHaveText('Passwords do not match.')
-  await expect
-    .poll(async () => alert.evaluate((el) => el.getBoundingClientRect().bottom))
-    .toBeLessThanOrEqual(260)
-})
+}
 
 test('Settings traps focus and dismisses with Escape or the backdrop', async ({ page }) => {
   await page.goto('/projects/new')

@@ -15,6 +15,7 @@ watchEffect((onCleanup) => {
   function positionSheet() {
     if (!viewport) return
     viewportStyle.value = {
+      '--visible-top': String(viewport.offsetTop) + 'px',
       '--visible-height': String(viewport.height) + 'px',
       '--covered':
         String(Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)) + 'px',
@@ -123,7 +124,10 @@ watchEffect((onCleanup) => {
   grid-template-columns: 195px minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   width: min(820px, 100% - 48px);
-  height: min(680px, 85dvh);
+  @media (min-width: 768px) {
+    top: calc(var(--visible-top, 0px) + var(--visible-height, 100dvh) / 2);
+    height: min(680px, var(--visible-height, 100dvh) * 0.85);
+  }
   overflow: hidden;
   padding: 0;
   border-radius: 20px;

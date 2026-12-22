@@ -219,6 +219,9 @@ watchPostEffect(() => {
 
 :root {
   color-scheme: light dark;
+}
+:root,
+.theme-preview {
   --surface: light-dark(#fff, #17181c);
   --text: light-dark(#1b1e23, #f7f7fa);
 
@@ -231,6 +234,7 @@ watchPostEffect(() => {
   --face: 'Geist Variable', sans-serif;
 }
 :root,
+.theme-preview,
 .tone {
   --accent: light-dark(#007974, #48dfc5);
   --on-accent: light-dark(white, #0f201e);
@@ -253,10 +257,12 @@ watchPostEffect(() => {
 .accent-mono {
   --accent: light-dark(#222326, #f6f6f8);
 }
-:root[data-theme='dark'] {
+:root[data-theme='dark'],
+.preview-dark {
   color-scheme: dark;
 }
-:root[data-theme='light'] {
+:root[data-theme='light'],
+.preview-light {
   color-scheme: light;
 }
 body {

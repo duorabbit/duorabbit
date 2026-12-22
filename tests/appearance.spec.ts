@@ -132,3 +132,31 @@ test.describe('touch controls', () => {
     await expect(accents.last()).toBeChecked()
   })
 })
+
+test('theme thumbnails show their own palettes in both system modes', async ({ page }) => {
+  await page.goto('/settings/appearance')
+  const theme = page.getByRole('group', { name: 'Theme' })
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
+    for (const name of ['Light', 'Dark', 'System']) {
+      const png = await theme.getByRole('radio', { name }).screenshot({ animations: 'disabled' })
+      const samples = await page.evaluate(async (base64) => {
+        const image = new Image()
+        image.src = 'data:image/png;base64,' + base64
+        await image.decode()
+        const context = document.createElement('canvas').getContext('2d')
+        if (!context) throw new Error('Canvas unavailable')
+        context.drawImage(image, 0, 0)
+        const palette = (x: number, y: number) => {
+          const [red = 0] = context.getImageData(image.width * x, y, 1, 1).data
+          return red > 128 ? 'Light' : 'Dark'
+        }
+        // The diagonal crosses the midpoint between the top and bottom rows.
+        return [palette(0.2, 15), palette(0.5, 15), palette(0.5, 57), palette(0.8, 15)]
+      }, png.toString('base64'))
+      expect(samples, colorScheme + ' mode, ' + name).toEqual(
+        name === 'System' ? ['Light', 'Light', 'Dark', 'Dark'] : [name, name, name, name],
+      )
+    }
+  }
+})

@@ -32,7 +32,8 @@ const store = useAppearance()
               <svg
                 v-for="palette in theme === 'system' ? ['light', 'dark'] : [theme]"
                 :key="palette"
-                :style="{ colorScheme: palette }"
+                class="theme-preview"
+                :class="[`accent-${store.accent}`, `preview-${palette}`]"
                 viewBox="0 0 170 67"
                 preserveAspectRatio="none"
               >
