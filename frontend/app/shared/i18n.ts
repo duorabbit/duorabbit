@@ -86,6 +86,12 @@ export function accountError(code: unknown) {
   switch (code) {
     case 'invalid_email':
       return t('errors.invalidEmail')
+    case 'same_password':
+      return t('errors.samePassword')
+    case 'wrong_password':
+      return t('errors.wrongPassword')
+    case 'too_many_attempts':
+      return t('errors.tooManyAttempts')
     case 'invalid_password':
       return t('errors.invalidPassword')
     case 'weak_password':

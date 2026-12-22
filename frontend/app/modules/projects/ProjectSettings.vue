@@ -166,7 +166,11 @@ function leave() {
 }
 defineExpose({ leave, dirty })
 const removeGuard = router.beforeEach((to) => {
-  if (to.name === 'settings-appearance' || (to.name === 'projects' && to.params.id === props.id))
+  if (
+    to.name === 'settings-appearance' ||
+    to.name === 'settings-account' ||
+    (to.name === 'projects' && to.params.id === props.id)
+  )
     return true
   return leave()
 })

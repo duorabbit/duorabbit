@@ -7,6 +7,7 @@ import {
   IconChevronRight,
   IconPalette,
   IconLogout,
+  IconUser,
   IconSettings,
 } from '@tabler/icons-vue'
 import { AppDialog } from '~/shared/ui'
@@ -161,6 +162,12 @@ onUnmounted(() => {
         </button>
       </div>
       <hr />
+      <NuxtLink
+        class="flex min-h-11 items-center gap-2 rounded-lg px-3 font-medium hover:bg-(--field)"
+        to="/settings/account"
+        @click="open = false"
+        ><IconUser aria-hidden="true" />{{ t('settings.account') }}</NuxtLink
+      >
       <NuxtLink
         class="flex min-h-11 items-center gap-2 rounded-lg px-3 font-medium hover:bg-(--field)"
         to="/settings/appearance"

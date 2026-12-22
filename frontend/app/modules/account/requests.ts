@@ -41,3 +41,13 @@ export async function logout(signal: AbortSignal) {
   )
   if (response.status !== 204) throw new ApiError('unknown', response.status)
 }
+
+export async function changePassword(
+  body: components['schemas']['PasswordChange'],
+  signal: AbortSignal,
+) {
+  const { response } = await request(signal, (api, attempt) =>
+    api.POST('/api/password', { body, signal: attempt, cache: 'no-store' }),
+  )
+  if (response.status !== 204) throw new ApiError('unknown', response.status)
+}

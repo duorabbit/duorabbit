@@ -176,3 +176,48 @@ test('the owner can create a first project without leaving setup', async ({ page
   await expect(page.getByLabel('Description')).toHaveValue('')
   await expect(page.getByLabel('Project name')).toHaveValue('Orchard')
 })
+
+test('changing the password replaces this session and ends the other browser session', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const email = 'owner@example.org'
+  const old = 'vivid birch spindle lunar otter'
+  const fresh = 'distant olive prism winter anchor'
+  await page.goto('/')
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password', { exact: true }).fill(old)
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(page).toHaveURL(/\/projects\/new$/)
+  const other = await browser.newContext({ baseURL })
+  try {
+    const second = await other.newPage()
+    await second.goto('/settings/account')
+    const login = async (password: string) => {
+      await second.getByLabel('Email').fill(email)
+      await second.getByLabel('Password', { exact: true }).fill(password)
+      await second.getByRole('button', { name: 'Sign in' }).click()
+    }
+    await expect(second).toHaveURL(/\/login\?returnTo=/)
+    await login(old)
+    await expect(second).toHaveURL(/\/settings\/account$/)
+    await page.getByRole('button', { name: 'Profile' }).click()
+    await page.getByRole('link', { name: 'Account' }).click()
+    await page.getByLabel('Current password').fill(old)
+    await page.getByLabel('New password', { exact: true }).fill(fresh)
+    await page.getByLabel('Repeat new password').fill(fresh)
+    await page.getByRole('button', { name: 'Change password' }).click()
+    await expect(page.getByText('Password changed.')).toBeVisible()
+    await page.reload()
+    await expect(page.getByRole('heading', { name: 'Security' })).toBeVisible()
+    await second.getByRole('link', { name: 'Back to app' }).click()
+    await expect(second).toHaveURL(/\/login$/)
+    await login(old)
+    await expect(second.getByText('Incorrect email or password.')).toBeVisible()
+    await login(fresh)
+    await expect(second.getByText('No projects yet')).toBeVisible()
+  } finally {
+    await other.close()
+  }
+})
