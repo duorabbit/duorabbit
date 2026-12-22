@@ -6,6 +6,7 @@ import type { GeneralControls, TrackingControls } from './project'
 import GeneralFields from './GeneralFields.vue'
 import { AppButton, AppDialog } from '~/shared/ui'
 import { useTrash } from './trash'
+import TrackingScript from './TrackingScript.vue'
 import TrackingFields from './TrackingFields.vue'
 import PictureEditor from './PictureEditor.vue'
 import { rememberProject } from './selection'
@@ -297,6 +298,10 @@ onActivated(() => {
             </template>
           </div>
         </form>
+      </section>
+      <section aria-labelledby="tracking-script" class="mt-5 rounded-xl border border-(--line) p-5">
+        <h2 id="tracking-script">{{ t('projects.script') }}</h2>
+        <TrackingScript :key="project.id" :project="project" />
       </section>
       <section class="mt-5 rounded-xl border border-(--line) p-5">
         <h2>{{ t('projects.danger') }}</h2>

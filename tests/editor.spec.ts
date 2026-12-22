@@ -262,6 +262,8 @@ test('switching project IDs waits for discard and never transfers a draft', asyn
   await page.route('/api/projects/' + other.id, (route) => route.fulfill({ json: other }))
   await page.goto(path)
   const name = page.getByLabel('Project name')
+  const tag = page.getByRole('region', { name: 'Tracking script' }).getByRole('code')
+  await expect(tag).toContainText(`data-project="${project.id}"`)
   await name.fill('Private')
   await page.getByRole('button', { name: /Switch project/ }).click()
   const search = page.getByRole('searchbox')
@@ -273,6 +275,7 @@ test('switching project IDs waits for discard and never transfers a draft', asyn
   await dialog.getByRole('button', { name: 'Discard' }).click()
   await expect(page).toHaveURL('/projects/' + other.id + '/settings')
   await expect(name).toHaveValue('Garden')
+  await expect(tag).toContainText(`data-project="${other.id}"`)
   await expect(page.getByText('Unsaved changes')).toHaveCount(0)
 })
 
@@ -487,4 +490,81 @@ test('domain controls in editor', async ({ page }) => {
   await page.getByRole('button', { name: 'Remove example.org' }).click()
   await page.getByText('Allow all domains', { exact: true }).click()
   await exerciseDomains(page)
+})
+test('copy the tracking script with the keyboard without changing a draft', async ({ page }) => {
+  await page.addInitScript(() => {
+    let clipboard = ''
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText(text: string) {
+          clipboard = text
+          return Promise.resolve()
+        },
+        readText: () => Promise.resolve(clipboard),
+      },
+    })
+  })
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.goto(path)
+  const name = page.getByLabel('Project name')
+  await name.fill('Pear')
+  const script = page.getByRole('region', { name: 'Tracking script' })
+  const tag = `<script
+  defer
+  src="${new URL(page.url()).origin}/script.js"
+  data-project="z3v5x2mq7tbz"
+  referrerpolicy="no-referrer"
+></script>`
+  await expect(script).toContainText('Orchard')
+  expect(await script.getByRole('code').textContent()).toBe(tag)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  await script.getByRole('button', { name: 'Copy script' }).press('Enter')
+  await expect(script.getByRole('status')).toHaveText('Copied')
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(tag)
+  await expect(name).toHaveValue('Pear')
+  await expect(page.getByRole('button', { name: 'Save changes' })).toBeVisible()
+})
+test('the tracking script stays selectable when the clipboard refuses the write', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: () => Promise.reject(new DOMException('Denied', 'NotAllowedError')) },
+    })
+  })
+  await page.goto(path)
+  const script = page.getByRole('region', { name: 'Tracking script' })
+  await script.getByRole('button', { name: 'Copy script' }).click()
+  await expect(script.getByRole('status')).toHaveText('Select and copy the script manually.')
+  expect(await page.evaluate(() => window.getSelection()?.toString())).toBe(
+    await script.getByRole('code').textContent(),
+  )
+})
+test('warn when visitors may not reach the tracking script', async ({ page, baseURL }) => {
+  await page.route('**/*', async (route) => {
+    if (route.request().method() !== 'GET') return route.abort()
+    const { pathname, search } = new URL(route.request().url())
+    if (pathname === '/api/setup') return route.fulfill({ json: { needed: false } })
+    if (pathname === '/api/me') return route.fulfill({ json: { email: 'owner@example.org' } })
+    if (pathname === '/api/projects') return route.fulfill({ json: [project] })
+    if (pathname === endpoint) return route.fulfill({ json: project })
+    if (pathname.startsWith('/api/')) return route.abort()
+    const response = await route.fetch({ url: new URL(pathname + search, baseURL).href })
+    await route.fulfill({ response })
+  })
+  const script = page.getByRole('region', { name: 'Tracking script' })
+  const warning = script.getByText(/Visitors.*HTTPS/)
+  for (const origin of [
+    'http://analytics.example.org',
+    'https://localhost',
+    'https://192.168.1.12',
+    'https://[fd00::1]',
+  ]) {
+    await page.goto(origin + path)
+    await expect(warning).toBeVisible()
+    await expect(script.getByRole('button', { name: 'Copy script' })).toBeEnabled()
+  }
+  await page.goto('https://analytics.example.org' + path)
+  await expect(script).toBeVisible()
+  await expect(warning).toHaveCount(0)
 })
