@@ -632,9 +632,9 @@ func TestEventThatLosesTheLastPlaceInTheBufferToAnotherIsRefusedAndCountsLater(t
 	})
 }
 
-func renameTable(t *testing.T, duckdb *sql.DB, from, to string) {
+func renameTable(t *testing.T, db *sql.DB, from, to string) {
 	t.Helper()
-	if _, err := duckdb.ExecContext(t.Context(), "ALTER TABLE "+from+" RENAME TO "+to); err != nil {
+	if _, err := db.ExecContext(t.Context(), "ALTER TABLE "+from+" RENAME TO "+to); err != nil {
 		t.Fatal(err)
 	}
 }

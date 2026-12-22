@@ -41,7 +41,9 @@ const (
 
 	clientBurst = 300 // events that a project takes from one client at once, and then one a second
 
-	idMemory = 10 * time.Minute // for which an event with the id of one that was taken is a duplicate
+	// For which an event with the id of one that was taken is a duplicate: longer than the 5 minutes in which the
+	// tracker sends a view again.
+	idMemory = 10 * time.Minute
 )
 
 var (
@@ -140,7 +142,7 @@ func (s *Service) Accept(
 	}
 	// Before the bots and the limits, so that a refusal tells nothing about them and does not use up the limits.
 	s.mu.Lock()
-	full := s.isFull()
+	full := s.refuseIfFull()
 	s.mu.Unlock()
 	if full {
 		return ErrOverloaded
@@ -179,7 +181,7 @@ func (s *Service) Accept(
 		device:      deviceOf(agent),
 	}
 	s.mu.Lock()
-	if s.isFull() { // another event may have taken the last place meanwhile
+	if s.refuseIfFull() { // another event may have taken the last place meanwhile
 		s.mu.Unlock()
 		return ErrOverloaded
 	}
@@ -200,8 +202,8 @@ func (s *Service) Accept(
 	return nil
 }
 
-// isFull reports whether an event finds no room, and counts it as discarded then. Call it with mu locked.
-func (s *Service) isFull() bool {
+// refuseIfFull reports whether an event finds no room, and counts it as discarded then. Call it with mu locked.
+func (s *Service) refuseIfFull() bool {
 	if s.writing+len(s.buffer) < maxBuffer {
 		return false
 	}

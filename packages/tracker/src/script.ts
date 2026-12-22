@@ -45,6 +45,7 @@ if (script && project && !navigator.webdriver && !ignored()) {
     const attempt = () => {
       clearTimeout(timer)
       waiting.delete(attempt)
+      // Well within the 10 minutes for which the server knows the id: a later copy would count again.
       if (Date.now() - start > 300_000) return
       fetch(endpoint, {
         method: 'POST',
@@ -54,9 +55,11 @@ if (script && project && !navigator.webdriver && !ignored()) {
         credentials: 'omit',
         // The body has what the server may keep, and a Referer would carry the rest of the address to it and its proxies.
         referrerPolicy: 'no-referrer',
-      }).then(({ status }) => {
-        if (status >= 500) wait()
-      }, wait)
+      })
+        .then(({ status }) => {
+          if (status >= 500) wait()
+        })
+        .catch(wait)
     }
     const wait = () => {
       const pause = pauses.shift()

@@ -117,17 +117,11 @@ func TestEventThatFailedCountsWhenItIsSentAgain(t *testing.T) {
 		request, data := startWithStorage(t, io.Discard, defaultRetention, defaultEventLimit)
 		session := sessionOf(request("POST", "/api/setup", setupFor, nil))
 		id := createInMemory(t, request, session, "UTC")
-		rename := func(from, to string) {
-			t.Helper()
-			if _, err := data.sqlite.ExecContext(t.Context(), "ALTER TABLE "+from+" RENAME TO "+to); err != nil {
-				t.Fatal(err)
-			}
-		}
 
-		rename("salts", "away")
+		renameTable(t, data.sqlite, "salts", "away")
 		wantReply(t, request("POST", "/api/event", attempt(id, "0.1"), asScript()),
 			http.StatusInternalServerError, `{"code":"internal_error"}`)
-		rename("away", "salts")
+		renameTable(t, data.sqlite, "away", "salts")
 		for range 2 {
 			wantAccepted(t, request("POST", "/api/event", attempt(id, "0.1"), asScript()))
 		}
