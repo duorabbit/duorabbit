@@ -58,6 +58,8 @@ async function askDelete() {
 }
 watchEffect(() => {
   if (
+    !props.masked &&
+    router.currentRoute.value.params.id === props.id &&
     project.value &&
     !project.value.delete_at &&
     !errorKey.value &&

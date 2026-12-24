@@ -3,6 +3,7 @@ import { loadRouteLocation } from 'vue-router'
 import { setupTransition } from '~/shared/ui/setupTransition'
 import { useAccess } from '~/modules/account'
 import {
+  useProjectVisits,
   clearProjectSelection,
   useProjectUpdates,
   provideTrackingDeadlines,
@@ -31,6 +32,7 @@ const { access, masked, session, retry, online, error } = useAccess(
   () => {
     onboarding.value = route.value.name === 'setup'
   },
+  clearProjectSelection,
 )
 const bridge = useTemplateRef<HTMLElement>('bridge')
 provide(
@@ -42,6 +44,7 @@ watch(onboarding, (active) => {
 })
 provideTrackingDeadlines(session)
 useProjectUpdates()
+useProjectVisits()
 watch(
   access,
   (current, previous) => {

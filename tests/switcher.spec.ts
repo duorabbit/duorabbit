@@ -12,11 +12,11 @@ const site = (i: number) => ({
   has_picture: false,
 })
 const sites = Array.from({ length: 50 }, (_, i) => site(i))
-test.beforeEach(async ({ page }) => {
-  await page.route('/api/setup', (route) => route.fulfill({ json: { needed: false } }))
-  await page.route('/api/me', (route) => route.fulfill({ json: { email: 'owner@example.org' } }))
-  await page.route('/api/projects', (route) => route.fulfill({ json: sites }))
-  await page.route('/api/projects/*', (route) =>
+test.beforeEach(async ({ context }) => {
+  await context.route('/api/setup', (route) => route.fulfill({ json: { needed: false } }))
+  await context.route('/api/me', (route) => route.fulfill({ json: { email: 'owner@example.org' } }))
+  await context.route('/api/projects', (route) => route.fulfill({ json: sites }))
+  await context.route('/api/projects/*', (route) =>
     route.fulfill({ json: sites.find((site) => route.request().url().endsWith(site.id)) }),
   )
 })
@@ -46,14 +46,22 @@ test('the palette keeps the five most recent active visits and follows keyboard 
 }) => {
   await page.setViewportSize({ width: 320, height: 568 })
   await page.emulateMedia({ colorScheme: 'dark' })
-  for (const i of [2, 3, 4, 5, 6, 7]) {
+  for (const i of [2, 20, 4, 5, 6, 7]) {
     await page.goto('/projects/' + site(i).id + '/settings')
     await expect(page.getByRole('heading', { name: 'Site ' + String(i) })).toBeVisible()
   }
   await page.keyboard.press('Control+k')
   const menu = page.getByRole('dialog')
   await expect(menu.getByRole('button', { name: /Site/ })).toHaveCount(5, { timeout: 1500 })
-  await expect(menu.getByText('Site 2', { exact: true })).toHaveCount(0)
+  await expect(menu.getByRole('button', { name: /\bSite 2\b/ })).toHaveCount(0)
+  for (const [index, id] of [7, 6, 5, 4, 20].entries()) {
+    await expect(menu.getByRole('button', { name: /Site/ }).nth(index)).toHaveAccessibleName(
+      new RegExp('\\bSite ' + String(id) + '\\b'),
+    )
+  }
+  expect(await page.evaluate(() => localStorage.getItem('recentProjects'))).toBe(
+    JSON.stringify([7, 6, 5, 4, 20].map((id) => site(id).id)),
+  )
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')
@@ -94,6 +102,7 @@ test('access masking closes private search and Appearance leaves the shortcut in
     window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
   })
   await expect(menu).toHaveCount(0)
+  await expect(page.locator('body')).toBeFocused()
   await page.keyboard.press('Control+k')
   await expect(menu).toHaveCount(0)
   await page.evaluate(() => {
@@ -296,4 +305,240 @@ test('leaving Appearance after a reload returns to the remembered project', asyn
   await page.goto('/settings/appearance')
   await page.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(page).toHaveURL(path)
+})
+const settingsPath = (i: number) => '/projects/' + site(i).id + '/settings'
+
+test('a slow opening cannot replace a later choice in another tab', async ({ page, context }) => {
+  const release = Promise.withResolvers<undefined>()
+  const endpoint = '/api/projects/' + site(2).id
+  await page.route(endpoint, async (route) => {
+    await release.promise
+    await route.fulfill({ json: site(2) })
+  })
+  const pending = page.waitForRequest(endpoint)
+  await page.goto(settingsPath(2))
+  await pending
+  const other = await context.newPage()
+  await other.goto(settingsPath(3))
+  await expect(other.getByLabel('Project name')).toHaveValue('Site 3')
+  await other.close()
+  release.resolve(undefined)
+  await expect(page.getByLabel('Project name')).toHaveValue('Site 2')
+  await page.goto('/')
+  await expect(page).toHaveURL(settingsPath(3))
+})
+
+for (const blocked of [false, true]) {
+  test(`password change forgets private choices with ${blocked ? 'read-only' : 'writable'} storage`, async ({
+    page,
+    context,
+  }) => {
+    await page.goto(settingsPath(2))
+    await expect(page.getByLabel('Project name')).toHaveValue('Site 2')
+    const other = await context.newPage()
+    await other.goto('/projects')
+    await other.getByRole('button', { name: 'Switch project' }).click()
+    await other.getByRole('dialog').getByRole('searchbox').fill('private')
+    if (blocked) {
+      for (const tab of [page, other])
+        await tab.evaluate(() => {
+          Storage.prototype.setItem = Storage.prototype.removeItem = () => {
+            throw new Error('Blocked')
+          }
+        })
+    }
+    await page.route('/api/password', (route) => route.fulfill({ status: 204 }))
+    await page.getByRole('button', { name: 'Profile' }).click()
+    await page.getByRole('link', { name: 'Account' }).click()
+    await page.getByLabel('Current password', { exact: true }).fill('old secret')
+    await page.getByLabel('New password', { exact: true }).fill('new secret')
+    await page.getByLabel('Repeat new password').fill('new secret')
+    await page.getByRole('button', { name: 'Change password' }).click()
+    await expect(page.getByText('Password changed.')).toBeVisible()
+    await expect(other.getByRole('dialog')).toHaveCount(0)
+    await other.getByRole('button', { name: 'Switch project' }).click()
+    const menu = other.getByRole('dialog')
+    await expect(menu.getByRole('searchbox')).toHaveValue('')
+    await expect(menu.getByText('Recent projects')).toHaveCount(0)
+    await menu.getByRole('searchbox').fill('Site 3')
+    await menu.getByRole('searchbox').press('Enter')
+    await expect(other.getByLabel('Project name')).toHaveValue('Site 3')
+    await other.evaluate(() => {
+      window.dispatchEvent(
+        new StorageEvent('storage', { key: 'recentProjects', newValue: '["a00000000002"]' }),
+      )
+    })
+    await other.keyboard.press('Control+k')
+    await expect(menu.getByRole('button', { name: /\bSite 3\b/ })).toBeVisible()
+    await expect(menu.getByRole('button', { name: /\bSite 2\b/ })).toHaveCount(0)
+  })
+}
+
+for (const path of ['/', '/projects']) {
+  test(`a late list on ${path} keeps the newer choice from another tab`, async ({
+    page,
+    context,
+  }) => {
+    const release = Promise.withResolvers<undefined>()
+    await page.route(
+      '/api/projects',
+      async (route) => {
+        await release.promise
+        await route.fulfill({ json: [site(2)] })
+      },
+      { times: 1 },
+    )
+    const pending = page.waitForRequest('/api/projects')
+    await page.goto(path)
+    await pending
+    const other = await context.newPage()
+    await other.goto(settingsPath(3))
+    await expect(other.getByLabel('Project name')).toHaveValue('Site 3')
+    release.resolve(undefined)
+    if (path === '/') await expect(page.getByLabel('Project name')).toHaveValue('Site 2')
+    else await expect(page.getByRole('listitem')).toHaveCount(1)
+    await page.goto('/')
+    await expect(page).toHaveURL(settingsPath(3))
+  })
+}
+
+test('only home chooses the single project on a direct visit', async ({ page }) => {
+  await page.route('/api/projects', (route) => route.fulfill({ json: [site(2)] }))
+  const details: string[] = []
+  page.on('request', (request) => {
+    if (request.url().endsWith('/api/projects/' + site(2).id)) details.push(request.url())
+  })
+  for (const path of ['/projects', '/projects/new', '/projects/trash']) {
+    await page.goto(path)
+    await expect(page.getByRole('button', { name: 'Switch project', exact: true })).toBeVisible()
+    await expect(page).toHaveURL(path)
+  }
+  await page.goto('/settings/appearance')
+  await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible()
+  await page.getByRole('link', { name: 'Account' }).click()
+  await expect(page.getByRole('heading', { name: 'Personal information' })).toBeVisible()
+  expect(details).toHaveLength(0)
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(page.getByLabel('Project name')).toHaveValue('Site 2')
+  expect(details).toHaveLength(1)
+})
+
+test('saving, refreshing and returning from Appearance keep the later choice of another tab', async ({
+  page,
+  context,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 500 })
+  await page.goto(settingsPath(2))
+  const name = page.getByLabel('Project name')
+  await expect(name).toHaveValue('Site 2')
+  const other = await context.newPage()
+  await other.goto(settingsPath(3))
+  await expect(other.getByLabel('Project name')).toHaveValue('Site 3')
+  await other.close()
+  const endpoint = '/api/projects/' + site(2).id
+  await page.route(endpoint, (route) =>
+    route.fulfill({
+      json: {
+        ...site(2),
+        name: route.request().method() === 'PUT' ? 'Updated' : 'Refreshed',
+      },
+    }),
+  )
+  await page.evaluate(() => window.dispatchEvent(new Event('online')))
+  await expect(name).toHaveValue('Refreshed')
+  await name.fill('Updated')
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.getByRole('heading', { name: 'Updated' })).toBeVisible()
+  await name.fill('Draft')
+  await page.evaluate(() => {
+    window.scrollTo(0, 120)
+  })
+  const profile = page.getByRole('button', { name: 'Profile' })
+  await profile.click()
+  await page.getByRole('link', { name: 'Settings', exact: true }).click()
+  await expect(page).toHaveURL('/settings/appearance')
+  await page.goBack()
+  await expect(profile).toBeFocused()
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(120)
+  await page.goForward()
+  await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(profile).toBeFocused()
+  await expect(name).toHaveValue('Draft')
+  await page.keyboard.press('Control+k')
+  const search = page.getByRole('searchbox')
+  await search.fill('Site 4')
+  await search.press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'Unsaved changes' })
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(name).toHaveValue('Draft')
+  await expect(page).toHaveURL(settingsPath(2))
+  await expect(page.getByRole('button', { name: 'Switch project Site 2' })).toBeVisible()
+  const home = await context.newPage()
+  await home.goto('/')
+  await expect(home).toHaveURL(settingsPath(3))
+})
+
+test('a failed refresh cannot prune another tab’s choice using the cached list', async ({
+  page,
+  context,
+}) => {
+  await page.route('/api/projects', (route) => route.fulfill({ json: [site(2)] }), { times: 1 })
+  await page.goto('/projects')
+  await expect(page.getByRole('listitem')).toHaveCount(1)
+  const other = await context.newPage()
+  await other.goto(settingsPath(3))
+  await expect(other.getByLabel('Project name')).toHaveValue('Site 3')
+  await page.route(
+    '/api/projects',
+    (route) => route.fulfill({ status: 500, json: { code: 'internal_error' } }),
+    { times: 1 },
+  )
+  await other.getByLabel('Project name').fill('Updated')
+  await other.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await page.goto('/')
+  await expect(page).toHaveURL(settingsPath(3))
+})
+
+for (const path of ['/settings/appearance', '/projects']) {
+  test(`a new choice from an already open ${path} follows the other tab's visit`, async ({
+    page,
+    context,
+  }) => {
+    if (path === '/settings/appearance')
+      await page.route('/api/projects', (route) => route.fulfill({ json: [site(2)] }))
+    await page.goto(path)
+    if (path === '/settings/appearance')
+      await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible()
+    else await expect(page.getByRole('listitem')).toHaveCount(50)
+    const other = await context.newPage()
+    await other.goto(settingsPath(3))
+    await expect(other.getByLabel('Project name')).toHaveValue('Site 3')
+    if (path === '/settings/appearance')
+      await page.getByRole('button', { name: 'Close', exact: true }).click()
+    else await page.getByRole('link', { name: /^Site 2\b/ }).click()
+    await expect(page.getByLabel('Project name')).toHaveValue('Site 2')
+    await other.goto('/')
+    await expect(other).toHaveURL(settingsPath(2))
+  })
+}
+
+test('only the first five distinct stored projects are eligible for home', async ({ page }) => {
+  await page.addInitScript(
+    (ids) => {
+      localStorage.setItem('recentProjects', JSON.stringify(ids))
+    },
+    [2, 2, 3, 4, 5, 6, 20].map((i) => site(i).id),
+  )
+  await page.route('/api/projects', (route) => route.fulfill({ json: [site(6), site(20)] }), {
+    times: 1,
+  })
+  await page.goto('/')
+  await expect(page.getByLabel('Project name')).toHaveValue('Site 6')
+  await page.route('/api/projects', (route) => route.fulfill({ json: [site(20), site(21)] }))
+  await page.goto('/')
+  await expect(page).toHaveURL('/projects')
+  await page.getByRole('button', { name: 'Switch project' }).click()
+  await expect(page.getByRole('dialog').getByRole('button', { name: /Site/ })).toHaveCount(0)
 })
