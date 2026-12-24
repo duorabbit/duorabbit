@@ -31,8 +31,12 @@ test('the owner can postpone a project and return to it after signing in', async
     await password.fill('vivid birch spindle lunar otter')
     await expect(button(action)).toBeEnabled()
     await password.press('Enter')
-    if (action === 'Create account') await expect(page).toHaveURL(/\/projects\/new$/)
-    else await expect(page.getByText(email)).toBeVisible()
+    if (action === 'Create account') {
+      await expect(page).toHaveURL(/\/projects\/new$/)
+    } else {
+      await expect(button('Profile')).toBeVisible()
+      await expect(button('Profile')).toHaveAttribute('title', email)
+    }
   }
   const empty = page.getByText('No projects yet')
   const login = page.getByRole('heading', { name: 'Welcome back' })
@@ -82,7 +86,7 @@ test('the owner can postpone a project and return to it after signing in', async
   await expect(login).toBeVisible()
   await page.goBack()
   await expect(login).toBeVisible()
-  await expect(page.getByText(email)).toHaveCount(0)
+  await expect(page.getByText(email).or(page.getByTitle(email))).toHaveCount(0)
   await expect(page.getByText('Orchard')).toHaveCount(0)
   await signIn('Sign in')
   // Back restored an explicit list bookmark, which takes precedence over automatic selection.
