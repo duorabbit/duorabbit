@@ -254,10 +254,7 @@ onActivated(() => {
     <h1>{{ t('projects.settings') }}</h1>
     <div v-if="(isFetching || isPaused) && (!project || !opened)" role="status">
       <span class="sr-only">{{ t('common.loading') }}</span>
-      <div
-        aria-hidden="true"
-        class="skeleton mt-8 grid gap-5 rounded-xl border border-(--line) p-5"
-      >
+      <div aria-hidden="true" class="skeleton mt-8 grid gap-5 settings-group">
         <div class="h-14 w-1/2" />
         <div class="size-20" />
         <div class="h-20" />
@@ -267,10 +264,7 @@ onActivated(() => {
         <div v-if="hasDomains" class="h-52" />
         <div class="h-24" />
       </div>
-      <div
-        aria-hidden="true"
-        class="skeleton mt-5 grid gap-3 rounded-xl border border-(--line) p-5"
-      >
+      <div aria-hidden="true" class="skeleton mt-5 grid gap-3 settings-group">
         <div class="h-8 w-1/2" />
         <div class="h-8 sm:h-12" />
         <div class="h-36 sm:h-12" />
@@ -279,7 +273,7 @@ onActivated(() => {
         <div class="h-14 sm:h-6" />
         <div class="h-12 w-44" />
       </div>
-      <div aria-hidden="true" class="mt-5 h-32 rounded-xl border border-(--line)" />
+      <div aria-hidden="true" class="settings-group mt-5 h-32" />
     </div>
     <template v-else-if="missing || unavailable">
       <h2 class="my-5">{{ t('projects.missing') }}</h2>
@@ -299,12 +293,12 @@ onActivated(() => {
     <template v-else-if="project">
       <div
         v-if="history?.has_pageviews === false"
-        class="mt-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-(--line) p-4"
+        class="mt-5 flex flex-wrap items-center justify-between gap-2 max-md:rounded-xl max-md:border max-md:border-(--line) max-md:p-4"
       >
         <strong>{{ t('projects.startCollecting') }}</strong>
         <AppButton @click="scriptHeading?.focus()">{{ t('projects.installTracking') }}</AppButton>
       </div>
-      <section class="mt-8 rounded-xl border border-(--line) p-5">
+      <section class="mt-8 settings-group">
         <h2>{{ project.name }}</h2>
         <code class="text-(--muted)">{{ project.id }}</code>
         <form ref="form" class="mt-6 grid gap-(--field-gap)" @submit.prevent="save()">
@@ -363,11 +357,7 @@ onActivated(() => {
           </div>
         </form>
       </section>
-      <section
-        v-if="!verifying"
-        aria-labelledby="tracking-script"
-        class="mt-5 rounded-xl border border-(--line) p-5"
-      >
+      <section v-if="!verifying" aria-labelledby="tracking-script" class="mt-5 settings-group">
         <h2 id="tracking-script" ref="scriptHeading" tabindex="-1">{{ t('projects.script') }}</h2>
         <div class="mt-3 text-sm">
           <p v-if="history?.last_pageview" class="wrap-anywhere">
@@ -393,7 +383,7 @@ onActivated(() => {
           t('projects.verifyInstallation')
         }}</AppButton>
       </section>
-      <section class="mt-5 rounded-xl border border-(--line) p-5">
+      <section class="mt-5 settings-group">
         <h2>{{ t('projects.danger') }}</h2>
         <AppButton
           class="mt-3 text-(--error)"
@@ -431,6 +421,10 @@ onActivated(() => {
   </section>
 </template>
 <style scoped>
+.settings-group {
+  border-top: 1px solid var(--line);
+  padding-top: 20px;
+}
 .skeleton > div {
   border-radius: 8px;
   background: var(--line);
@@ -439,14 +433,14 @@ onActivated(() => {
   position: fixed;
   z-index: 4;
   bottom: 24px;
-  left: 50%;
+  left: calc(50% + var(--workspace-offset) / 2);
   transform: translateX(-50%);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   width: max-content;
-  max-width: min(94vw, 540px);
+  max-width: min(94vw - var(--workspace-offset), 540px);
   padding: 12px 16px;
   gap: 8px;
   border-radius: var(--radius-xl);
@@ -455,6 +449,11 @@ onActivated(() => {
   box-shadow: var(--overlay-shadow);
 }
 @media (max-width: 767px) {
+  .settings-group {
+    border: 1px solid var(--line);
+    border-radius: var(--radius-xl);
+    padding: 20px;
+  }
   .save-bar {
     bottom: calc(72px + env(safe-area-inset-bottom));
   }

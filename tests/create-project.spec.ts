@@ -718,3 +718,13 @@ test('reduced motion in Appearance skips the first beat immediately', async ({ p
   await receiveOnScriptStep(page)
   await expect(page.getByRole('button', { name: 'Continue to project' })).toBeVisible()
 })
+
+test('a draft confirmation blocks the sidebar shortcut', async ({ page }) => {
+  await captureCreation(page)
+  await page.getByLabel('Project name').fill('Draft')
+  await page.getByRole('button', { name: 'All projects' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('button', { name: 'Cancel' }).press('Control+Backslash')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: 'Collapse sidebar' })).toBeVisible()
+})

@@ -2,7 +2,6 @@
 import { isPersonalSettings } from '~/shared/routes'
 import type { SidebarProject } from './project'
 import {
-  IconPlus,
   IconWorld,
   IconSelector,
   IconChevronRight,
@@ -14,6 +13,7 @@ import {
 import ProjectSwitcher from './ProjectSwitcher.vue'
 import ProfileMenu from './ProfileMenu.vue'
 import ProfileButton from './ProfileButton.vue'
+import WorkspaceLinks from './WorkspaceLinks.vue'
 import SidebarLinks from './SidebarLinks.vue'
 import { AppTooltip, AppBrand, AppDialog, AppButton } from '~/shared/ui'
 import { t } from '~/shared/i18n'
@@ -146,7 +146,8 @@ function shortcut(event: KeyboardEvent) {
     (event.ctrlKey || event.metaKey) &&
     !event.altKey &&
     !event.shiftKey &&
-    !event.defaultPrevented
+    !event.defaultPrevented &&
+    !document.querySelector('[role="dialog"]')
   ) {
     if (event.code === 'KeyK' && props.sites?.length) {
       event.preventDefault()
@@ -183,22 +184,29 @@ onDeactivated(() => {
         @create="emit('create')"
         ><template #avatar="{ site }"><slot name="avatar" :site="site" /></template
       ></ProjectSwitcher>
+      <nav v-if="!phone && !masked" class="global-actions" :aria-label="t('shell.workspace')">
+        <AppBrand compact />
+        <WorkspaceLinks
+          compact
+          :creating="creating"
+          :in-trash="inTrash"
+          :trash-count="trashCount"
+          :current="!creating && !detail && !inTrash"
+          @home="windowScroll"
+        />
+        <AppTooltip :label="t('shell.profile') + ' ' + email">
+          <ProfileButton
+            ref="profileButton"
+            class="mt-auto"
+            :email="email"
+            compact
+            :aria-expanded="profile"
+            @click="showProfile"
+          />
+        </AppTooltip>
+      </nav>
       <aside v-if="!phone && !masked" class="sidebar">
-        <div class="flex items-center justify-between">
-          <AppBrand v-if="!collapsed" />
-          <AppTooltip :disabled="!collapsed" :label="t('shell.expand')"
-            ><button
-              :aria-label="collapsed ? t('shell.expand') : t('shell.collapse')"
-              :aria-expanded="!collapsed"
-              @click="toggle"
-            >
-              <AppBrand v-if="collapsed" compact /><IconLayoutSidebar
-                v-else
-                aria-hidden="true"
-              /></button
-          ></AppTooltip>
-        </div>
-        <AppTooltip v-if="sites?.length" :disabled="!collapsed" :label="switchLabel"
+        <AppTooltip v-if="sites?.length" :label="switchLabel"
           ><button
             class="picker"
             aria-haspopup="dialog"
@@ -214,41 +222,27 @@ onDeactivated(() => {
               ><IconSelector class="ml-auto" aria-hidden="true"
             /></template></button
         ></AppTooltip>
-        <AppTooltip
-          v-else-if="sites && !creating"
-          :disabled="!collapsed"
-          :label="t('projects.submit')"
-          ><button class="picker" :aria-label="t('projects.submit')" @click="emit('create')">
-            <IconPlus aria-hidden="true" /><span v-if="!collapsed">{{ t('projects.submit') }}</span>
-          </button></AppTooltip
-        >
-        <SidebarLinks
-          :project="selected?.id"
-          :detail="detail"
-          :in-trash="inTrash"
-          :trash-count="trashCount"
-          :current="!creating && !detail && !inTrash"
-          :collapsed="collapsed"
-          @navigate="drawer = false"
-          @home="windowScroll"
-        /><AppTooltip :disabled="!collapsed" :label="email"
-          ><ProfileButton
-            ref="profileButton"
-            :email="email"
-            :compact="collapsed"
-            :aria-expanded="profile"
-            @click="showProfile"
-        /></AppTooltip>
+        <SidebarLinks :project="selected?.id" :detail="detail" :collapsed="collapsed" />
+        <AppTooltip :label="collapsed ? t('shell.expand') : t('shell.collapse')">
+          <button
+            :aria-label="collapsed ? t('shell.expand') : t('shell.collapse')"
+            :aria-expanded="!collapsed || drawer"
+            class="toggle"
+            @click="toggle"
+          >
+            <IconLayoutSidebar aria-hidden="true" />
+          </button>
+        </AppTooltip>
       </aside>
       <AppDialog v-if="!masked" v-model="drawer" drawer :title="t('shell.navigation')">
         <div class="flex items-center justify-between">
-          <AppBrand /><button :aria-label="t('shell.collapse')" @click="drawer = false">
+          <span v-if="!phone && selected" class="truncate font-semibold">{{ selected.name }}</span>
+          <AppBrand v-else /><button :aria-label="t('shell.collapse')" @click="drawer = false">
             <IconX aria-hidden="true" />
           </button>
         </div>
-        <SidebarLinks
-          :project="selected?.id"
-          :detail="detail"
+        <SidebarLinks :project="selected?.id" :detail="detail" @navigate="drawer = false" />
+        <WorkspaceLinks
           :in-trash="inTrash"
           :trash-count="trashCount"
           :current="!creating && !detail && !inTrash"
@@ -313,7 +307,6 @@ onDeactivated(() => {
       :trigger="trigger"
       :first-visit="firstVisit"
       :phone="phone"
-      :collapsed="collapsed"
       :theme="theme"
       :email="email"
       @logout="ask"
@@ -351,8 +344,10 @@ onDeactivated(() => {
   right: max(12px, env(safe-area-inset-right));
 }
 .workspace {
-  --width: 248px;
-  margin-left: calc(var(--width) + 2 * var(--sidebar-gap, 0px));
+  --width: 198px;
+  --actions: 58px;
+  --workspace-offset: calc(var(--actions) + var(--width) + 2 * var(--sidebar-gap, 0px));
+  margin-left: var(--workspace-offset);
   transition: margin-left 0.22s;
 }
 .rail {
@@ -363,18 +358,54 @@ onDeactivated(() => {
   border: 1px solid var(--line);
   min-height: 44px;
 }
+.global-actions,
 aside {
   position: fixed;
   inset: 0 auto 0 0;
-  width: var(--width);
+  z-index: 3;
   display: flex;
   flex-direction: column;
-  gap: var(--section-gap, 24px);
+  overflow: auto;
+}
+.global-actions {
+  width: var(--actions);
+  background: var(--canvas);
+  align-items: center;
+  gap: 4px;
+  padding: 16px 0;
+}
+.global-actions :deep(svg.tabler-icon) {
+  width: 20px;
+  height: 20px;
+}
+.global-actions :deep(.brand) {
+  margin-bottom: 8px;
+}
+aside {
+  left: var(--actions);
+  width: var(--width);
+  transition: width 0.22s;
+  font-size: var(--text-caption);
+  line-height: var(--text-caption--line-height);
   background: var(--menu);
   border-right: 1px solid var(--line);
   padding: 12px 8px;
-  overflow: auto;
-  z-index: 3;
+}
+aside .picker {
+  border: 0;
+  background: transparent;
+  font-weight: 650;
+  padding: 0 8px;
+}
+.toggle {
+  align-self: flex-start;
+}
+.rail .toggle {
+  margin-top: auto;
+}
+.rail aside :deep(nav button),
+.rail aside :deep(nav a) {
+  justify-content: center;
 }
 header nav {
   display: flex;
@@ -403,7 +434,7 @@ header {
 }
 @media (max-width: 767px) {
   .workspace {
-    margin-left: 0;
+    --workspace-offset: 0px;
     padding: 0 0 calc(61px + env(safe-area-inset-bottom));
   }
   header {

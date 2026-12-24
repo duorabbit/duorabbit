@@ -84,8 +84,8 @@ test('with only trash the sidebar offers creation and no project shortcut', asyn
   await page.keyboard.press('Control+k')
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await page
-    .getByRole('complementary')
-    .getByRole('button', { name: 'Create project' })
+    .getByRole('navigation', { name: 'Workspace' })
+    .getByRole('link', { name: 'New project' })
     .click({ timeout: 2000 })
   await expect(page).toHaveURL('/projects/new')
   await expect(page.getByLabel('Project name')).toBeVisible()
@@ -286,8 +286,15 @@ test('the breadcrumb and sidebar connect the list and selected project', async (
 test('collapsed navigation explains icons on focus and hover', async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 800 })
   await page.goto('/projects')
-  for (const label of ['Expand sidebar', 'Switch project', 'All projects', 'Trash']) {
-    const trigger = page.getByRole('complementary').getByRole('button', { name: label })
+  for (const label of [
+    'Expand sidebar',
+    'Switch project',
+    'All projects',
+    'Trash',
+    'Profile',
+    'New project',
+  ]) {
+    const trigger = page.getByRole(label === 'New project' ? 'link' : 'button', { name: label })
     await trigger.focus()
     await expect(page.getByRole('tooltip')).toContainText(label)
     await trigger.blur()
@@ -541,4 +548,47 @@ test('only the first five distinct stored projects are eligible for home', async
   await expect(page).toHaveURL('/projects')
   await page.getByRole('button', { name: 'Switch project' }).click()
   await expect(page.getByRole('dialog').getByRole('button', { name: /Site/ })).toHaveCount(0)
+})
+
+test('global actions stay beside the project menu as the workspace expands', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/projects/' + site(2).id + '/settings')
+  const menu = page.getByRole('complementary')
+  const actions = page.getByRole('navigation', { name: 'Workspace' })
+  const create = actions.getByRole('link', { name: 'New project' })
+  const title = page.getByRole('heading', { name: 'Project settings' })
+  await expect(menu.getByRole('button', { name: /Switch project Site 2/ })).toBeVisible()
+  await expect(create).toBeVisible()
+  const left = (element: typeof menu) => element.evaluate((el) => el.getBoundingClientRect().left)
+  const start = await left(title)
+  const rail = await left(actions)
+  expect(await actions.evaluate((el) => el.getBoundingClientRect().right)).toBeLessThanOrEqual(
+    await left(menu),
+  )
+  expect(await menu.evaluate((el) => el.getBoundingClientRect().right)).toBeLessThan(start)
+  const toggle = menu.getByRole('button', { name: 'Collapse sidebar' })
+  await toggle.press('Enter')
+  await expect(menu.getByRole('button', { name: 'Expand sidebar' })).toBeFocused()
+  expect(await left(actions)).toBe(rail)
+  expect(await left(title)).toBeLessThan(start)
+  await create.press('Enter')
+  await expect(page).toHaveURL('/projects/new')
+  await expect(create).toHaveAttribute('aria-current', 'page')
+})
+
+test('the sidebar shortcut preserves keyboard focus on the project picker', async ({ page }) => {
+  await page.goto('/projects/' + site(2).id + '/settings')
+  const picker = page.getByRole('button', { name: /Switch project Site 2/ })
+  await picker.press('Control+Backslash')
+  await expect(page.getByRole('button', { name: 'Expand sidebar' })).toBeVisible()
+  await expect(picker).toBeFocused()
+})
+
+test('only the current workspace action is selected on shared project routes', async ({ page }) => {
+  await page.goto('/projects')
+  const actions = page.getByRole('navigation', { name: 'Workspace' })
+  const selected = actions.locator('[aria-current="page"]')
+  await expect(selected).toHaveAccessibleName('All projects')
+  await actions.getByRole('button', { name: 'Trash' }).click()
+  await expect(selected).toHaveAccessibleName(/Trash/)
 })

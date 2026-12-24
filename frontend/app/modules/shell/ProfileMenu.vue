@@ -19,7 +19,6 @@ const props = defineProps<{
   theme: string
   trigger: HTMLElement
   phone: boolean
-  collapsed: boolean
   email: string
 }>()
 const open = defineModel<boolean>({ required: true })
@@ -87,17 +86,9 @@ function position() {
   const el = panel.value
   if (!el || props.phone) return
   const rect = props.trigger.getBoundingClientRect()
-  const x = props.firstVisit
-    ? rect.right - el.offsetWidth
-    : props.collapsed
-      ? rect.right + 8
-      : rect.left
-  const y = props.firstVisit
-    ? rect.bottom + 8
-    : props.collapsed
-      ? rect.bottom - el.offsetHeight
-      : rect.top - el.offsetHeight - 8
-  place(el, x, y, props.firstVisit ? 'bottom' : props.collapsed ? 'right' : 'top')
+  const x = props.firstVisit ? rect.right - el.offsetWidth : rect.right + 8
+  const y = props.firstVisit ? rect.bottom + 8 : rect.bottom - el.offsetHeight
+  place(el, x, y, props.firstVisit ? 'bottom' : 'right')
   const sub = options.value
   const anchor = choosing.value && button(choosing.value)
   if (sub && anchor) {
@@ -253,9 +244,6 @@ onUnmounted(() => {
 <style scoped>
 .level {
   animation: arrive 150ms ease-out;
-}
-[data-side='top'] {
-  --from: 0 5px;
 }
 [data-side='right'] {
   --from: -5px 0;

@@ -38,7 +38,7 @@ test('sign out from an empty workspace requires confirmation and an explicit ret
   await expect(page.getByRole('alert')).toContainText('Could not confirm')
   await button.press('Enter')
   await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
-  await expect(page.getByText(owner)).toHaveCount(0)
+  await expect(page.getByText(owner).or(page.getByTitle(owner))).toHaveCount(0)
   expect(attempts).toBe(2)
 })
 
@@ -48,7 +48,7 @@ test('a protected 401 ends both sessions even while me still returns success', a
 }) => {
   const other = await context.newPage()
   await other.goto('/')
-  await expect(other.getByText(owner)).toBeVisible()
+  await expect(other.getByTitle(owner)).toBeVisible()
   let checks = 0
   await page.route('/api/projects', (route) => {
     checks++
@@ -57,7 +57,7 @@ test('a protected 401 ends both sessions even while me still returns success', a
   await page.goto('/')
   for (const tab of [page, other]) {
     await expect(tab.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
-    await expect(tab.getByText(owner)).toHaveCount(0)
+    await expect(tab.getByText(owner).or(tab.getByTitle(owner))).toHaveCount(0)
   }
   expect(checks).toBe(1)
 })
@@ -66,17 +66,17 @@ test('returning to a background tab keeps private data hidden until a fresh chec
   page,
 }) => {
   await page.goto('/')
-  await expect(page.getByText(owner)).toBeVisible()
+  await expect(page.getByTitle(owner)).toBeVisible()
   const ready = Promise.withResolvers<undefined>()
   await page.route('/api/me', async (route) => {
     await ready.promise
     await route.fulfill(expired)
   })
   await setHidden(page, true)
-  await expect(page.getByText(owner)).toBeHidden()
+  await expect(page.getByText(owner).or(page.getByTitle(owner))).toBeHidden()
   await setHidden(page, false)
   await expect(page.getByRole('status')).toHaveText('Loading…')
-  await expect(page.getByText(owner)).toBeHidden()
+  await expect(page.getByText(owner).or(page.getByTitle(owner))).toBeHidden()
   ready.resolve(undefined)
   await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
 })
@@ -87,10 +87,10 @@ test('sign-out cancels a late login confirmation and Back cannot restore project
 }) => {
   const other = await context.newPage()
   await other.goto('/')
-  await expect(other.getByText(owner)).toBeVisible()
+  await expect(other.getByTitle(owner)).toBeVisible()
   await other.route('/api/logout', (route) => route.fulfill({ status: 204 }))
   await page.goto('/projects#previous')
-  await expect(page.getByText(owner)).toBeVisible()
+  await expect(page.getByTitle(owner)).toBeVisible()
   await page.route('/api/me', (route) => route.fulfill(expired))
   await page.goto('/')
   await page.route('/api/login', (route) => route.fulfill({ json: { email: owner } }))
@@ -125,10 +125,10 @@ test('sign-out cancels a late login confirmation and Back cannot restore project
   await expect(email).toBeVisible()
   await page.goBack()
   await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
-  await expect(page.getByText(owner)).toHaveCount(0)
+  await expect(page.getByText(owner).or(page.getByTitle(owner))).toHaveCount(0)
   await page.route('/api/me', (route) => route.fulfill({ json: { email: owner } }))
   await signIn()
-  await expect(page.getByText(owner)).toBeVisible()
+  await expect(page.getByTitle(owner)).toBeVisible()
 })
 
 for (const screen of ['Projects', 'Appearance']) {
@@ -202,12 +202,12 @@ for (const outcome of ['401', 'success']) {
     await other.getByLabel('Email').fill(owner)
     await other.getByLabel('Password', { exact: true }).fill('example password')
     await other.getByRole('button', { name: 'Sign in' }).click()
-    await expect(other.getByText(owner)).toBeVisible()
+    await expect(other.getByTitle(owner)).toBeVisible()
     await expect(page.getByText('No projects yet')).toBeVisible()
     release.resolve(undefined)
     await cancelled
     await expect(page.getByText('Private project')).toHaveCount(0)
-    await expect(other.getByText(owner)).toBeVisible()
+    await expect(other.getByTitle(owner)).toBeVisible()
   })
 }
 
@@ -219,7 +219,7 @@ test('a forbidden sign-out preserves the session and explains the denial', async
   await page.getByRole('button', { name: 'Log out' }).click()
   await expect(page.getByRole('alert')).toContainText('permission')
   await page.keyboard.press('Escape')
-  await expect(page.getByText(owner)).toBeVisible()
+  await expect(page.getByTitle(owner)).toBeVisible()
 })
 
 test('a delayed sign-out signal cannot end the next session', async ({ page, context }) => {
@@ -372,7 +372,7 @@ for (const outcome of ['expired', 'changed']) {
       await page.getByRole('button', { name: 'Sign in' }).click()
       await create.click()
     } else {
-      await expect(page.getByText('another@example.org')).toBeVisible()
+      await expect(page.getByTitle('another@example.org')).toBeVisible()
       await expect(page).toHaveURL('/projects/new')
     }
     await expect(name).toHaveValue('')
@@ -406,7 +406,7 @@ test('a paused project retry waits for the access response after reconnect', asy
   await context.setOffline(false)
   await checking
   await page.clock.fastForward(2000)
-  await expect(page.getByText(owner)).toBeHidden()
+  await expect(page.getByText(owner).or(page.getByTitle(owner))).toBeHidden()
   expect(reads).toBe(1)
   release.resolve(undefined)
   await expect(page.getByText('No projects yet')).toBeVisible()
@@ -416,7 +416,7 @@ test('a paused project retry waits for the access response after reconnect', asy
 for (const source of ['history', 'background'])
   test(`a second return from ${source} replaces a pending session check`, async ({ page }) => {
     await page.goto('/')
-    await expect(page.getByText(owner)).toBeVisible()
+    await expect(page.getByTitle(owner)).toBeVisible()
     const first = Promise.withResolvers<undefined>()
     const delivered = Promise.withResolvers<undefined>()
     let checks = 0
@@ -445,7 +445,7 @@ for (const source of ['history', 'background'])
     first.resolve(undefined)
     await delivered.promise
     await expect(page.getByLabel('Email')).toBeVisible()
-    await expect(page.getByText(owner)).toHaveCount(0)
+    await expect(page.getByText(owner).or(page.getByTitle(owner))).toHaveCount(0)
     expect(checks).toBe(2)
   })
 
@@ -469,7 +469,7 @@ test('a pending return removes the open dialog and its keyboard controls', async
   await page.keyboard.press('Tab')
   await page.keyboard.press('Enter')
   await expect(page.getByRole('menuitemradio')).toHaveCount(0)
-  await expect(page.getByText(owner)).toBeHidden()
+  await expect(page.getByText(owner).or(page.getByTitle(owner))).toBeHidden()
   expect(await page.locator('body').ariaSnapshot()).not.toContain(owner)
   release.resolve(undefined)
   await expect(page).toHaveURL('/login')
@@ -484,7 +484,7 @@ test('the sidebar remembers desktop collapse and keeps reports unavailable', asy
   await page.reload()
   await expect(page.getByRole('button', { name: 'Expand sidebar' })).toBeVisible()
   await page.keyboard.press('Control+Backslash')
-  await expect(page.getByText(owner)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Collapse sidebar' })).toBeVisible()
 })
 
 test('tablet navigation overlays the page and returns focus on Escape', async ({ page }) => {
@@ -684,7 +684,7 @@ test('the profile stays beside its trigger and dismisses without blocking the wo
   await expect
     .poll(async () => {
       const box = await panel.boundingBox()
-      return box && button && Math.round(button.y - box.y - box.height)
+      return box && button && Math.round(box.x - button.x - button.width)
     })
     .toBe(8)
   await trigger.click()
