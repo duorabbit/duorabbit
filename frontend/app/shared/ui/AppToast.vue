@@ -41,11 +41,7 @@ watchEffect((cleanup) => {
     @focusin="focused = true"
     @focusout="focused = false"
   >
-    <component
-      :is="icons[variant]"
-      aria-hidden="true"
-      :class="variant === 'error' ? 'text-(--error)' : 'text-(--accent-text)'"
-    />
+    <component :is="icons[variant]" aria-hidden="true" :class="variant" />
     <span :role="variant === 'error' || variant === 'warning' ? 'alert' : 'status'">{{
       ready ? message : ''
     }}</span>
@@ -55,3 +51,17 @@ watchEffect((cleanup) => {
     </button>
   </div>
 </template>
+<style scoped>
+.error {
+  color: var(--error);
+}
+.warning {
+  color: var(--warning);
+}
+.success {
+  color: var(--success);
+}
+.info {
+  color: var(--accent-text);
+}
+</style>

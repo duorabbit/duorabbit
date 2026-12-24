@@ -44,7 +44,7 @@ function move(index: number) {
   width: 100%;
 }
 [aria-checked='true'] {
-  background: var(--field);
+  background: var(--selection);
   color: var(--accent-text);
 }
 </style>

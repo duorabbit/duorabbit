@@ -281,7 +281,9 @@ onActivated(() => {
     </div>
     <template v-else-if="missing || unavailable">
       <h2 class="my-5">{{ t('projects.missing') }}</h2>
-      <NuxtLink class="underline" to="/projects">{{ t('common.goToProjects') }}</NuxtLink>
+      <NuxtLink class="inline-flex min-h-11 items-center underline" to="/projects">{{
+        t('common.goToProjects')
+      }}</NuxtLink>
     </template>
     <template v-else-if="errorKey">
       <p role="alert">{{ t(errorKey) }}</p>
@@ -303,7 +305,7 @@ onActivated(() => {
       <section class="mt-8 rounded-xl border border-(--line) p-5">
         <h2>{{ project.name }}</h2>
         <code class="text-(--muted)">{{ project.id }}</code>
-        <form ref="form" class="mt-6 grid gap-5" @submit.prevent="save()">
+        <form ref="form" class="mt-6 grid gap-(--field-gap)" @submit.prevent="save()">
           <h2>{{ t('projects.general') }}</h2>
           <PictureEditor :project="project" :masked="masked" :online="online" />
           <GeneralFields
@@ -443,12 +445,12 @@ onActivated(() => {
   justify-content: center;
   width: max-content;
   max-width: min(94vw, 540px);
-  padding: 10px 16px;
+  padding: 12px 16px;
   gap: 8px;
-  border-radius: 16px;
+  border-radius: var(--radius-xl);
   border: 1px solid var(--line);
   background: var(--surface);
-  box-shadow: 0 6px 32px #0002;
+  box-shadow: var(--overlay-shadow);
 }
 @media (max-width: 767px) {
   .save-bar {

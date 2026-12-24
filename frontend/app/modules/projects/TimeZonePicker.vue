@@ -94,7 +94,7 @@ function select(name: string) {
 </script>
 <template>
   <div class="min-w-0">
-    <label :for="id" class="text-[13px] font-medium">{{ t('projects.zone') }}</label>
+    <label :for="id" class="text-caption font-medium">{{ t('projects.zone') }}</label>
     <button
       :id="id"
       ref="trigger"
@@ -104,7 +104,7 @@ function select(name: string) {
       :aria-expanded="open"
       :aria-invalid="error ? true : undefined"
       :aria-describedby="id + '-value ' + id + '-message'"
-      class="mt-1.5 flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border border-(--line) bg-(--field) px-3 py-2 text-left aria-invalid:border-(--error)"
+      class="mt-2 flex min-h-11 w-full items-center justify-between gap-2 inset-field px-3 py-2 text-left aria-invalid:border-(--error)"
       @click="open = true"
     >
       <span
@@ -121,7 +121,7 @@ function select(name: string) {
       </span>
       <IconChevronDown class="shrink-0" :size="18" aria-hidden="true" />
     </button>
-    <div :id="id + '-message'" class="mt-1.5 text-xs text-(--muted)">
+    <div :id="id + '-message'" class="mt-1 text-xs text-(--muted)">
       {{ t('projects.midnight') }}
       <div v-if="error" role="alert" class="text-(--error)">{{ error }}</div>
     </div>

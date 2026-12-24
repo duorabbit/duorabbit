@@ -25,6 +25,10 @@ test('floating sidebars follow the user across screen sizes independently of col
   await expect(page.getByRole('radio', { name: 'Floating' })).toBeChecked()
   await page.goto('/projects?view=all')
   const sidebar = page.getByRole('complementary')
+  await expect(page.getByRole('main')).toHaveCSS('background-color', 'rgb(223, 226, 231)')
+  await expect(sidebar).toHaveCSS('background-color', 'rgb(248, 248, 249)')
+  await expect(sidebar).toHaveCSS('border-radius', '12px')
+  await expect(page.getByRole('button', { name: 'New project' })).toHaveCSS('border-radius', '7px')
   await expect(sidebar).not.toHaveCSS('box-shadow', 'none')
   await page.getByRole('button', { name: 'Collapse sidebar' }).click()
   await page.setViewportSize({ width: 320, height: 640 })
@@ -74,4 +78,40 @@ test('motion follows the device unless always reduced', async ({ page }) => {
   await expect(reset).toHaveCSS('transition-duration', '0s')
   await reset.click()
   await expect(reset).not.toHaveCSS('transition-duration', '0s')
+})
+
+test('the project form fits more fields in compact density while keeping controls readable', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  let comfortable = 0
+  for (const density of ['Comfortable', 'Compact']) {
+    await page.goto('/settings/appearance')
+    const option = page.getByRole('radio', { name: density })
+    await option.press('Space')
+    await expect(option).toBeChecked()
+    await page.goto('/projects/new')
+    const field = page.getByLabel('Project name')
+    const zone = page.getByRole('button', { name: 'Time zone' })
+    await expect(field).toHaveCSS('font-size', '14px')
+    await expect(field).toHaveCSS('line-height', '20px')
+    await expect(page.getByText('Project name', { exact: true })).toHaveCSS('line-height', '18px')
+    await expect(page.getByText(/Each reporting day/)).toHaveCSS('line-height', '16px')
+    for (const target of [
+      field,
+      zone,
+      page.getByText('Allow all domains', { exact: true }),
+      page.getByRole('button', { name: 'Create project' }),
+    ]) {
+      await expect(target).toBeVisible()
+      const rect = await target.boundingBox()
+      expect(rect?.height).toBeGreaterThanOrEqual(44)
+      expect(rect?.width).toBeGreaterThanOrEqual(44)
+    }
+    const distance =
+      (await zone.evaluate((el) => el.getBoundingClientRect().top)) -
+      (await field.evaluate((el) => el.getBoundingClientRect().bottom))
+    if (density === 'Comfortable') comfortable = distance
+    else expect(distance).toBeLessThan(comfortable)
+  }
 })

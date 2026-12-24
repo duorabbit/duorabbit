@@ -352,8 +352,8 @@ onDeactivated(() => {
 }
 .workspace {
   --width: 248px;
-  padding-left: calc(var(--width) + 2 * var(--sidebar-gap, 0px));
-  transition: padding-left 0.22s;
+  margin-left: calc(var(--width) + 2 * var(--sidebar-gap, 0px));
+  transition: margin-left 0.22s;
 }
 .rail {
   --width: 64px;
@@ -370,17 +370,23 @@ aside {
   display: flex;
   flex-direction: column;
   gap: var(--section-gap, 24px);
-  background: var(--field);
+  background: var(--menu);
   border-right: 1px solid var(--line);
-  padding: 10px 9px;
+  padding: 12px 8px;
   overflow: auto;
   z-index: 3;
 }
 header nav {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 13px;
+  gap: 8px;
+  font-size: var(--text-caption);
+  line-height: var(--text-caption--line-height);
+}
+header nav a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
 }
 header {
   justify-content: space-between;
@@ -397,6 +403,7 @@ header {
 }
 @media (max-width: 767px) {
   .workspace {
+    margin-left: 0;
     padding: 0 0 calc(61px + env(safe-area-inset-bottom));
   }
   header {

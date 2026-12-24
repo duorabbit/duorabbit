@@ -276,16 +276,16 @@ onUnmounted(() => {
   max-height: calc(100dvh - 16px);
   overflow: auto;
   border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface);
+  border-radius: var(--radius-xl);
+  background: var(--menu);
   padding: 8px;
-  box-shadow: 0 6px 24px #0002;
+  box-shadow: var(--overlay-shadow);
 }
 .submenu {
   width: 192px;
 }
 hr {
-  margin: 6px 0;
+  margin: 8px 0;
   border-color: var(--line);
 }
 </style>

@@ -4,6 +4,14 @@
   "tokens": "Color tokens",
   "type": "Typography",
   "sample": "Visitors over the last seven days",
+  "caption": "Daily visitors",
+  "hint": "Sample data",
+  "states": {
+    "rest": "Default",
+    "hover": "Hover",
+    "focus": "Focus",
+    "pressed": "Pressed"
+  },
   "forms": "Form controls",
   "actions": "Buttons and notifications",
   "notify": "Show notification",

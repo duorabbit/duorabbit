@@ -222,17 +222,41 @@ watchPostEffect(() => {
 @import '@fontsource-variable/jetbrains-mono';
 @import '@fontsource-variable/roboto-mono';
 
+@theme {
+  --radius-lg: 7px;
+  --radius-xl: 12px;
+  --text-caption: 13px;
+  --text-caption--line-height: 18px;
+  --text-metric: 32px;
+  --text-metric--line-height: 38px;
+}
 :root {
   color-scheme: light dark;
+  --field-gap: 20px;
 }
 :root,
 .theme-preview {
+  --canvas: light-dark(#dfe2e7, #111);
+  --menu: light-dark(#f8f8f9, #202020);
   --surface: light-dark(#fff, #17181c);
   --text: light-dark(#1b1e23, #f7f7fa);
 
   --muted: light-dark(#666c78, #a7acb8);
   --line: light-dark(#dfe2e6, #353840);
-  --field: light-dark(#fafbfc, #212328);
+  --field: light-dark(#fafafb, #212328);
+  --field-edge: light-dark(#d3d4d9, #464646);
+  --field-shadow:
+    inset 0 1px 2px light-dark(#1515250b, #0004), 0 1px 0 light-dark(white, #ffffff1c),
+    0 1px 3px #1515250b;
+  --panel-shadow: 0 3px 6px light-dark(#132a4817, #0003), 0 1px 2px #14234212, 0 0 0 1px #14234209;
+  --menu-shadow:
+    0 1px 2px #14234213, 0 0 0 1px #1423420a, inset 0 1px light-dark(#ffffffd9, #ffffff12);
+  --overlay-shadow: 0 6px 24px light-dark(#0002, #0006);
+  --selection: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  --warning: light-dark(#955600, #ffc56b);
+  --success: light-dark(#21754d, #74dea5);
+  --series-primary: light-dark(#d75b18, #ff8c45);
+  --series-secondary: light-dark(#57647c, #abbad2);
   --error: light-dark(#ba3846, #ff999e);
   --focus: var(--accent-text);
   --mast: #202329;
@@ -273,31 +297,33 @@ watchPostEffect(() => {
 body {
   background: var(--surface);
   color: var(--text);
-  font: 14px/1.4 var(--face);
+  font: 14px/20px var(--face);
   letter-spacing: -0.02em;
   overflow-wrap: anywhere;
 }
 main {
   min-height: 100dvh;
 }
-h1 {
-  font-size: 28px;
-  letter-spacing: -0.048em;
-  line-height: 1.18;
-  font-weight: 620;
-}
+h1,
 h2 {
-  font-size: 17px;
+  font-size: 18px;
+  line-height: 24px;
   letter-spacing: -0.035em;
   font-weight: 600;
+}
+@utility inset-field {
+  background: var(--field);
+  border: 1px solid var(--field-edge);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--field-shadow);
 }
 button {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 9px;
+  gap: 8px;
   cursor: pointer;
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   min-height: 44px;
   min-width: 44px;
   padding: 0 12px;
@@ -311,7 +337,8 @@ button:disabled {
 button:enabled:hover {
   background-color: color-mix(in srgb, currentColor 7%, transparent);
 }
-:focus-visible {
+:focus-visible,
+.preview-focus {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
@@ -325,24 +352,32 @@ html[data-density='compact'] {
   --page-padding: 32px;
   --section-gap: 16px;
   --field-gap: 12px;
-  --row-padding: 9px;
+  --row-padding: 8px;
   --settings-padding: 4px;
   --header-height: 52px;
 }
 @media (min-width: 768px) {
   html[data-sidebar='floating'] {
-    --sidebar-gap: 10px;
+    --sidebar-gap: 8px;
+  }
+  [data-sidebar='floating'] main:has(.workspace) {
+    background: var(--canvas);
+    padding: var(--sidebar-gap) var(--sidebar-gap) var(--sidebar-gap) 0;
+  }
+  [data-sidebar='floating'] .workspace {
+    min-height: calc(100dvh - 2 * var(--sidebar-gap));
+    border-radius: var(--radius-xl);
+    background: var(--surface);
+    box-shadow: var(--panel-shadow);
+  }
+  [data-sidebar='floating'] .workspace > header {
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
   }
   [data-sidebar='floating'] .sidebar {
     margin: var(--sidebar-gap);
-    border-radius: 18px;
-    border: 1px solid var(--line);
-    box-shadow: 0 8px 25px #0001;
-  }
-}
-@media (max-width: 660px) {
-  h1 {
-    font-size: 25px;
+    border-radius: var(--radius-xl);
+    border: none;
+    box-shadow: var(--menu-shadow);
   }
 }
 html[data-motion='on'] {

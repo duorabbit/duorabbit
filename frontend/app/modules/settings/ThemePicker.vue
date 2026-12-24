@@ -64,11 +64,11 @@ function focusChoice() {
   right: 12px;
   z-index: 3;
   width: 210px;
-  background: var(--surface);
+  background: var(--menu);
   border: 1px solid var(--line);
-  border-radius: 15px;
+  border-radius: var(--radius-xl);
   padding: 8px;
-  box-shadow: 0 12px 50px #0002;
+  box-shadow: var(--overlay-shadow);
   max-height: calc(100dvh - 72px);
   overflow: auto;
 }
@@ -85,8 +85,8 @@ function focusChoice() {
     position: fixed;
     inset: auto 0 0;
     width: 100%;
-    border-radius: 16px 16px 0 0;
-    padding: 16px 18px max(18px, env(safe-area-inset-bottom));
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+    padding: 16px 16px max(16px, env(safe-area-inset-bottom));
     max-height: 95dvh;
   }
 }

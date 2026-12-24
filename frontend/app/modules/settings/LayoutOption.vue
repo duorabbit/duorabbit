@@ -10,11 +10,11 @@ defineEmits<{ select: [value: T] }>()
 <template>
   <div class="setting-row" role="group" :aria-labelledby="name">
     <span :id="name">{{ t(`settings.${name}`) }}</span>
-    <div class="flex gap-0.5 rounded-xl border border-(--line) bg-(--field) p-1">
+    <div class="flex gap-1 rounded-xl border border-(--line) bg-(--field) p-1">
       <label
         v-for="option in options"
         :key="option"
-        class="relative grid min-h-11 md:pointer-fine:min-h-8 min-w-11 place-items-center rounded-lg px-3 text-[13px] font-medium text-(--muted)"
+        class="relative grid min-h-11 min-w-11 place-items-center rounded-lg px-3 text-caption font-medium text-(--muted)"
       >
         <input
           type="radio"

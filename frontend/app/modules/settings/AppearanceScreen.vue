@@ -15,7 +15,7 @@ const store = useAppearance()
 </script>
 <template>
   <div>
-    <p class="mt-2 text-(--muted) text-[13px]">{{ t('settings.local') }}</p>
+    <p class="mt-2 text-(--muted) text-caption">{{ t('settings.local') }}</p>
     <div class="studio">
       <fieldset>
         <legend class="sr-only">{{ t('settings.theme') }}</legend>
@@ -37,7 +37,7 @@ const store = useAppearance()
                 viewBox="0 0 170 67"
                 preserveAspectRatio="none"
               >
-                <rect width="170" height="67" fill="var(--field)" />
+                <rect width="170" height="67" fill="var(--canvas)" />
                 <rect
                   x="11"
                   y="9"
@@ -58,13 +58,13 @@ const store = useAppearance()
                 />
                 <path
                   d="M60 54L71 46 80 49 96 33 109 41 122 29 134 34 147 21 160 16V61H60Z"
-                  fill="var(--accent)"
+                  fill="var(--series-primary)"
                   opacity=".12"
                 />
                 <path
                   d="M60 54L71 46 80 49 96 33 109 41 122 29 134 34 147 21 160 16"
                   fill="none"
-                  stroke="var(--accent)"
+                  stroke="var(--series-primary)"
                   stroke-width="2.5"
                   stroke-linejoin="round"
                 />
@@ -129,7 +129,8 @@ label {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--text-caption);
+  line-height: var(--text-caption--line-height);
   color: var(--muted);
   cursor: pointer;
 }
@@ -140,7 +141,7 @@ label:has(:checked) {
 label:has(:focus-visible) {
   outline: 2px solid var(--focus);
   outline-offset: 4px;
-  border-radius: 9px;
+  border-radius: var(--radius-lg);
 }
 .mini {
   pointer-events: none;
@@ -148,7 +149,7 @@ label:has(:focus-visible) {
   height: 67px;
   position: relative;
   overflow: hidden;
-  border-radius: 9px;
+  border-radius: var(--radius-lg);
   border: 1px solid var(--line);
 }
 .mini svg {
@@ -190,7 +191,7 @@ label:hover :is(.mini, .tone) {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px 12px;
+  gap: 8px 12px;
   border-bottom: 1px solid var(--line);
   padding: var(--settings-padding, 8px) 0;
   font-size: 14px;

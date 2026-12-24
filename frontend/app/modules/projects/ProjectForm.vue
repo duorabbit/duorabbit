@@ -144,8 +144,8 @@ async function submit() {
       <p class="mt-2 text-(--muted)">{{ t('projects.intro') }}</p>
       <form
         ref="form"
-        class="grid gap-5"
-        :class="first ? 'mt-[27px]' : 'mt-8'"
+        class="grid gap-(--field-gap)"
+        :class="first ? 'mt-7' : 'mt-8'"
         @submit.prevent="submit"
       >
         <GeneralFields
@@ -217,7 +217,7 @@ async function submit() {
 .workspace-form {
   width: min(500px, 100% - 44px);
   margin-inline: auto;
-  padding-block: clamp(38px, 6vw, 80px) 40px;
+  padding-block: var(--page-padding, 64px) 40px;
 }
 .actions {
   display: flex;
@@ -225,7 +225,7 @@ async function submit() {
   gap: 12px;
   margin-top: 4px;
   border-top: 1px solid var(--line);
-  padding-top: 22px;
+  padding-top: 24px;
 }
 @media (max-width: 767px) {
   .workspace-form {

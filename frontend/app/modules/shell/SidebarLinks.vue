@@ -84,7 +84,7 @@ const reports = [
         "
       >
         <IconTrash aria-hidden="true" /><span v-if="!collapsed">{{ t('projects.trash') }}</span
-        ><span v-if="trashCount !== undefined" class="ml-auto">{{ trashCount }}</span>
+        ><span v-if="trashCount !== undefined" class="ml-auto tabular-nums">{{ trashCount }}</span>
       </button></AppTooltip
     >
   </div>
@@ -99,13 +99,13 @@ div > button {
 a[aria-current],
 button[aria-current] {
   color: var(--accent-text);
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  background: var(--selection);
 }
 nav button[aria-disabled] {
   cursor: default;
 }
 .live {
-  padding: 14px;
+  padding: 16px;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface);
@@ -125,8 +125,9 @@ nav button[aria-disabled] {
   flex-direction: column;
   justify-content: center;
   height: 60px;
-  gap: 3px;
+  gap: 4px;
   padding: 0;
-  font-size: 11px;
+  font-size: 12px;
+  line-height: 16px;
 }
 </style>

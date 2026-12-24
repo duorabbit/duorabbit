@@ -49,7 +49,7 @@ function select(id?: string) {
       <input
         v-model="query"
         type="search"
-        class="min-h-11 w-full rounded-lg border border-(--line) bg-(--field) px-3"
+        class="min-h-11 w-full inset-field px-3"
         :aria-label="t('projects.search')"
         :placeholder="t('projects.searchHint')"
         @keydown.enter.prevent="select(matches[0]?.id)"
@@ -111,6 +111,7 @@ button {
   }
 }
 button[aria-current] {
+  background: var(--selection);
   color: var(--accent-text);
 }
 small {

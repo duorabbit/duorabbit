@@ -49,41 +49,38 @@ const account = computed(() => router.currentRoute.value.name === 'settings-acco
 </template>
 <style scoped>
 nav {
-  background: var(--field);
-  padding: 22px 14px;
+  background: var(--menu);
+  padding: 24px 16px;
   grid-area: 1/1/3/2;
   border-right: 1px solid var(--line);
 }
 h2 {
-  padding: 4px 10px 24px;
-}
-h1 {
-  font-size: 20px;
+  padding: 4px 12px 24px;
 }
 header {
-  padding: 14px 20px 0 30px;
+  padding: 16px 20px 0 32px;
 }
 section {
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 0 30px 24px;
+  padding: 0 32px 24px;
 }
 a {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 10px;
+  padding: 0 12px;
   min-height: 44px;
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   font-weight: 500;
 }
 .current {
-  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  background: var(--selection);
   color: var(--accent-text);
 }
 @media (max-width: 767px) {
   header {
-    padding: 6px 8px 6px 16px;
+    padding: 8px 8px 8px 16px;
   }
   nav {
     grid-area: auto;
@@ -97,7 +94,7 @@ a {
     padding: 0 4px;
   }
   section {
-    padding: 10px 16px 24px;
+    padding: 12px 16px 24px;
   }
 }
 </style>
