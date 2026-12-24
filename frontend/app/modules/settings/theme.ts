@@ -1,6 +1,8 @@
 import { defineStore } from 'pinia'
 
-export const themes = ['system', 'light', 'snow', 'paper', 'graphite', 'black', 'warm'] as const
+export const lightThemes = ['light', 'snow', 'paper'] as const
+export const darkThemes = ['graphite', 'black', 'warm'] as const
+export const themes = ['system', ...lightThemes, ...darkThemes] as const
 export const accents = ['mono', 'teal', 'orange', 'lime', 'blue', 'violet'] as const
 export const fonts = ['geist', 'inter', 'manrope', 'jakarta', 'dm', 'system'] as const
 export const labelModes = ['font', ...fonts] as const
@@ -26,7 +28,7 @@ const families = {
 function family(font: keyof typeof families | 'system') {
   return font === 'system' ? 'system-ui' : `"${families[font]} Variable", system-ui`
 }
-export const sidebarOptions = ['classic', 'floating'] as const
+export const sidebarOptions = ['floating', 'classic'] as const
 export const densityOptions = ['comfortable', 'compact'] as const
 export const motionOptions = ['system', 'on'] as const
 type Theme = (typeof themes)[number]
@@ -52,6 +54,27 @@ function persist(key: string, value: string) {
 export const useAppearance = defineStore('appearance', () => {
   const savedTheme = preference('theme', [...themes, 'dark'] as const)
   const choice = ref<Theme>(savedTheme === 'dark' ? 'graphite' : savedTheme)
+  const lightTheme = ref(preference('lightTheme', lightThemes))
+  const darkTheme = ref(preference('darkTheme', darkThemes))
+  watch(lightTheme, (value) => {
+    persist('lightTheme', value)
+  })
+  watch(darkTheme, (value) => {
+    persist('darkTheme', value)
+  })
+  const system = matchMedia('(prefers-color-scheme: dark)')
+  const dark = ref(system.matches)
+  function updateScheme() {
+    dark.value = system.matches
+  }
+  system.addEventListener('change', updateScheme)
+  onScopeDispose(() => {
+    system.removeEventListener('change', updateScheme)
+  })
+  const palette = computed(() => {
+    if (choice.value !== 'system') return choice.value
+    return dark.value ? darkTheme.value : lightTheme.value
+  })
   const accent = ref(preference('accent', accents))
   const font = ref(preference('font', fonts))
   const labelMode = ref(preference('chartLabels', labelModes))
@@ -100,14 +123,16 @@ export const useAppearance = defineStore('appearance', () => {
     persist('motion', value)
   }
   function reset() {
+    lightTheme.value = lightThemes[0]
+    darkTheme.value = darkThemes[0]
     font.value = 'geist'
     labelMode.value = 'font'
     numberMode.value = 'auto'
     select('system')
-    setAccent('teal')
+    setAccent(accents[0])
     setMotion('system')
     setDensity('comfortable')
-    setSidebar('classic')
+    setSidebar(sidebarOptions[0])
   }
   return {
     font,
@@ -117,6 +142,9 @@ export const useAppearance = defineStore('appearance', () => {
     numbers,
     typography,
     choice,
+    lightTheme,
+    darkTheme,
+    palette,
     motion,
     setMotion,
     density,

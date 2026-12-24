@@ -4,6 +4,7 @@ export const parameters = {
   'projects.days': ['count'],
   'projects.hours': ['count'],
   'projects.minutes': ['count'],
+  'settings.themePair': ['light', 'dark'],
   'settings.pair': ['labels', 'numbers'],
   'shell.soon': ['report'],
   'errors.retryAfter.one': ['seconds'],

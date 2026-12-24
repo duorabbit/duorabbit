@@ -67,10 +67,12 @@ test('a direct visit keeps the old theme and shares persistent preferences with 
   await expect(
     page.getByRole('group', { name: 'Theme' }).getByRole('radio', { name: 'System' }),
   ).toBeChecked()
-  await expect(page.getByRole('radio', { name: 'Transformative Teal' })).toBeChecked()
+  await expect(page.getByRole('radio', { name: 'Monochrome' })).toBeChecked()
 })
 
-test('blocked storage keeps the selected accent in memory across sign out', async ({ page }) => {
+test('blocked storage keeps a custom pair and accent in memory across sign out', async ({
+  page,
+}) => {
   await page.addInitScript(() =>
     Object.defineProperty(window, 'localStorage', {
       get() {
@@ -80,6 +82,8 @@ test('blocked storage keeps the selected accent in memory across sign out', asyn
   )
   await page.route('/api/logout', (route) => route.fulfill({ status: 204 }))
   await page.goto('/settings/appearance')
+  await page.getByRole('combobox', { name: 'Light theme' }).selectOption({ label: 'Paper' })
+  await page.getByRole('combobox', { name: 'Dark theme' }).selectOption({ label: 'Black' })
   await page.getByRole('radio', { name: 'OpenRouter Lime' }).click()
   await page.getByRole('button', { name: 'Close', exact: true }).click()
   await page.getByRole('button', { name: 'Profile' }).click()
@@ -89,8 +93,12 @@ test('blocked storage keeps the selected accent in memory across sign out', asyn
   const submit = page.getByRole('button', { name: 'Sign in', exact: true })
   await page.emulateMedia({ colorScheme: 'light' })
   await expect(submit).toHaveCSS('background-color', 'rgb(87, 119, 8)')
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(255, 253, 246)')
   await page.emulateMedia({ colorScheme: 'dark' })
   await expect(submit).toHaveCSS('background-color', 'rgb(198, 255, 0)')
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(12, 12, 12)')
+  await page.getByRole('button', { name: 'Theme' }).press('Enter')
+  await expect(page.getByRole('menuitemradio', { name: 'System', checked: true })).toBeFocused()
 })
 
 test.describe('touch controls', () => {
@@ -220,4 +228,140 @@ test('a new browser starts monochrome and keeps an explicit legacy accent and Li
   await page.reload()
   await expect(page.getByRole('radio', { name: 'Light' })).toBeChecked()
   await expect(page.getByRole('radio', { name: 'Transformative Teal' })).toBeChecked()
+})
+
+test('System follows each combination of light and dark palettes', async ({ page }) => {
+  await page.goto('/settings/appearance')
+  const light = page.getByRole('combobox', { name: 'Light theme' })
+  const dark = page.getByRole('combobox', { name: 'Dark theme' })
+  for (const [day, text] of [
+    ['Light', 'rgb(32, 32, 32)'],
+    ['Snow', 'rgb(24, 24, 24)'],
+    ['Paper', 'rgb(48, 44, 37)'],
+  ] as const) {
+    await light.selectOption({ label: day })
+    for (const [night, surface] of [
+      ['Graphite', 'rgb(37, 37, 37)'],
+      ['Black', 'rgb(12, 12, 12)'],
+      ['Warm', 'rgb(40, 37, 33)'],
+    ] as const) {
+      await dark.selectOption({ label: night })
+      await page.emulateMedia({ colorScheme: 'light' })
+      await expect(page.locator('body')).toHaveCSS('color', text)
+      await page.emulateMedia({ colorScheme: 'dark' })
+      await expect(page.locator('body')).toHaveCSS('background-color', surface)
+    }
+  }
+})
+
+test('presets set both themes and a custom pair survives a fixed choice and reload', async ({
+  page,
+}) => {
+  await page.goto('/settings/appearance')
+  const light = page.getByRole('combobox', { name: 'Light theme' })
+  const dark = page.getByRole('combobox', { name: 'Dark theme' })
+  for (const [day, night] of [
+    ['Snow', 'Black'],
+    ['Light', 'Graphite'],
+    ['Paper', 'Warm'],
+  ] as const) {
+    const preset = page.getByRole('button', { name: day + ' ↔ ' + night })
+    await preset.click()
+    await expect(preset).toHaveAttribute('aria-pressed', 'true')
+    await expect(light).toHaveValue(day.toLowerCase())
+    await expect(dark).toHaveValue(night.toLowerCase())
+  }
+  await dark.selectOption({ label: 'Black' })
+  const theme = page.getByRole('group', { name: 'Theme', exact: true })
+  await theme.getByRole('radio', { name: 'Snow' }).press('Space')
+  await page.reload()
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect(theme.getByRole('radio', { name: 'Snow' })).toBeChecked()
+  await theme.getByRole('radio', { name: 'System' }).press('Space')
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(12, 12, 12)')
+  await page.emulateMedia({ colorScheme: 'light' })
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(255, 253, 246)')
+  await page.goto('/projects')
+  await page.getByRole('button', { name: 'Profile' }).click()
+  await page.getByRole('button', { name: 'Theme System' }).press('Enter')
+  await expect(page.getByRole('menuitemradio', { name: 'System', checked: true })).toBeFocused()
+})
+
+test('Reset replaces a custom pair and legacy preferences after reload', async ({ page }) => {
+  await page.goto('/settings/appearance')
+  await page.evaluate(() => {
+    Object.assign(localStorage, {
+      theme: 'system',
+      lightTheme: 'paper',
+      darkTheme: 'unknown',
+      accent: 'teal',
+      sidebar: 'classic',
+      density: 'compact',
+      motion: 'on',
+      font: 'inter',
+      chartLabels: 'manrope',
+      chartNumbers: 'same',
+    })
+  })
+  await page.reload()
+  const light = page.getByRole('combobox', { name: 'Light theme' })
+  const dark = page.getByRole('combobox', { name: 'Dark theme' })
+  await expect(light).toHaveValue('paper')
+  await expect(dark).toHaveValue('graphite')
+  for (const name of ['Transformative Teal', 'Classic', 'Compact', 'On']) {
+    await expect(page.getByRole('radio', { name, exact: true })).toBeChecked()
+  }
+  await dark.selectOption({ label: 'Black' })
+  await page.getByRole('button', { name: 'Customize' }).click()
+  const font = page.getByRole('combobox', { name: 'Interface font' })
+  const labels = page.getByRole('combobox', { name: 'Labels' })
+  const numbers = page.getByRole('combobox', { name: 'Numbers' })
+  await expect(font).toHaveValue('inter')
+  await expect(labels).toHaveValue('manrope')
+  await expect(numbers).toHaveValue('same')
+  await page.getByRole('button', { name: 'Reset to defaults' }).click()
+  await page.reload()
+  await expect(light).toHaveValue('light')
+  await expect(dark).toHaveValue('graphite')
+  for (const name of ['Monochrome', 'Floating', 'Comfortable']) {
+    await expect(page.getByRole('radio', { name })).toBeChecked()
+  }
+  for (const name of ['Reduce motion', 'Theme']) {
+    await expect(
+      page.getByRole('group', { name, exact: true }).getByRole('radio', { name: 'System' }),
+    ).toBeChecked()
+  }
+  await page.getByRole('button', { name: 'Customize' }).click()
+  await expect(font).toHaveValue('geist')
+  await expect(labels).toHaveValue('font')
+  await expect(numbers).toHaveValue('auto')
+})
+
+test('read-only storage keeps theme edits and Reset in the current tab', async ({ page }) => {
+  await page.goto('/settings/appearance')
+  await page.evaluate(() => {
+    Object.assign(localStorage, {
+      lightTheme: 'snow',
+      darkTheme: 'warm',
+      accent: 'teal',
+      sidebar: 'classic',
+    })
+  })
+  await page.addInitScript(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException('Read only', 'QuotaExceededError')
+    }
+  })
+  await page.reload()
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(40, 37, 33)')
+  await page.getByRole('combobox', { name: 'Dark theme' }).selectOption({ label: 'Black' })
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(12, 12, 12)')
+  await page.getByRole('button', { name: 'Reset to defaults' }).click()
+  await page.getByRole('link', { name: 'Account', exact: true }).click()
+  await page.getByRole('link', { name: 'Appearance' }).click()
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(37, 37, 37)')
+  await expect(page.getByRole('combobox', { name: 'Light theme' })).toHaveValue('light')
+  await expect(page.getByRole('radio', { name: 'Monochrome' })).toBeChecked()
+  await expect(page.getByRole('radio', { name: 'Floating' })).toBeChecked()
 })

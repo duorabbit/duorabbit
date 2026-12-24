@@ -592,3 +592,19 @@ test('only the current workspace action is selected on shared project routes', a
   await actions.getByRole('button', { name: 'Trash' }).click()
   await expect(selected).toHaveAccessibleName(/Trash/)
 })
+
+test('resetting appearance preserves the order of recent projects', async ({ page }) => {
+  for (const i of [4, 2]) {
+    await page.goto('/projects/' + site(i).id + '/settings')
+    await expect(page.getByRole('heading', { name: site(i).name })).toBeVisible()
+  }
+  await page.goto('/settings/appearance')
+  await page.getByRole('button', { name: 'Reset to defaults' }).click()
+  await page.goto('/projects')
+  await page.getByRole('button', { name: 'Switch project' }).click()
+  const recent = page
+    .getByRole('dialog', { name: 'Switch project' })
+    .getByRole('button', { name: /Site/ })
+  await expect(recent.nth(0)).toHaveAccessibleName(/\bSite 2\b/)
+  await expect(recent.nth(1)).toHaveAccessibleName(/\bSite 4\b/)
+})

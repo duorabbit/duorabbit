@@ -19,7 +19,7 @@ useHead(() => ({
     'data-motion': appearanceStore.motion,
     'data-density': appearanceStore.density,
     'data-sidebar': appearanceStore.sidebar,
-    class: `theme-${appearanceStore.choice} accent-${appearanceStore.accent}`,
+    class: `theme-${appearanceStore.palette} accent-${appearanceStore.accent}`,
   },
 }))
 const router = useRouter()
