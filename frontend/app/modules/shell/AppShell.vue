@@ -91,11 +91,23 @@ const phone = ref(mobile.matches)
 const drawer = ref(false)
 const saved = ref(false)
 const collapsed = computed(() => !wide.value || saved.value)
+const picker = useTemplateRef<HTMLButtonElement>('picker')
+const menuButton = useTemplateRef<HTMLButtonElement>('menuButton')
 function resize() {
+  const active = document.activeElement
+  const restorePicker = switching.value || active === picker.value
+  const restoreMenu = drawer.value || active === menuButton.value
+  const restoreProfile = profile.value || active === trigger.value
+  switching.value = false
   profile.value = false
   wide.value = desktop.matches
   phone.value = mobile.matches
   drawer.value = false
+  void nextTick(() => {
+    if (restorePicker) picker.value?.focus()
+    else if (restoreMenu) menuButton.value?.focus()
+    else if (restoreProfile) profileButton.value?.focus()
+  })
 }
 watch(
   () => props.masked,
@@ -179,8 +191,10 @@ onDeactivated(() => {
         v-model="switching"
         :sites="sites"
         :recent="recent"
-        :current="current"
+        :current="selected?.id"
         :anchor="anchor"
+        :phone="phone"
+        :detail="detail"
         :previous="previous"
         @home="windowScroll"
         @create="emit('create')"
@@ -214,6 +228,7 @@ onDeactivated(() => {
       <aside v-if="!phone && !masked" class="sidebar">
         <AppTooltip v-if="sites?.length" :label="switchLabel"
           ><button
+            ref="picker"
             class="picker"
             aria-haspopup="dialog"
             :aria-expanded="switching"
@@ -231,6 +246,7 @@ onDeactivated(() => {
         <SidebarLinks :project="selected?.id" :detail="detail" :collapsed="collapsed" />
         <AppTooltip :label="collapsed ? t('shell.expand') : t('shell.collapse')">
           <button
+            ref="menuButton"
             :aria-label="collapsed ? t('shell.expand') : t('shell.collapse')"
             :aria-expanded="!collapsed || drawer"
             class="toggle"
@@ -257,11 +273,12 @@ onDeactivated(() => {
         />
       </AppDialog>
       <header>
-        <button v-if="phone" :aria-label="t('shell.expand')" @click="toggle">
+        <button v-if="phone" ref="menuButton" :aria-label="t('shell.expand')" @click="toggle">
           <IconMenu2 aria-hidden="true" />
         </button>
         <button
           v-if="phone && sites?.length && !masked"
+          ref="picker"
           class="picker flex-1"
           aria-haspopup="dialog"
           :aria-expanded="switching"
@@ -334,12 +351,7 @@ onDeactivated(() => {
       </div>
     </AppDialog>
     <slot />
-    <SidebarLinks
-      v-if="phone && !firstVisit && !masked"
-      tabs
-      :project="selected?.id"
-      :current="detail && !!selected"
-    />
+    <SidebarLinks v-if="phone && !firstVisit && !masked" tabs />
   </div>
 </template>
 <style scoped>

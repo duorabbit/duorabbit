@@ -6,12 +6,16 @@ import {
   TooltipPortal,
   TooltipContent,
 } from 'reka-ui'
-defineProps<{ label: string; disabled?: boolean }>()
+defineProps<{ label: string; disabled?: boolean; keepOpenOnClick?: boolean }>()
+const open = ref(false)
+function show() {
+  open.value = true
+}
 </script>
 <template>
-  <slot v-if="disabled" /><TooltipProvider v-else :delay-duration="250">
-    <TooltipRoot>
-      <TooltipTrigger as-child><slot /></TooltipTrigger>
+  <slot v-if="disabled" :show="show" /><TooltipProvider v-else :delay-duration="250">
+    <TooltipRoot v-model:open="open" :disable-closing-trigger="keepOpenOnClick">
+      <TooltipTrigger as-child><slot :show="show" /></TooltipTrigger>
       <TooltipPortal>
         <TooltipContent class="tip" side="right" :side-offset="8" :collision-padding="8">{{
           label

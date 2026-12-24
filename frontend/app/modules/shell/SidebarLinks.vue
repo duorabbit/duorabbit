@@ -12,7 +12,6 @@ defineProps<{
   tabs?: boolean
   detail?: boolean
   project?: string
-  current?: boolean
   collapsed?: boolean
 }>()
 const emit = defineEmits<{ navigate: [] }>()
@@ -29,20 +28,14 @@ const reports = [
     <AppTooltip
       v-for="[icon, label] in reports"
       :key="label"
+      v-slot="{ show }"
+      keep-open-on-click
       :label="t('shell.soon', { report: label })"
     >
-      <button aria-disabled="true" :aria-label="label">
+      <button aria-disabled="true" :aria-label="label" @click="show">
         <component :is="icon" aria-hidden="true" /><span v-if="!collapsed">{{ label }}</span>
       </button></AppTooltip
     >
-    <button
-      v-if="tabs"
-      :disabled="!project"
-      :aria-current="current ? 'page' : undefined"
-      @click="navigateTo('/projects/' + project + '/settings')"
-    >
-      <IconSettings aria-hidden="true" />{{ t('settings.title') }}
-    </button>
     <p v-if="!tabs && !collapsed && project">{{ t('shell.manage') }}</p>
     <AppTooltip v-if="!tabs && project" :label="t('projects.settings')">
       <NuxtLink
@@ -100,7 +93,7 @@ nav button[aria-disabled] {
   inset: auto 0 0;
   z-index: 2;
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   background: var(--surface);
   border-top: 1px solid var(--line);

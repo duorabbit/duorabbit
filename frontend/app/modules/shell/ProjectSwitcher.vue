@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import type { SidebarProject } from './project'
-import { IconCheck, IconFolders, IconPlus } from '@tabler/icons-vue'
+import { IconCheck, IconFolders, IconPlus, IconSettings, IconX } from '@tabler/icons-vue'
 import { AppDialog } from '~/shared/ui'
 import { t } from '~/shared/i18n'
 const props = defineProps<{
+  phone: boolean
+  detail: boolean
   recent: string[]
   sites: SidebarProject[]
   current?: string
@@ -31,7 +33,7 @@ const matches = computed(() => {
 function move(event: KeyboardEvent) {
   const panel = event.currentTarget
   if (!(panel instanceof HTMLElement)) return
-  const buttons = Array.from(panel.querySelectorAll('button'))
+  const buttons = Array.from(panel.querySelectorAll<HTMLElement>('button, a'))
   const index = buttons.findIndex((button) => button === event.target)
   const next = event.key === 'ArrowDown' ? index + 1 : index <= 0 ? buttons.length - 1 : index - 1
   buttons[next % buttons.length]?.focus()
@@ -45,7 +47,7 @@ function select(id?: string) {
 <template>
   <AppDialog v-model="open" :anchor="anchor" :return-focus="previous" :title="t('shell.switch')">
     <div @keydown.down.prevent="move" @keydown.up.prevent="move">
-      <h2 class="mb-3">{{ t('shell.switch') }}</h2>
+      <h2 class="mb-3 max-md:pr-11">{{ t('shell.switch') }}</h2>
       <input
         v-model="query"
         type="search"
@@ -74,6 +76,15 @@ function select(id?: string) {
         <p v-if="query.trim() && !matches.length" role="status">{{ t('projects.noMatches') }}</p>
       </div>
       <hr class="border-(--line)" />
+      <NuxtLink
+        v-if="phone && current"
+        class="flex min-h-11 items-center gap-2 rounded-lg px-3"
+        :to="'/projects/' + current + '/settings'"
+        :aria-current="detail ? 'page' : undefined"
+        @click="open = false"
+      >
+        <IconSettings aria-hidden="true" />{{ t('projects.settings') }}
+      </NuxtLink>
       <button
         @click="
           open = false;
@@ -91,7 +102,9 @@ function select(id?: string) {
         <IconPlus aria-hidden="true" />{{ t('projects.submit') }}
       </button>
     </div>
-    <button class="close" @click="open = false">{{ t('settings.close') }}</button>
+    <button v-if="phone" class="close" :aria-label="t('settings.close')" @click="open = false">
+      <IconX aria-hidden="true" />
+    </button>
   </AppDialog>
 </template>
 <style scoped>
@@ -102,15 +115,14 @@ button {
   min-height: 44px;
 }
 .close {
+  position: absolute;
+  top: 4px;
+  right: max(8px, env(safe-area-inset-right));
+  width: 44px;
   justify-content: center;
-  background: var(--field);
 }
-@media (min-width: 768px) {
-  .close {
-    display: none;
-  }
-}
-button[aria-current] {
+button[aria-current],
+a[aria-current='page'] {
   background: var(--selection);
   color: var(--accent-text);
 }

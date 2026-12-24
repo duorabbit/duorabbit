@@ -159,39 +159,85 @@ test('phone header opens project search and restores focus after rotation', asyn
   await page.keyboard.press('Escape')
   await expect(picker).toBeFocused()
 })
-test('phone tabs keep reports disabled and return to active settings', async ({ page }) => {
-  await page.emulateMedia({ colorScheme: 'dark' })
-  await page.setViewportSize({ width: 320, height: 568 })
-  const path = '/projects/' + site(2).id + '/settings'
-  await page.goto(path)
-  const tabs = page.getByRole('navigation', { name: 'Navigation' })
-  await expect(tabs.getByRole('button')).toHaveCount(5, { timeout: 2000 })
-  for (const name of ['Overview', 'Sources', 'Pages', 'Audience']) {
-    await expect(tabs.getByRole('button', { name })).toBeDisabled()
+test.describe('phone navigation', () => {
+  test.use({ hasTouch: true })
+  for (const width of [320, 390, 728, 767]) {
+    test('four reports and project settings at ' + String(width), async ({ page }) => {
+      await page.emulateMedia({ colorScheme: width === 320 ? 'dark' : 'light' })
+      await page.setViewportSize({ width, height: 568 })
+      const path = '/projects/' + site(2).id + '/settings'
+      await page.goto(path)
+      const tabs = page.getByRole('navigation', { name: 'Navigation' })
+      await expect(tabs.getByRole('button')).toHaveCount(4, { timeout: 2000 })
+      for (const name of ['Overview', 'Sources', 'Pages', 'Audience']) {
+        await expect(tabs.getByRole('button', { name })).toBeDisabled()
+      }
+      for (const button of await page.locator('header, nav').getByRole('button').all()) {
+        const box = await button.boundingBox()
+        expect(box?.width).toBeGreaterThanOrEqual(44)
+        expect(box?.height).toBeGreaterThanOrEqual(44)
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+      const last = page.getByRole('button', { name: 'Delete project' })
+      await expect(last).toBeVisible()
+      await page.evaluate(() => {
+        window.scrollTo(0, document.documentElement.scrollHeight)
+      })
+      const top = await tabs.evaluate((el) => el.getBoundingClientRect().top)
+      await expect
+        .poll(() => last.evaluate((el) => el.getBoundingClientRect().bottom))
+        .toBeLessThanOrEqual(top)
+      // Playwright skips disabled controls unless forced. A tap still explains the report.
+      await tabs.getByRole('button', { name: 'Pages' }).tap({ force: true })
+      await expect(page.getByRole('tooltip')).toContainText('Pages · Coming soon')
+      const picker = page.getByRole('button', { name: 'Switch project Site 2' })
+      await picker.tap()
+      const menu = page.getByRole('dialog', { name: 'Switch project' })
+      const settings = menu.getByRole('link', { name: 'Project settings' })
+      await expect(settings).toHaveAttribute('aria-current', 'page')
+      await menu.getByRole('button', { name: 'All projects' }).tap()
+      await expect(page).toHaveURL('/projects')
+      await picker.tap()
+      await settings.tap()
+      await expect(page).toHaveURL(path)
+      await expect(menu).toBeHidden()
+    })
   }
-  for (const button of await tabs.getByRole('button').all()) {
-    const box = await button.boundingBox()
-    expect(box?.width).toBeGreaterThanOrEqual(44)
-    expect(box?.height).toBeGreaterThanOrEqual(44)
-  }
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
-  const settings = tabs.getByRole('button', { name: 'Settings' })
-  await expect(settings).toHaveAttribute('aria-current', 'page')
-  const menu = page.getByRole('button', { name: 'Expand sidebar' })
-  await menu.click()
-  await page.getByRole('dialog').getByRole('button', { name: 'All projects' }).click()
-  await expect(page).toHaveURL('/projects')
-  await settings.click()
-  await expect(page).toHaveURL(path)
-  await page.setViewportSize({ width: 767, height: 420 })
-  await expect(settings).toBeVisible()
-  await page.setViewportSize({ width: 768, height: 420 })
-  await expect(settings).toBeHidden()
-  await expect(
-    page.getByRole('complementary').getByRole('button', { name: 'Expand sidebar' }),
-  ).toBeVisible()
+})
+
+test('resizing closes navigation and preserves the project draft and sidebar preference', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 767, height: 540 })
+  await page.goto('/projects/' + site(2).id + '/settings')
+  const name = page.getByLabel('Project name')
+  await name.fill('Draft')
+  const picker = page.getByRole('button', { name: 'Switch project Site 2' })
+  await picker.click()
+  await expect(page.getByRole('searchbox')).toBeFocused()
+  await page.setViewportSize({ width: 768, height: 540 })
+  await expect(page.getByRole('dialog')).toBeHidden()
+  await expect(picker).toBeFocused()
+  const expand = page.getByRole('button', { name: 'Expand sidebar' })
+  await expand.click()
+  await expect(page.getByRole('dialog', { name: 'Navigation' })).toBeVisible()
   await page.setViewportSize({ width: 1200, height: 600 })
-  await expect(page.getByRole('button', { name: 'Collapse sidebar' })).toBeVisible()
+  const collapse = page.getByRole('button', { name: 'Collapse sidebar' })
+  await expect(collapse).toBeFocused()
+  await collapse.click()
+  await page.setViewportSize({ width: 1199, height: 600 })
+  await expect(expand).toBeVisible()
+  await page.setViewportSize({ width: 767, height: 540 })
+  await expect(page.getByRole('complementary')).toBeHidden()
+  await expect(expand).toBeFocused()
+  const profile = page.getByRole('button', { name: 'Profile' })
+  await profile.press('Enter')
+  await expect(page.getByRole('dialog', { name: 'Profile' })).toBeVisible()
+  await page.setViewportSize({ width: 1200, height: 600 })
+  await expect(page.getByRole('dialog')).toBeHidden()
+  await expect(profile).toBeFocused()
+  await expect(expand).toBeVisible()
+  await expect(name).toHaveValue('Draft')
 })
 
 test('phone search stays above the on-screen keyboard', async ({ page }) => {
@@ -200,6 +246,7 @@ test('phone search stays above the on-screen keyboard', async ({ page }) => {
   await page.getByRole('button', { name: 'Switch project' }).click()
   const sheet = page.getByRole('dialog')
   await expect(sheet.getByRole('searchbox')).toBeFocused()
+  await sheet.getByRole('searchbox').fill('Site')
   await page.evaluate(() => {
     const viewport = window.visualViewport
     if (!viewport) throw new Error('Missing visual viewport')
@@ -210,6 +257,15 @@ test('phone search stays above the on-screen keyboard', async ({ page }) => {
     .poll(() => sheet.evaluate((el) => el.getBoundingClientRect().bottom), { timeout: 1500 })
     .toBe(260)
   await expect(sheet.getByRole('searchbox')).toBeInViewport()
+  const close = sheet.getByRole('button', { name: 'Close' })
+  const searchTop = await sheet
+    .getByRole('searchbox')
+    .evaluate((el) => el.getBoundingClientRect().top)
+  await expect
+    .poll(() => close.evaluate((el) => el.getBoundingClientRect().bottom))
+    .toBeLessThanOrEqual(searchTop)
+  await close.click()
+  await expect(page.getByRole('button', { name: 'Switch project' })).toBeFocused()
 })
 
 test('phone drawer and profile keep their controls reachable and restore focus', async ({
