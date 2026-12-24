@@ -50,8 +50,8 @@ export function useAccess(
   const session = ref(0)
   let changed = false
   let setupNotice: string | undefined
-  const channel = coordinateSession((changed) => {
-    if (changed) onGenerationChange()
+  const channel = coordinateSession((generationChanged) => {
+    if (generationChanged) onGenerationChange()
     reset(setupNotice)
     void client.resetQueries({ queryKey: accountKeys.access() })
   }, clearSession)

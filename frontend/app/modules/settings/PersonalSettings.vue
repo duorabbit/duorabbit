@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { IconUser, IconPalette, IconX } from '@tabler/icons-vue'
-import { AppDialog } from '~/shared/ui'
+import { AppDialog, AppTooltip } from '~/shared/ui'
 import { t } from '~/shared/i18n'
 defineProps<{ masked: boolean }>()
 // Keep the route guard and pending password request alive while access checks hide the portal.
@@ -28,9 +28,11 @@ const account = computed(() => router.currentRoute.value.name === 'settings-acco
   >
     <header class="flex items-center justify-between">
       <h1>{{ t(account ? 'settings.account' : 'settings.appearance') }}</h1>
-      <button :aria-label="t('settings.close')" @click="router.back()">
-        <IconX aria-hidden="true" />
-      </button>
+      <AppTooltip side="top" :label="t('settings.close')">
+        <button :aria-label="t('settings.close')" @click="router.back()">
+          <IconX aria-hidden="true" />
+        </button>
+      </AppTooltip>
     </header>
     <nav :aria-label="t('settings.title')">
       <h2 class="hidden md:block">{{ t('settings.title') }}</h2>

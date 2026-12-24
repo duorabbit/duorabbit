@@ -10,7 +10,7 @@ import {
   IconSettings,
   IconX,
 } from '@tabler/icons-vue'
-import { AppDialog } from '~/shared/ui'
+import { AppTooltip, AppDialog } from '~/shared/ui'
 import { t } from '~/shared/i18n'
 const props = defineProps<{
   phone: boolean
@@ -40,7 +40,13 @@ const groups = computed(() => {
   )
   const pinned = matches.filter((site) => pins.includes(site.id))
   const remaining = matches.filter((site) => !pins.includes(site.id))
-  const groups = [{ title: t('shell.pinned', { count: pins.length }), pinned: true, sites: pinned }]
+  const groups = [
+    {
+      title: t('shell.pinned', { count: pins.length, limit: props.order.limit }),
+      pinned: true,
+      sites: pinned,
+    },
+  ]
   if (custom || term.value) {
     groups.push({
       title: t(custom ? 'shell.custom' : 'projects.title'),
@@ -109,7 +115,7 @@ function select(id?: string) {
           {{ t('shell.custom') }}
         </button>
       </div>
-      <small v-if="order.pins.length === 5" role="status">{{ t('shell.limit') }}</small>
+      <small v-if="order.pins.length === order.limit" role="status">{{ t('shell.limit') }}</small>
       <div class="results my-2 overflow-y-auto">
         <div v-for="group in groups" :key="group.title" role="group" :aria-label="group.title">
           <small class="px-1 py-1">{{ group.title }}</small>
@@ -131,34 +137,39 @@ function select(id?: string) {
               >
             </button>
             <template v-if="order.custom && !term">
-              <button
-                :aria-label="t('shell.up', { name: label(site) })"
-                :disabled="!index"
-                class="up"
-                @click="change(site.id, -1)"
-              >
-                <IconChevronUp aria-hidden="true" />
-              </button>
-              <button
-                :aria-label="t('shell.down', { name: label(site) })"
-                :disabled="index + 1 === group.sites.length"
-                class="down"
-                @click="change(site.id, 1)"
-              >
-                <IconChevronDown aria-hidden="true" />
-              </button>
+              <AppTooltip side="top" :label="t('shell.up', { name: label(site) })"
+                ><button
+                  :aria-label="t('shell.up', { name: label(site) })"
+                  :disabled="!index"
+                  class="up"
+                  @click="change(site.id, -1)"
+                >
+                  <IconChevronUp aria-hidden="true" /></button
+              ></AppTooltip>
+              <AppTooltip side="top" :label="t('shell.down', { name: label(site) })"
+                ><button
+                  :aria-label="t('shell.down', { name: label(site) })"
+                  :disabled="index + 1 === group.sites.length"
+                  class="down"
+                  @click="change(site.id, 1)"
+                >
+                  <IconChevronDown aria-hidden="true" /></button
+              ></AppTooltip>
             </template>
-            <button
-              :aria-label="t(group.pinned ? 'shell.unpin' : 'shell.pin', { name: label(site) })"
-              class="pin"
-              :disabled="!group.pinned && order.pins.length === 5"
-              @click="change(site.id, 0)"
-            >
-              <IconPinFilled v-if="group.pinned" aria-hidden="true" /><IconPin
-                v-else
-                aria-hidden="true"
-              />
-            </button>
+            <AppTooltip
+              side="top"
+              :label="t(group.pinned ? 'shell.unpin' : 'shell.pin', { name: label(site) })"
+              ><button
+                :aria-label="t(group.pinned ? 'shell.unpin' : 'shell.pin', { name: label(site) })"
+                class="pin"
+                :disabled="!group.pinned && order.pins.length === order.limit"
+                @click="change(site.id, 0)"
+              >
+                <IconPinFilled v-if="group.pinned" aria-hidden="true" /><IconPin
+                  v-else
+                  aria-hidden="true"
+                /></button
+            ></AppTooltip>
           </div>
         </div>
         <p v-if="term && !groups.length" role="status">{{ t('projects.noMatches') }}</p>
@@ -192,9 +203,10 @@ function select(id?: string) {
         <IconPlus aria-hidden="true" />{{ t('projects.submit') }}
       </button>
     </div>
-    <button v-if="phone" class="close" :aria-label="t('settings.close')" @click="open = false">
-      <IconX aria-hidden="true" />
-    </button>
+    <AppTooltip v-if="phone" side="top" :label="t('settings.close')"
+      ><button class="close" :aria-label="t('settings.close')" @click="open = false">
+        <IconX aria-hidden="true" /></button
+    ></AppTooltip>
   </AppDialog>
 </template>
 <style scoped>

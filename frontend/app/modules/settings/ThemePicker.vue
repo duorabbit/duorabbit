@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { AppTooltip } from '~/shared/ui'
 import ThemeOptions from './ThemeOptions.vue'
 import { IconX } from '@tabler/icons-vue'
 import {
@@ -31,9 +32,11 @@ function focusChoice() {
 </script>
 <template>
   <DialogRoot v-if="!masked" v-model:open="open">
-    <DialogTrigger class="theme-trigger" :aria-label="t('settings.theme')">
-      <component :is="themeIcons[theme.choice]" aria-hidden="true" />
-    </DialogTrigger>
+    <AppTooltip side="top" :label="t('settings.theme')">
+      <DialogTrigger class="theme-trigger" :aria-label="t('settings.theme')">
+        <component :is="themeIcons[theme.choice]" aria-hidden="true" />
+      </DialogTrigger>
+    </AppTooltip>
     <DialogPortal>
       <DialogOverlay class="backdrop" />
       <DialogContent
@@ -43,7 +46,11 @@ function focusChoice() {
       >
         <div class="flex items-center justify-between pl-3">
           <DialogTitle class="text-sm">{{ t('settings.theme') }}</DialogTitle>
-          <DialogClose :aria-label="t('settings.close')"><IconX aria-hidden="true" /></DialogClose>
+          <AppTooltip side="top" :label="t('settings.close')">
+            <DialogClose :aria-label="t('settings.close')"
+              ><IconX aria-hidden="true"
+            /></DialogClose>
+          </AppTooltip>
         </div>
         <div ref="picker"><ThemeOptions @select="open = false" /></div>
       </DialogContent>

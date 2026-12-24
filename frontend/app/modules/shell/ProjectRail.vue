@@ -4,8 +4,13 @@ import { AppTooltip } from '~/shared/ui'
 import { t } from '~/shared/i18n'
 import type { SidebarProject } from './project'
 
-const props = defineProps<{ sites: SidebarProject[]; pins: string[]; current?: string }>()
-const extra = computed(() => props.sites.slice(5))
+const props = defineProps<{
+  sites: SidebarProject[]
+  pins: string[]
+  limit: number
+  current?: string
+}>()
+const extra = computed(() => props.sites.slice(props.limit))
 const selected = computed(() => extra.value.findIndex((site) => site.id === props.current))
 const expanded = ref(false)
 const revealed = ref(false)
@@ -23,6 +28,14 @@ const action = computed(() => t(expanded.value ? 'shell.less' : 'shell.more'))
 function label(site: SidebarProject) {
   const name = [site.name, site.allowed_domains[0] || site.id].join(' · ')
   return props.pins.includes(site.id) ? t('shell.pinnedName', { name }) : name
+}
+const router = useRouter()
+function avatarButton(site: SidebarProject) {
+  return {
+    'aria-label': label(site),
+    'aria-current': site.id === props.current || undefined,
+    onClick: () => router.push('/projects/' + site.id + '/settings'),
+  }
 }
 function collapse() {
   expanded.value = false
@@ -44,13 +57,8 @@ watchPostEffect(() => {
 </script>
 <template>
   <div role="group" :aria-label="t('shell.quick')">
-    <AppTooltip v-for="site in sites.slice(0, 5)" :key="site.id" :label="label(site)">
-      <button
-        :class="{ pinned: pins.includes(site.id) }"
-        :aria-label="label(site)"
-        :aria-current="site.id === current || undefined"
-        @click="$router.push('/projects/' + site.id + '/settings')"
-      >
+    <AppTooltip v-for="site in sites.slice(0, limit)" :key="site.id" :label="label(site)">
+      <button :class="{ pinned: pins.includes(site.id) }" v-bind="avatarButton(site)">
         <slot :site="site" />
       </button>
     </AppTooltip>
@@ -66,12 +74,7 @@ watchPostEffect(() => {
       @keydown.esc="collapse"
     >
       <AppTooltip v-for="(site, index) in extra" :key="site.id" :label="label(site)">
-        <button
-          :style="{ '--index': index }"
-          :aria-label="label(site)"
-          :aria-current="site.id === current || undefined"
-          @click="$router.push('/projects/' + site.id + '/settings')"
-        >
+        <button :style="{ '--index': index }" v-bind="avatarButton(site)">
           <slot v-if="revealed" :site="site" />
         </button>
       </AppTooltip>

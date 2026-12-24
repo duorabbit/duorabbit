@@ -7,7 +7,7 @@ export const parameters = {
   'settings.themePair': ['light', 'dark'],
   'settings.pair': ['labels', 'numbers'],
   'shell.pinnedName': ['name'],
-  'shell.pinned': ['count'],
+  'shell.pinned': ['count', 'limit'],
   'shell.pin': ['name'],
   'shell.unpin': ['name'],
   'shell.up': ['name'],

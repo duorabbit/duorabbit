@@ -10,7 +10,7 @@ import {
   IconUser,
   IconSettings,
 } from '@tabler/icons-vue'
-import { AppDialog } from '~/shared/ui'
+import { AppTooltip, AppDialog } from '~/shared/ui'
 import { t } from '~/shared/i18n'
 import { useVersion } from './queries'
 import ProfileAvatar from './ProfileAvatar.vue'
@@ -150,9 +150,10 @@ onUnmounted(() => {
     >
       <div class="flex items-center gap-3 p-2">
         <ProfileAvatar :email="email" /><strong class="wrap-anywhere">{{ email }}</strong
-        ><button v-if="phone" :aria-label="t('settings.close')" @click="open = false">
-          <IconX aria-hidden="true" />
-        </button>
+        ><AppTooltip v-if="phone" side="top" :label="t('settings.close')"
+          ><button :aria-label="t('settings.close')" @click="open = false">
+            <IconX aria-hidden="true" /></button
+        ></AppTooltip>
       </div>
       <hr />
       <NuxtLink

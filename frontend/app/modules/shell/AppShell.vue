@@ -61,7 +61,7 @@ function confirmLogout() {
 const trigger = ref<HTMLElement>()
 const router = useRouter()
 const settings = computed(() => isPersonalSettings(router.currentRoute.value.name))
-const profileButton = useTemplateRef<{ focus(): void }>('profileButton')
+const profileButton = useTemplateRef<{ focus(): void; focused(): boolean }>('profileButton')
 let restoreFocus = false
 watchPostEffect(() => {
   if (settings.value) restoreFocus = true
@@ -98,7 +98,8 @@ function resize() {
   const active = document.activeElement
   const restorePicker = switching.value || active === picker.value
   const restoreMenu = drawer.value || active === menuButton.value
-  const restoreProfile = profile.value || active === trigger.value
+  const restoreProfile = profile.value || profileButton.value?.focused()
+  const leavingNavigation = phone.value !== mobile.matches && active?.closest('nav, aside, header')
   switching.value = false
   profile.value = false
   wide.value = desktop.matches
@@ -108,6 +109,7 @@ function resize() {
     if (restorePicker) picker.value?.focus()
     else if (restoreMenu) menuButton.value?.focus()
     else if (restoreProfile) profileButton.value?.focus()
+    else if (leavingNavigation && !active?.isConnected) menuButton.value?.focus()
   })
 }
 watch(
@@ -190,7 +192,7 @@ onDeactivated(() => {
       <ProjectSwitcher
         v-if="!masked && sites?.length"
         v-model="switching"
-        :sites="quick"
+        :sites="sites"
         :order="order"
         :recent="recent"
         :current="selected?.id"
@@ -212,7 +214,13 @@ onDeactivated(() => {
           :current="!creating && !detail && !inTrash"
           @home="windowScroll"
         >
-          <ProjectRail v-if="quick.length" :sites="quick" :pins="order.pins" :current="current">
+          <ProjectRail
+            v-if="quick.length"
+            :sites="quick"
+            :pins="order.pins"
+            :limit="order.limit"
+            :current="current"
+          >
             <template #default="{ site }"><slot name="avatar" :site="site" /></template>
           </ProjectRail>
         </WorkspaceLinks>
@@ -261,9 +269,10 @@ onDeactivated(() => {
       <AppDialog v-if="!masked" v-model="drawer" drawer :title="t('shell.navigation')">
         <div class="flex items-center justify-between">
           <span v-if="!phone && selected" class="truncate font-semibold">{{ selected.name }}</span>
-          <AppBrand v-else /><button :aria-label="t('shell.collapse')" @click="drawer = false">
-            <IconX aria-hidden="true" />
-          </button>
+          <AppBrand v-else /><AppTooltip side="top" :label="t('shell.collapse')"
+            ><button :aria-label="t('shell.collapse')" @click="drawer = false">
+              <IconX aria-hidden="true" /></button
+          ></AppTooltip>
         </div>
         <SidebarLinks :project="selected?.id" :detail="detail" @navigate="drawer = false" />
         <WorkspaceLinks
@@ -275,9 +284,10 @@ onDeactivated(() => {
         />
       </AppDialog>
       <header>
-        <button v-if="phone" ref="menuButton" :aria-label="t('shell.expand')" @click="toggle">
-          <IconMenu2 aria-hidden="true" />
-        </button>
+        <AppTooltip v-if="phone" side="top" :label="t('shell.expand')"
+          ><button ref="menuButton" :aria-label="t('shell.expand')" @click="toggle">
+            <IconMenu2 aria-hidden="true" /></button
+        ></AppTooltip>
         <button
           v-if="phone && sites?.length && !masked"
           ref="picker"
@@ -307,25 +317,25 @@ onDeactivated(() => {
             }}</span></template
           >
         </nav>
-        <ProfileButton
-          v-if="phone"
-          ref="profileButton"
-          compact
-          :email="email"
-          :aria-expanded="profile"
-          @click="showProfile"
-        />
+        <AppTooltip v-if="phone" side="top" :label="t('shell.profile') + ' ' + email"
+          ><ProfileButton
+            ref="profileButton"
+            compact
+            :email="email"
+            :aria-expanded="profile"
+            @click="showProfile"
+        /></AppTooltip>
       </header>
     </template>
-    <ProfileButton
-      v-else
-      ref="profileButton"
-      compact
-      class="setup-profile"
-      :email="email"
-      :aria-expanded="profile"
-      @click="showProfile"
-    />
+    <AppTooltip v-else side="top" :label="t('shell.profile') + ' ' + email"
+      ><ProfileButton
+        ref="profileButton"
+        compact
+        class="setup-profile"
+        :email="email"
+        :aria-expanded="profile"
+        @click="showProfile"
+    /></AppTooltip>
     <ProfileMenu
       v-if="!masked && trigger && profile"
       v-model="profile"

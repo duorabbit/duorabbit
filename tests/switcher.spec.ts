@@ -46,7 +46,7 @@ test('the palette keeps the five most recent active visits and follows keyboard 
 }) => {
   await page.setViewportSize({ width: 320, height: 568 })
   await page.emulateMedia({ colorScheme: 'dark' })
-  for (const i of [2, 20, 4, 5, 6, 7]) {
+  for (const i of [19, 20, 4, 5, 6, 7]) {
     await page.goto('/projects/' + site(i).id + '/settings')
     await expect(page.getByRole('heading', { name: 'Site ' + String(i) })).toBeVisible()
   }
@@ -56,7 +56,9 @@ test('the palette keeps the five most recent active visits and follows keyboard 
     menu.getByRole('group', { name: 'Recent projects' }).getByRole('button', { name: /^Site/ }),
   ).toHaveCount(5, { timeout: 1500 })
   await expect(
-    menu.getByRole('group', { name: 'Recent projects' }).getByRole('button', { name: /^Site 2\b/ }),
+    menu
+      .getByRole('group', { name: 'Recent projects' })
+      .getByRole('button', { name: /^Site 19\b/ }),
   ).toHaveCount(0)
   for (const [index, id] of [7, 6, 5, 4, 20].entries()) {
     await expect(
@@ -66,9 +68,17 @@ test('the palette keeps the five most recent active visits and follows keyboard 
         .nth(index),
     ).toHaveAccessibleName(new RegExp('\\bSite ' + String(id) + '\\b'))
   }
-  expect(await page.evaluate(() => localStorage.getItem('recentProjects'))).toBe(
-    JSON.stringify([7, 6, 5, 4, 20].map((id) => site(id).id)),
+  const visits = await page.evaluate(() => localStorage.getItem('recentProjects'))
+  expect(JSON.parse(visits ?? 'null')).toEqual([7, 6, 5, 4, 20].map((id) => site(id).id))
+  const others = menu.getByRole('button', { name: /^Site (2|19)\b/ })
+  await expect(others.first()).toHaveAccessibleName(/^Site 2\b/)
+  const search = menu.getByRole('searchbox')
+  await search.fill('Site')
+  await expect(menu.getByRole('button', { name: /^Site / }).first()).toHaveAccessibleName(
+    /^Site 7 /,
   )
+  await expect(others.first()).toHaveAccessibleName(/^Site 2\b/)
+  await search.fill('')
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')
@@ -989,9 +999,11 @@ test('only a successful list cleans saved pins and appends new and restored proj
   await page.getByRole('button', { name: 'Try again' }).click()
   const avatars = page.getByRole('group', { name: 'Quick access' }).getByRole('button')
   await expect(avatars).toHaveCount(3)
-  expect(await readOrder()).toBe(
-    JSON.stringify({ custom: true, pins: [site(4).id], manual: [2, 4, 5].map((i) => site(i).id) }),
-  )
+  expect(JSON.parse((await readOrder()) ?? 'null')).toEqual({
+    custom: true,
+    pins: [site(4).id],
+    manual: [2, 4, 5].map((i) => site(i).id),
+  })
   await page.route('/api/projects', (route) =>
     route.fulfill({ json: [site(2), site(3), site(4), site(5), site(6)] }),
   )
@@ -1028,4 +1040,97 @@ test('read-only storage keeps order edits in the tab and Recent explicitly refre
   await page.keyboard.press('Escape')
   await expect(avatars.first()).toHaveAccessibleName(/Site 7 .*Pinned/)
   await expect(avatars.nth(1)).toHaveAccessibleName(/Site 8 /)
+})
+
+test('reselecting Recent refreshes both rails without another visit', async ({ page, context }) => {
+  await page.goto('/projects')
+  const rail = page.getByRole('group', { name: 'Quick access' }).getByRole('button')
+  await expect(rail.first()).toHaveAccessibleName(/^Shop /)
+  const other = await context.newPage()
+  await other.goto('/projects')
+  await other.getByRole('button', { name: /Switch project/ }).click()
+  const menu = other.getByRole('dialog')
+  const refresh = menu.getByRole('button', { name: 'Recent', exact: true })
+  await refresh.click()
+  await menu.getByRole('button', { name: /^Site 8 / }).click()
+  await expect(other.getByLabel('Project name')).toHaveValue('Site 8')
+  await expect(rail.first()).toHaveAccessibleName(/^Shop /)
+  await other.getByRole('button', { name: /Switch project/ }).click()
+  await refresh.click()
+  await expect(rail.first()).toHaveAccessibleName(/^Site 8 /)
+  await expect(page).toHaveURL('/projects')
+  await expect(other).toHaveURL(settingsPath(8))
+  expect(
+    JSON.parse((await page.evaluate(() => localStorage.getItem('recentProjects'))) ?? 'null'),
+  ).toEqual([site(8).id])
+})
+
+test('focus follows navigation across the phone boundary and stays in the editor', async ({
+  page,
+}) => {
+  await page.goto(settingsPath(2))
+  const phone = () => page.setViewportSize({ width: 767, height: 640 })
+  const tablet = () => page.setViewportSize({ width: 768, height: 640 })
+  const menu = page.getByRole('button', { name: 'Expand sidebar' })
+  const profile = page.getByRole('button', { name: 'Profile' })
+  const overview = page.getByRole('button', { name: 'Overview' })
+  for (const action of [
+    page.getByRole('group', { name: 'Quick access' }).getByRole('button').first(),
+    page.getByRole('link', { name: 'New project' }),
+    page.getByRole('button', { name: 'Trash' }),
+    overview,
+  ]) {
+    await action.focus()
+    await phone()
+    await expect(menu).toBeFocused()
+    await overview.focus()
+    await tablet()
+    await expect(menu).toBeFocused()
+  }
+  await profile.focus()
+  await phone()
+  await expect(page.getByRole('complementary')).toBeHidden()
+  await expect(profile).toBeFocused()
+  await tablet()
+  await expect(page.getByRole('complementary')).toBeVisible()
+  await expect(profile).toBeFocused()
+  const editor = page.getByLabel('Project name')
+  await editor.fill('Draft')
+  await phone()
+  await expect(page.getByRole('complementary')).toBeHidden()
+  await expect(editor).toBeFocused()
+})
+
+test.describe('phone icon hints', () => {
+  test.use({ hasTouch: true, viewport: { width: 320, height: 480 } })
+  test('navigation and order controls explain focus and hover without blocking taps', async ({
+    page,
+  }) => {
+    const hint = async (name: string) => {
+      const button = page.getByRole('button', { name, exact: true })
+      await button.focus()
+      const tip = page.getByRole('tooltip')
+      await expect(tip).toContainText(name)
+      await button.blur()
+      await expect(tip).toHaveCount(0)
+      await button.hover()
+      await expect(tip).toContainText(name)
+      await page.mouse.move(2, 2)
+      return button
+    }
+    await page.goto('/settings/appearance')
+    await hint('Close')
+    await page.goto('/projects')
+    await hint('Expand sidebar')
+    await hint('Profile')
+    await page.getByRole('button', { name: 'Switch project' }).tap()
+    await hint('Close')
+    const siteName = 'Shop ' + site(0).id
+    await (await hint('Pin ' + siteName)).tap()
+    await (await hint('Unpin ' + siteName)).tap()
+    await page.getByRole('button', { name: 'Custom order' }).tap()
+    await hint('Move down ' + siteName)
+    await (await hint('Move up Shop ' + site(1).id)).tap()
+    await expect(page.getByRole('button', { name: 'Move up Shop ' + site(1).id })).toBeDisabled()
+  })
 })

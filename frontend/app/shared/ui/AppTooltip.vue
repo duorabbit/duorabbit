@@ -1,12 +1,20 @@
 <script setup lang="ts">
 import {
+  injectDialogRootContext,
   TooltipProvider,
   TooltipRoot,
   TooltipTrigger,
   TooltipPortal,
   TooltipContent,
 } from 'reka-ui'
-defineProps<{ label: string; disabled?: boolean; keepOpenOnClick?: boolean }>()
+defineProps<{
+  label: string
+  side?: 'top' | 'right'
+  disabled?: boolean
+  keepOpenOnClick?: boolean
+}>()
+// Reka sends Escape only to the top layer. Keep the dialog's single-Escape dismissal.
+const dialog = injectDialogRootContext(null)
 const open = ref(false)
 function show() {
   open.value = true
@@ -17,15 +25,20 @@ function show() {
     <TooltipRoot v-model:open="open" :disable-closing-trigger="keepOpenOnClick">
       <TooltipTrigger as-child><slot :show="show" /></TooltipTrigger>
       <TooltipPortal>
-        <TooltipContent class="tip" side="right" :side-offset="8" :collision-padding="8">{{
-          label
-        }}</TooltipContent>
+        <TooltipContent
+          class="app-tooltip"
+          :side="side ?? 'right'"
+          :side-offset="8"
+          :collision-padding="8"
+          @escape-key-down="dialog?.onOpenChange(false)"
+          >{{ label }}</TooltipContent
+        >
       </TooltipPortal>
     </TooltipRoot>
   </TooltipProvider>
 </template>
-<style scoped>
-:deep(.tip) {
+<style>
+.app-tooltip {
   background: var(--text);
   color: var(--surface);
   padding: 6px 9px;

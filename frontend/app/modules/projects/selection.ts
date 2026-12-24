@@ -1,4 +1,4 @@
-import { clearProjectOrder, useProjectOrder } from './order'
+import { clearProjectOrder, quickAccessLimit, useProjectOrder } from './order'
 import { isPersonalSettings } from '~/shared/routes'
 import type { useProjects } from './queries'
 import type { Project } from './project'
@@ -6,8 +6,11 @@ import type { Project } from './project'
 const recentKey = 'recentProjects'
 const legacyKey = 'lastProject'
 const recent = shallowRef<string[]>([])
-function fiveRecent(ids: unknown[]) {
-  return [...new Set(ids.filter((id): id is string => typeof id === 'string'))].slice(0, 5)
+function recentIds(ids: unknown[]) {
+  return [...new Set(ids.filter((id): id is string => typeof id === 'string'))].slice(
+    0,
+    quickAccessLimit,
+  )
 }
 
 let memoryOnly = false
@@ -17,7 +20,7 @@ function read(): string[] {
     const saved: unknown = JSON.parse(localStorage.getItem(recentKey) ?? '[]')
     const ids: unknown[] = Array.isArray(saved) ? saved : []
     const last = localStorage.getItem(legacyKey)
-    return fiveRecent([last, ...ids])
+    return recentIds([last, ...ids])
   } catch {
     return recent.value
   }
@@ -85,7 +88,7 @@ export function rememberProject(id: string) {
   pending = undefined
   if (started < latest) return
   latest = started
-  save(fiveRecent([id, ...read()]))
+  save(recentIds([id, ...read()]))
   if (!memoryOnly) channel.postMessage(started)
 }
 
@@ -97,7 +100,7 @@ export function useRecentProjects({
 }: ReturnType<typeof useProjects>) {
   // Keep the rail in its opening order while the switcher follows each visit.
   const opening = shallowRef(read())
-  const { quick, order, begin, reconcile } = useProjectOrder(active, opening, recent)
+  const { ordered, order, begin, reconcile } = useProjectOrder(active, opening, read)
   let requested = performance.timeOrigin + performance.now()
   watch(
     [active, isFetching, isPaused, errorKey],
@@ -130,5 +133,7 @@ export function useRecentProjects({
   const history = computed(() =>
     recent.value.filter((id) => active.value?.some((site) => site.id === id)),
   )
-  return { recent: history, quick, order }
+  const quick = computed(() => ordered(opening.value))
+  const switcher = computed(() => ordered(history.value))
+  return { recent: history, quick, switcher, order }
 }

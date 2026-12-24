@@ -6,6 +6,7 @@ export type SidebarProject = {
 }
 
 export type ProjectOrder = {
+  limit: number
   custom: boolean
   pins: string[]
   mode(custom: boolean): void

@@ -1,5 +1,7 @@
 import type { Project } from './project'
 
+export const quickAccessLimit = 5
+
 type Order = { custom: boolean; pins: string[]; manual: string[] }
 const key = 'projectOrder'
 const initial: Order = { custom: false, pins: [], manual: [] }
@@ -55,7 +57,7 @@ function decode(raw: string | null): Order {
 export function useProjectOrder(
   active: Ref<Project[] | undefined>,
   opening: Ref<string[]>,
-  recent: Ref<string[]>,
+  readRecent: () => string[],
 ) {
   const sites = computed(() => new Map(active.value?.map((site) => [site.id, site])))
   const current = computed(() => {
@@ -63,7 +65,7 @@ export function useProjectOrder(
     const available = (ids: string[]) => [...new Set(ids)].filter((id) => sites.value.has(id))
     return {
       custom,
-      pins: available(pins).slice(0, 5),
+      pins: available(pins).slice(0, quickAccessLimit),
       manual: custom || manual.length ? available([...manual, ...sites.value.keys()]) : [],
     }
   })
@@ -83,20 +85,27 @@ export function useProjectOrder(
     // A queued event can describe an older write than the one in storage.
     const previous = saved.value
     saved.value = decode(read())
-    if (previous.custom && !saved.value.custom) opening.value = recent.value
+    if (previous.custom && !saved.value.custom) opening.value = readRecent()
+  }
+  // Re-selecting Recent can leave the stored order byte-for-byte unchanged.
+  // Signal only the refresh. Each tab reads its own current session's data.
+  const refresh = new BroadcastChannel('duorabbit-recent')
+  refresh.onmessage = () => {
+    if (!memoryOnly && !decode(read()).custom) opening.value = readRecent()
   }
   window.addEventListener('storage', sync)
   onUnmounted(() => {
+    refresh.close()
     window.removeEventListener('storage', sync)
   })
-  const quick = computed(() => {
+  function ordered(visits: string[]) {
     const { pins, custom, manual } = current.value
-    return [
-      ...new Set([...pins, ...(custom ? manual : opening.value), ...sites.value.keys()]),
-    ].flatMap((id) => sites.value.get(id) ?? [])
-  })
+    return [...new Set([...pins, ...(custom ? manual : visits), ...sites.value.keys()])].flatMap(
+      (id) => sites.value.get(id) ?? [],
+    )
+  }
   function mode(custom: boolean) {
-    if (!custom) opening.value = recent.value
+    if (!custom) opening.value = readRecent()
     const manual =
       custom && !current.value.manual.length
         ? [...new Set([...opening.value, ...sites.value.keys()])].filter((id) =>
@@ -104,10 +113,11 @@ export function useProjectOrder(
           )
         : current.value.manual
     save({ ...current.value, custom, manual })
+    if (!custom && !memoryOnly) refresh.postMessage(null)
   }
   function pin(id: string) {
     const { pins } = current.value
-    if (!pins.includes(id) && pins.length >= 5) return
+    if (!pins.includes(id) && pins.length >= quickAccessLimit) return
     save({
       ...current.value,
       pins: pins.includes(id) ? pins.filter((item) => item !== id) : [...pins, id],
@@ -127,11 +137,12 @@ export function useProjectOrder(
     save({ ...current.value, [pinned ? 'pins' : 'manual']: list })
   }
   const order = computed(() => ({
+    limit: quickAccessLimit,
     custom: current.value.custom,
     pins: current.value.pins,
     mode,
     pin,
     move,
   }))
-  return { quick, order, begin, reconcile }
+  return { ordered, order, begin, reconcile }
 }
