@@ -35,7 +35,7 @@ const props = defineProps<{
 provideTrash(() => props.masked)
 const projects = useProjects()
 const { active, trash } = projects
-const recent = useRecentProjects(projects)
+const { recent, quick } = useRecentProjects(projects)
 const current = ref<string>()
 watchEffect(() => {
   if (id.value) current.value = id.value
@@ -72,6 +72,7 @@ async function logout() {
     :sites="active"
     :trash-count="trash?.length"
     :recent="recent"
+    :quick="quick"
     :current="current"
     :creating="creating"
     :masked="masked"

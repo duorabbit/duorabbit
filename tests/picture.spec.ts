@@ -90,6 +90,7 @@ test('replacing and removing a picture updates both tabs and preserves the Gener
     await page.locator('input[type=file]').setInputFiles(await picture(page, color))
     await page.getByText('Save picture').click()
     await expectPicture(avatar, color)
+    await expectPicture(page.getByRole('group', { name: 'Quick access' }).locator('img'), color)
     await expectPicture(page.locator('form img'), color)
     await expectPicture(page.getByRole('button', { name: /Switch project/ }).locator('img'), color)
     await page.getByRole('button', { name: /Switch project/ }).click()

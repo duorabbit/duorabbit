@@ -608,3 +608,117 @@ test('resetting appearance preserves the order of recent projects', async ({ pag
   await expect(recent.nth(0)).toHaveAccessibleName(/\bSite 2\b/)
   await expect(recent.nth(1)).toHaveAccessibleName(/\bSite 4\b/)
 })
+
+for (const count of [1, 5, 6, 50]) {
+  test(`quick access keeps the first five positions with ${String(count)} projects`, async ({
+    page,
+  }) => {
+    await page.route('/api/projects', (route) => route.fulfill({ json: sites.slice(0, count) }))
+    await page.goto('/projects')
+    const rail = page.getByRole('group', { name: 'Quick access' })
+    const avatars = rail.getByRole('button')
+    await expect(avatars).toHaveCount(Math.min(count, 5))
+    await expect(page.getByRole('button', { name: 'Show more projects' })).toHaveCount(
+      count > 5 ? 1 : 0,
+    )
+    const positions = () =>
+      avatars.evaluateAll((items) =>
+        items.map((item) => {
+          const { x, y, width, height } = item.getBoundingClientRect()
+          return { x, y, width, height }
+        }),
+      )
+    const before = await positions()
+    for (const box of before) {
+      expect(box.width).toBeGreaterThanOrEqual(44)
+      expect(box.height).toBeGreaterThanOrEqual(44)
+    }
+    const index = Math.min(4, count - 1)
+    const target = avatars.nth(index)
+    await expect(target).toHaveAccessibleName(new RegExp(site(index).name))
+    await target.press('Enter')
+    await expect(page).toHaveURL('/projects/' + site(index).id + '/settings')
+    await expect(target).toHaveAttribute('aria-current', 'true')
+    expect(await positions()).toEqual(before)
+    await expect(page.getByLabel('Project name')).toHaveValue(site(index).name)
+    await page.reload()
+    await expect(avatars.first()).toHaveAccessibleName(new RegExp(site(index).name))
+  })
+}
+
+test('search reveals a distant project inline and folding keeps its context', async ({ page }) => {
+  await page.goto('/projects/' + site(2).id + '/settings')
+  const picker = page.getByRole('button', { name: /Switch project/ })
+  const quick = page.getByRole('group', { name: 'Quick access' })
+  const workspace = page.getByRole('navigation', { name: 'Workspace' })
+  const bounds = await quick.boundingBox()
+  const content = await page.getByLabel('Project name').boundingBox()
+  await picker.click()
+  const search = page.getByRole('searchbox')
+  await search.fill('news49')
+  await search.press('Enter')
+  const last = workspace.getByRole('button', { name: /Site 49/ })
+  await expect(last).toBeInViewport({ ratio: 1 })
+  await expect(last).toHaveAttribute('aria-current', 'true')
+  await expect(page.getByLabel('Project name')).toHaveValue('Site 49')
+  expect(await quick.boundingBox()).toEqual(bounds)
+  expect(await page.getByLabel('Project name').boundingBox()).toEqual(content)
+  await last.press('Escape')
+  const more = workspace.getByRole('button', { name: 'Show more projects' })
+  await expect(more).toBeFocused()
+  await expect(last).toHaveCount(0)
+  await expect(quick.locator('[aria-current=true]')).toHaveCount(0)
+  await expect(picker).toHaveAccessibleName(/Site 49/)
+  await more.press('Space')
+  await expect(last).toBeInViewport({ ratio: 1 })
+})
+
+test.describe('touch project shortcuts', () => {
+  test.use({ hasTouch: true, viewport: { width: 768, height: 768 } })
+  for (const motion of ['system', 'personal', 'normal']) {
+    test(`the sixth avatar respects ${motion} motion and accepts taps`, async ({ page }) => {
+      await page.route('/api/projects', (route) => route.fulfill({ json: sites.slice(0, 6) }))
+      if (motion === 'system') await page.emulateMedia({ reducedMotion: 'reduce' })
+      if (motion === 'personal')
+        await page.addInitScript(() => {
+          localStorage.setItem('motion', 'on')
+        })
+      await page.goto('/projects')
+      const workspace = page.getByRole('navigation', { name: 'Workspace' })
+      await workspace.getByRole('button', { name: 'Show more projects' }).tap()
+      const sixth = workspace.getByRole('button', { name: /Site 5/ })
+      await expect(sixth).toBeInViewport({ ratio: 1 })
+      if (motion === 'normal') await expect(sixth).not.toHaveCSS('transition-duration', '0s')
+      else await expect(sixth).toHaveCSS('transition-duration', '0s')
+      await sixth.tap()
+      await expect(page.getByLabel('Project name')).toHaveValue('Site 5')
+      await workspace.getByRole('button', { name: 'Show fewer projects' }).tap()
+      await expect(sixth).toHaveCount(0)
+    })
+  }
+})
+
+test('a hidden picture waits for expansion and a missing picture falls back to the initial', async ({
+  page,
+}) => {
+  const sixth = { ...site(5), has_picture: true }
+  await page.route('/api/projects', (route) =>
+    route.fulfill({ json: [...sites.slice(0, 5), sixth] }),
+  )
+  let reads = 0
+  await page.route('/api/projects/' + sixth.id + '/picture', (route) => {
+    reads++
+    return route.fulfill({ status: 404 })
+  })
+  await page.goto('/projects/' + site(2).id + '/settings')
+  const more = page.getByRole('button', { name: 'Show more projects' })
+  await more.focus()
+  await expect(page.getByRole('tooltip')).toContainText('Show more projects')
+  expect(reads).toBe(0)
+  await more.press('Enter')
+  await expect.poll(() => reads).toBe(1)
+  const avatar = page
+    .getByRole('navigation', { name: 'Workspace' })
+    .getByRole('button', { name: /Site 5/ })
+  await expect(avatar).toHaveText('S')
+})

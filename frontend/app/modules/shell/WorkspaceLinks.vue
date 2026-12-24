@@ -23,6 +23,7 @@ defineEmits<{ home: []; navigate: [] }>()
       <IconFolders aria-hidden="true" /><span v-if="!compact">{{ t('shell.all') }}</span>
     </button>
   </AppTooltip>
+  <slot />
   <AppTooltip v-if="compact" :label="t('projects.new')">
     <!-- The list, trash and creation form are aliases of the same route. -->
     <NuxtLink

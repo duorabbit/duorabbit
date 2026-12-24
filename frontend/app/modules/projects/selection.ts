@@ -93,6 +93,13 @@ export function useRecentProjects({
   isPaused,
   errorKey,
 }: ReturnType<typeof useProjects>) {
+  // Keep the rail in its opening order while the switcher follows each visit.
+  const opening = shallowRef(read())
+  const quick = computed(() => {
+    const sites = active.value ?? []
+    const byId = new Map(sites.map((site) => [site.id, site]))
+    return [...new Set([...opening.value, ...byId.keys()])].flatMap((id) => byId.get(id) ?? [])
+  })
   let requested = performance.timeOrigin + performance.now()
   watch(
     [active, isFetching, isPaused, errorKey],
@@ -102,6 +109,7 @@ export function useRecentProjects({
         return
       }
       if (!sites || isPaused.value || errorKey.value) return
+      opening.value = opening.value.filter((id) => sites.some((site) => site.id === id))
       const visits = read()
       const ids = visits.filter((id) => sites.some((site) => site.id === id))
       // A project opened since the request began may be absent from this snapshot.
@@ -119,5 +127,8 @@ export function useRecentProjects({
   onUnmounted(() => {
     window.removeEventListener('storage', sync)
   })
-  return computed(() => recent.value.filter((id) => active.value?.some((site) => site.id === id)))
+  const history = computed(() =>
+    recent.value.filter((id) => active.value?.some((site) => site.id === id)),
+  )
+  return { recent: history, quick }
 }

@@ -10,6 +10,7 @@ import {
   IconMenu2,
   IconX,
 } from '@tabler/icons-vue'
+import ProjectRail from './ProjectRail.vue'
 import ProjectSwitcher from './ProjectSwitcher.vue'
 import ProfileMenu from './ProfileMenu.vue'
 import ProfileButton from './ProfileButton.vue'
@@ -20,6 +21,7 @@ import { t } from '~/shared/i18n'
 const props = defineProps<{
   dirty?: boolean | undefined
   recent: string[]
+  quick: SidebarProject[]
   sites?: SidebarProject[]
   current?: string
   inTrash?: boolean
@@ -193,7 +195,11 @@ onDeactivated(() => {
           :trash-count="trashCount"
           :current="!creating && !detail && !inTrash"
           @home="windowScroll"
-        />
+        >
+          <ProjectRail v-if="quick.length" :sites="quick" :current="current">
+            <template #default="{ site }"><slot name="avatar" :site="site" /></template>
+          </ProjectRail>
+        </WorkspaceLinks>
         <AppTooltip :label="t('shell.profile') + ' ' + email">
           <ProfileButton
             ref="profileButton"

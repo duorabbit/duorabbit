@@ -21,12 +21,14 @@ defineProps<{ label: string; disabled?: boolean }>()
   </TooltipProvider>
 </template>
 <style scoped>
-.tip {
+:deep(.tip) {
   background: var(--text);
   color: var(--surface);
   padding: 6px 9px;
   border-radius: 6px;
   font-size: 12px;
   z-index: 30;
+  max-width: min(320px, var(--reka-tooltip-content-available-width));
+  overflow-wrap: anywhere;
 }
 </style>
