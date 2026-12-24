@@ -392,15 +392,15 @@ for (const motion of ['normal', 'system', 'Appearance']) {
     await expect(check).toBeVisible()
     const expected = motion === 'normal' ? 1 : 0
     await expect.poll(() => starts).toBe(expected)
-    await check.evaluate(async (icon) => {
-      await Promise.all(icon.getAnimations().map((animation) => animation.finished))
-    })
+    // Removing the transition class can reject an animation's finished promise.
+    const animations = () => check.evaluate((icon) => icon.getAnimations().length)
+    await expect.poll(animations).toBe(0)
     for (const hidden of [true, false]) {
       await setHidden(page, hidden)
       await expect(status).toBeVisible({ visible: !hidden })
     }
     await expect(check).toBeVisible()
-    expect(await check.evaluate((icon) => icon.getAnimations().length)).toBe(0)
+    expect(await animations()).toBe(0)
     expect(starts).toBe(expected)
     expect(posts).toBe(1)
   })
