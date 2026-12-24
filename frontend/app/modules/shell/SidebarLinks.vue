@@ -15,6 +15,7 @@ defineProps<{
   collapsed?: boolean
 }>()
 const emit = defineEmits<{ navigate: [] }>()
+const reportId = useId() + '-report-'
 const reports = [
   [IconLayoutDashboard, t('shell.overview')],
   [IconRoute, t('shell.sources')],
@@ -26,14 +27,20 @@ const reports = [
   <nav :class="{ tabs }" :aria-label="t('shell.navigation')">
     <p v-if="!tabs && !collapsed">{{ t('shell.analytics') }}</p>
     <AppTooltip
-      v-for="[icon, label] in reports"
+      v-for="([icon, label], index) in reports"
       :key="label"
       v-slot="{ show }"
       keep-open-on-click
       :label="t('shell.soon', { report: label })"
     >
-      <button aria-disabled="true" :aria-label="label" @click="show">
+      <button
+        aria-disabled="true"
+        :aria-label="label"
+        :aria-describedby="reportId + index"
+        @click="show"
+      >
         <component :is="icon" aria-hidden="true" /><span v-if="!collapsed">{{ label }}</span>
+        <span :id="reportId + index" hidden>{{ t('shell.soon', { report: label }) }}</span>
       </button></AppTooltip
     >
     <p v-if="!tabs && !collapsed && project">{{ t('shell.manage') }}</p>

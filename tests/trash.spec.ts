@@ -45,7 +45,7 @@ test('deleting the selected project protects drafts, clears history and offers U
   await expect(dialog).toContainText('7 days')
   await dialog.getByRole('button', { name: 'Move to Trash' }).click()
   await expect(page).toHaveURL('/projects')
-  await expect(page.getByText('No projects yet')).toBeVisible()
+  await expect(page.getByText('No active projects')).toBeVisible()
   await expect(button('Trash 1')).toBeVisible()
   // The list reloads behind the notification and shows its own status, "Loading…".
   await expect(

@@ -80,7 +80,11 @@ test('with only trash the sidebar offers creation and no project shortcut', asyn
     route.fulfill({ json: [{ ...sites[0], delete_at: '2028-12-27T09:30:00Z' }] }),
   )
   await page.goto('/projects')
-  await expect(page.getByText('No projects yet')).toBeVisible()
+  await expect(page.getByText('No active projects')).toBeVisible()
+  await expect(page.getByRole('button', { name: /Profile/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Switch project/ })).toHaveCount(0)
+  await page.getByRole('link', { name: 'Restore a project from Trash' }).click()
+  await expect(page.getByRole('button', { name: 'Restore', exact: true })).toBeEnabled()
   await page.keyboard.press('Control+k')
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await page
@@ -777,4 +781,47 @@ test('a hidden picture waits for expansion and a missing picture falls back to t
     .getByRole('navigation', { name: 'Workspace' })
     .getByRole('button', { name: /Site 5/ })
   await expect(avatar).toHaveText('S')
+})
+
+test('retrying the home list opens the last visit after a failed read', async ({ page }) => {
+  await page.goto(settingsPath(3))
+  await expect(page.getByLabel('Project name')).toHaveValue('Site 3')
+  const ready = Promise.withResolvers<undefined>()
+  await page.route(
+    '/api/projects',
+    async (route) => {
+      await ready.promise
+      await route.fulfill({ status: 500 })
+    },
+    { times: 1 },
+  )
+  await page.goto('/')
+  await expect(page.getByRole('status')).toHaveText('Loading…')
+  ready.resolve(undefined)
+  await expect(page.getByRole('alert')).toContainText('The server could not complete the request.')
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page).toHaveURL(settingsPath(3))
+  await expect(page.getByLabel('Project name')).toHaveValue('Site 3')
+})
+
+test('an empty search can be corrected to distinguish long duplicate names', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  const name = 'Orchard'.repeat(14)
+  const twins = [site(2), site(3)].map((item) => ({ ...item, name }))
+  await page.route('/api/projects', (route) => route.fulfill({ json: twins }))
+  await page.goto('/projects')
+  await expect(page.getByRole('heading', { name })).toHaveCount(2)
+  await page.keyboard.press('Control+k')
+  const menu = page.getByRole('dialog', { name: 'Switch project' })
+  const search = menu.getByRole('searchbox')
+  await search.fill('unmatched')
+  await search.press('Enter')
+  await expect(menu.getByRole('status')).toHaveText('No matching projects')
+  await expect(search).toBeFocused()
+  await search.fill('Orchard')
+  for (const item of twins) await expect(menu.getByText(item.id)).toBeVisible()
+  expect(await menu.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await search.fill('news3.org')
+  await search.press('Enter')
+  await expect(page).toHaveURL(settingsPath(3))
 })

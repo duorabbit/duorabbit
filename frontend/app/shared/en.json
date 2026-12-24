@@ -146,6 +146,8 @@
   "projects.success": "Project created",
   "projects.view": "View projects",
   "projects.new": "New project",
+  "projects.noActive": "No active projects",
+  "projects.restoreFromTrash": "Restore a project from Trash",
   "projects.empty": "No projects yet",
   "projects.invitation": "Create a project for the first site you want to measure.",
   "projects.stale": "This list may be out of date.",

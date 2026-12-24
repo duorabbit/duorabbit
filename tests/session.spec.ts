@@ -478,8 +478,18 @@ test('a pending return removes the open dialog and its keyboard controls', async
 
 test('the sidebar remembers desktop collapse and keeps reports unavailable', async ({ page }) => {
   await page.goto('/')
-  await expect(page.getByRole('button', { name: 'Overview' })).toBeDisabled()
-  await expect(page.getByText('Live now')).toBeVisible()
+  await expect(page).toHaveURL('/projects')
+  for (const name of ['Overview', 'Sources', 'Pages', 'Audience']) {
+    const report = page.getByRole('button', { name, exact: true })
+    await expect(report).toBeDisabled()
+    await expect(report).toHaveAccessibleDescription(name + ' · Coming soon')
+    await report.focus()
+    await expect(page.getByRole('tooltip')).toContainText(name + ' · Coming soon')
+    await report.press('Enter')
+    await expect(page).toHaveURL('/projects')
+    await expect(page.getByRole('heading', { name: 'No projects yet' })).toBeVisible()
+  }
+  await expect(page.getByText('Live now')).toContainText('—')
   await page.getByRole('button', { name: 'Collapse sidebar' }).click()
   await page.reload()
   await expect(page.getByRole('button', { name: 'Expand sidebar' })).toBeVisible()

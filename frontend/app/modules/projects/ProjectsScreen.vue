@@ -67,8 +67,18 @@ const matches = computed(() => {
       >
       <template v-else>
         <span class="mark"><IconWorld aria-hidden="true" /></span>
-        <h2>{{ t('projects.empty') }}</h2>
-        <p>{{ t('projects.invitation') }}</p>
+        <template v-if="trash?.length">
+          <h2>{{ t('projects.noActive') }}</h2>
+          <NuxtLink
+            class="inline-flex min-h-11 items-center underline"
+            :to="{ path: '/projects/trash', force: true }"
+            >{{ t('projects.restoreFromTrash') }}</NuxtLink
+          >
+        </template>
+        <template v-else>
+          <h2>{{ t('projects.empty') }}</h2>
+          <p>{{ t('projects.invitation') }}</p>
+        </template>
         <AppButton @click="$emit('create')"
           ><IconPlus aria-hidden="true" />{{ t('projects.new') }}</AppButton
         >
