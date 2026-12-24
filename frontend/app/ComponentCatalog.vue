@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import copy from './catalog.en.json'
 import { ProfileButton } from '~/modules/shell'
-import { ThemeOptions } from '~/modules/settings'
+import { themes, ThemeOptions } from '~/modules/settings'
 import { AppToast, AppBrand, AppButton, AppField, AppDialog, AppTooltip } from '~/shared/ui'
 import SetupSteps from '~/shared/ui/SetupSteps.vue'
-import { t } from '~/shared/i18n'
+import { t, formatNumber } from '~/shared/i18n'
 
 const tokens = [
+  '--canvas',
+  '--menu',
   '--surface',
   '--text',
   '--accent',
@@ -14,6 +16,11 @@ const tokens = [
   '--muted',
   '--line',
   '--field',
+  '--selection',
+  '--warning',
+  '--success',
+  '--series-primary',
+  '--series-secondary',
   '--error',
   '--focus',
   '--mast',
@@ -51,6 +58,14 @@ function dismiss() {
     <section>
       <h2>{{ copy.type }}</h2>
       <strong>{{ copy.sample }}</strong>
+      <span class="text-metric font-semibold tabular-nums">{{ formatNumber(24863) }}</span>
+      <span class="text-caption">{{ copy.caption }}</span>
+      <span class="text-xs text-(--muted)">{{ copy.hint }}</span>
+      <div inert class="grid grid-cols-2 gap-3">
+        <AppButton v-for="(label, state) in copy.states" :key="state" :class="'preview-' + state">{{
+          label
+        }}</AppButton>
+      </div>
       <p>{{ t('common.product') }}</p>
       <code>{{ email }}</code>
     </section>
@@ -67,9 +82,7 @@ function dismiss() {
       />
 
       <AppField type="select" :label="t('settings.theme')">
-        <option value="">{{ t('settings.system') }}</option>
-        <option>{{ t('settings.light') }}</option>
-        <option>{{ t('settings.dark') }}</option>
+        <option v-for="theme in themes" :key="theme">{{ t(`settings.${theme}`) }}</option>
       </AppField>
     </section>
     <section>
@@ -91,10 +104,7 @@ function dismiss() {
       <h2>{{ copy.actions }}</h2>
       <label
         >{{ copy.notificationType
-        }}<select
-          v-model="variant"
-          class="ml-2 min-h-11 rounded-lg border border-(--line) bg-(--field) px-2"
-        >
+        }}<select v-model="variant" class="ml-2 min-h-11 inset-field px-2">
           <option v-for="(notification, key) in copy.notifications" :key="key" :value="key">
             {{ notification.label }}
           </option>
@@ -131,9 +141,9 @@ function dismiss() {
 </template>
 <style scoped>
 main {
-  max-width: 920px;
-  margin: auto;
-  padding: 24px 16px;
+  background: var(--canvas);
+  padding-inline: max(16px, (100% - 888px) / 2);
+  padding-block: 24px;
   display: grid;
   gap: 16px;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
@@ -156,22 +166,25 @@ section {
   align-content: start;
   gap: 16px;
   padding: 16px;
-  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--panel-shadow);
+  border-radius: var(--radius-xl);
   border: 1px solid var(--line);
 }
 ul {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(144px, 1fr));
   gap: 12px;
 }
 i {
   display: block;
   height: 32px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--radius-lg);
 }
 strong {
-  font-size: 26px;
+  font-size: 18px;
+  line-height: 24px;
   letter-spacing: -0.04em;
 }
 .bar {

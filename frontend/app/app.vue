@@ -3,6 +3,7 @@ import { loadRouteLocation } from 'vue-router'
 import { setupTransition } from '~/shared/ui/setupTransition'
 import { useAccess } from '~/modules/account'
 import {
+  useProjectVisits,
   clearProjectSelection,
   useProjectUpdates,
   provideTrackingDeadlines,
@@ -18,8 +19,7 @@ useHead(() => ({
     'data-motion': appearanceStore.motion,
     'data-density': appearanceStore.density,
     'data-sidebar': appearanceStore.sidebar,
-    'data-theme': appearanceStore.choice,
-    class: `accent-${appearanceStore.accent}`,
+    class: `theme-${appearanceStore.palette} accent-${appearanceStore.accent}`,
   },
 }))
 const router = useRouter()
@@ -31,6 +31,7 @@ const { access, masked, session, retry, online, error } = useAccess(
   () => {
     onboarding.value = route.value.name === 'setup'
   },
+  clearProjectSelection,
 )
 const bridge = useTemplateRef<HTMLElement>('bridge')
 provide(
@@ -42,6 +43,7 @@ watch(onboarding, (active) => {
 })
 provideTrackingDeadlines(session)
 useProjectUpdates()
+useProjectVisits()
 watch(
   access,
   (current, previous) => {
@@ -222,18 +224,43 @@ watchPostEffect(() => {
 @import '@fontsource-variable/jetbrains-mono';
 @import '@fontsource-variable/roboto-mono';
 
+@theme {
+  --radius-lg: 7px;
+  --radius-xl: 12px;
+  --text-caption: 13px;
+  --text-caption--line-height: 18px;
+  --text-metric: 32px;
+  --text-metric--line-height: 38px;
+}
 :root {
   color-scheme: light dark;
+  --field-gap: 20px;
 }
 :root,
 .theme-preview {
-  --surface: light-dark(#fff, #17181c);
-  --text: light-dark(#1b1e23, #f7f7fa);
-
-  --muted: light-dark(#666c78, #a7acb8);
-  --line: light-dark(#dfe2e6, #353840);
-  --field: light-dark(#fafbfc, #212328);
-  --error: light-dark(#ba3846, #ff999e);
+  --canvas: light-dark(#dfe2e7, #111);
+  --menu: light-dark(#f8f8f9, #202020);
+  --surface: light-dark(#fff, #252525);
+  --text: light-dark(#202020, #f6f6f6);
+  --muted: light-dark(#6c6c73, #b7b7b7);
+  --line: light-dark(#e7e7eb, #383838);
+  --wash: light-dark(#f1f2f4, #333);
+  --field: color-mix(in srgb, var(--surface) 65%, var(--wash));
+  --field-edge: light-dark(#d3d4d9, #464646);
+  --field-shadow:
+    inset 0 1px 2px light-dark(#1515250b, #0004), 0 1px 0 light-dark(white, #ffffff1c),
+    0 1px 3px #1515250b;
+  --panel-shadow: 0 3px 6px light-dark(#132a4817, #0003), 0 1px 2px #14234212, 0 0 0 1px #14234209;
+  --menu-shadow:
+    0 1px 2px #14234213, 0 0 0 1px #1423420a, inset 0 1px light-dark(#ffffffd9, #ffffff12);
+  --overlay-shadow: 0 6px 24px light-dark(#0002, #0006);
+  --neutral-selection: light-dark(#e9e9e9, #393939);
+  --selection: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  --warning: light-dark(#87430f, #ffb677);
+  --success: light-dark(#166747, #7fd4ab);
+  --series-primary: light-dark(#d75b18, #ff8c45);
+  --series-secondary: light-dark(#536bd6, #93a6ff);
+  --error: light-dark(#bd342d, #ff998d);
   --focus: var(--accent-text);
   --mast: #202329;
   --face: 'Geist Variable', sans-serif;
@@ -260,44 +287,87 @@ watchPostEffect(() => {
   --accent: light-dark(#7145d0, #b8a1ff);
 }
 .accent-mono {
-  --accent: light-dark(#222326, #f6f6f8);
+  --accent: light-dark(#202023, #fff);
+  --on-accent: light-dark(#fff, #181818);
+  --selection: var(--neutral-selection);
 }
-:root[data-theme='dark'],
-.preview-dark {
+.theme-light,
+.theme-snow,
+.theme-paper {
+  color-scheme: light;
+}
+.theme-graphite,
+.theme-black,
+.theme-warm {
   color-scheme: dark;
 }
-:root[data-theme='light'],
-.preview-light {
-  color-scheme: light;
+.theme-snow {
+  --canvas: #f3f3f3;
+  --menu: #fff;
+  --text: #181818;
+  --muted: #686868;
+  --line: #e6e6e6;
+  --neutral-selection: #ededed;
+}
+.theme-paper {
+  --canvas: #e9e3d8;
+  --menu: #f9f5ec;
+  --surface: #fffdf6;
+  --text: #302c25;
+  --muted: #746b5d;
+  --line: #e8e1d4;
+  --neutral-selection: #ede7da;
+  --wash: #eee8da;
+  --field-edge: #dad2c3;
+}
+.theme-black {
+  --canvas: #000;
+  --menu: #101010;
+  --surface: #0c0c0c;
+  --line: #282828;
+  --neutral-selection: #292929;
+  --wash: #222;
+  --field-edge: #393939;
+}
+.theme-warm {
+  --canvas: #151310;
+  --menu: #211f1b;
+  --surface: #282521;
+  --line: #403c36;
+  --neutral-selection: #413d37;
+  --wash: #36332e;
+  --field-edge: #514a42;
 }
 body {
   background: var(--surface);
   color: var(--text);
-  font: 14px/1.4 var(--face);
+  font: 14px/20px var(--face);
   letter-spacing: -0.02em;
   overflow-wrap: anywhere;
 }
 main {
   min-height: 100dvh;
 }
-h1 {
-  font-size: 28px;
-  letter-spacing: -0.048em;
-  line-height: 1.18;
-  font-weight: 620;
-}
+h1,
 h2 {
-  font-size: 17px;
+  font-size: 18px;
+  line-height: 24px;
   letter-spacing: -0.035em;
   font-weight: 600;
+}
+@utility inset-field {
+  background: var(--field);
+  border: 1px solid var(--field-edge);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--field-shadow);
 }
 button {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 9px;
+  gap: 8px;
   cursor: pointer;
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   min-height: 44px;
   min-width: 44px;
   padding: 0 12px;
@@ -311,7 +381,8 @@ button:disabled {
 button:enabled:hover {
   background-color: color-mix(in srgb, currentColor 7%, transparent);
 }
-:focus-visible {
+:focus-visible,
+.preview-focus {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
@@ -325,24 +396,32 @@ html[data-density='compact'] {
   --page-padding: 32px;
   --section-gap: 16px;
   --field-gap: 12px;
-  --row-padding: 9px;
+  --row-padding: 8px;
   --settings-padding: 4px;
   --header-height: 52px;
 }
 @media (min-width: 768px) {
   html[data-sidebar='floating'] {
-    --sidebar-gap: 10px;
+    --sidebar-gap: 8px;
+  }
+  [data-sidebar='floating'] main:has(.workspace) {
+    background: var(--canvas);
+    padding: var(--sidebar-gap) var(--sidebar-gap) var(--sidebar-gap) 0;
+  }
+  [data-sidebar='floating'] .workspace {
+    min-height: calc(100dvh - 2 * var(--sidebar-gap));
+    border-radius: var(--radius-xl);
+    background: var(--surface);
+    box-shadow: var(--panel-shadow);
+  }
+  [data-sidebar='floating'] .workspace > header {
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
   }
   [data-sidebar='floating'] .sidebar {
     margin: var(--sidebar-gap);
-    border-radius: 18px;
-    border: 1px solid var(--line);
-    box-shadow: 0 8px 25px #0001;
-  }
-}
-@media (max-width: 660px) {
-  h1 {
-    font-size: 25px;
+    border-radius: var(--radius-xl);
+    border: none;
+    box-shadow: var(--menu-shadow);
   }
 }
 html[data-motion='on'] {

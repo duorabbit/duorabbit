@@ -4,7 +4,6 @@ import { AppShell } from '~/modules/shell'
 import { useLogout } from '~/modules/account'
 import { ThemeOptions, useAppearance } from '~/modules/settings'
 import {
-  landingProject,
   ProjectForm,
   ProjectAvatar,
   provideTrash,
@@ -24,8 +23,6 @@ const appearance = useAppearance()
 const inTrash = computed(() => props.projectRoute.path === '/projects/trash')
 const id = computed(() => {
   if (typeof props.projectRoute.params.id === 'string') return props.projectRoute.params.id
-  if (props.behindSettings && props.projectRoute.path === '/' && active.value)
-    return landingProject(active.value)?.id
   return undefined
 })
 const props = defineProps<{
@@ -36,8 +33,9 @@ const props = defineProps<{
   firstVisit: boolean
 }>()
 provideTrash(() => props.masked)
-const { active, trash } = useProjects()
-const recent = useRecentProjects(active)
+const projects = useProjects()
+const { active, trash } = projects
+const { recent, quick, switcher, order } = useRecentProjects(projects)
 const current = ref<string>()
 watchEffect(() => {
   if (id.value) current.value = id.value
@@ -71,9 +69,11 @@ async function logout() {
     :theme="t(`settings.${appearance.choice}`)"
     :email="email"
     :in-trash="inTrash"
-    :sites="active"
+    :sites="switcher"
     :trash-count="trash?.length"
     :recent="recent"
+    :order="order"
+    :quick="quick"
     :current="current"
     :creating="creating"
     :masked="masked"

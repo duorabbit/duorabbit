@@ -41,12 +41,17 @@ export function useSessionActions() {
   return session
 }
 
-export function useAccess(enabled: () => boolean, onRegistered: () => void) {
+export function useAccess(
+  enabled: () => boolean,
+  onRegistered: () => void,
+  onGenerationChange: () => void,
+) {
   const client = useQueryClient()
   const session = ref(0)
   let changed = false
   let setupNotice: string | undefined
-  const channel = coordinateSession(() => {
+  const channel = coordinateSession((generationChanged) => {
+    if (generationChanged) onGenerationChange()
     reset(setupNotice)
     void client.resetQueries({ queryKey: accountKeys.access() })
   }, clearSession)
@@ -87,6 +92,7 @@ export function useAccess(enabled: () => boolean, onRegistered: () => void) {
       client.setQueryData(accountKeys.access(), access)
     },
     passwordChanged() {
+      onGenerationChange()
       reset()
       changed = true
       channel.login()

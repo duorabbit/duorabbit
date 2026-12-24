@@ -18,12 +18,21 @@ withDefaults(defineProps<Props>(), { type: 'button', variant: 'primary' })
 <style scoped>
 .primary,
 .primary:enabled:hover {
-  background: var(--accent);
+  background: linear-gradient(#fff1, transparent 55%, #00000005) var(--accent);
+  box-shadow:
+    inset 0 1px #ffffff45,
+    inset 0 -1px 1px #0002,
+    0 1px 2px #0002,
+    0 2px 4px #0001;
   color: var(--on-accent);
-  min-height: 45px;
   font-weight: 620;
 }
-.primary:enabled:hover {
+.primary:is(:enabled:hover, .preview-hover) {
+  filter: brightness(0.94);
+}
+.primary:is(:enabled:active, .preview-pressed) {
+  background-image: none;
+  box-shadow: inset 0 2px 4px #0003;
   filter: brightness(0.94);
 }
 .secondary {

@@ -392,15 +392,15 @@ for (const motion of ['normal', 'system', 'Appearance']) {
     await expect(check).toBeVisible()
     const expected = motion === 'normal' ? 1 : 0
     await expect.poll(() => starts).toBe(expected)
-    await check.evaluate(async (icon) => {
-      await Promise.all(icon.getAnimations().map((animation) => animation.finished))
-    })
+    // Removing the transition class can reject an animation's finished promise.
+    const animations = () => check.evaluate((icon) => icon.getAnimations().length)
+    await expect.poll(animations).toBe(0)
     for (const hidden of [true, false]) {
       await setHidden(page, hidden)
       await expect(status).toBeVisible({ visible: !hidden })
     }
     await expect(check).toBeVisible()
-    expect(await check.evaluate((icon) => icon.getAnimations().length)).toBe(0)
+    expect(await animations()).toBe(0)
     expect(starts).toBe(expected)
     expect(posts).toBe(1)
   })
@@ -717,4 +717,14 @@ test('reduced motion in Appearance skips the first beat immediately', async ({ p
   await reduceMotionInAppearance(page)
   await receiveOnScriptStep(page)
   await expect(page.getByRole('button', { name: 'Continue to project' })).toBeVisible()
+})
+
+test('a draft confirmation blocks the sidebar shortcut', async ({ page }) => {
+  await captureCreation(page)
+  await page.getByLabel('Project name').fill('Draft')
+  await page.getByRole('button', { name: 'All projects' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('button', { name: 'Cancel' }).press('Control+Backslash')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('button', { name: 'Collapse sidebar' })).toBeVisible()
 })

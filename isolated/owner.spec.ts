@@ -31,8 +31,12 @@ test('the owner can postpone a project and return to it after signing in', async
     await password.fill('vivid birch spindle lunar otter')
     await expect(button(action)).toBeEnabled()
     await password.press('Enter')
-    if (action === 'Create account') await expect(page).toHaveURL(/\/projects\/new$/)
-    else await expect(page.getByText(email)).toBeVisible()
+    if (action === 'Create account') {
+      await expect(page).toHaveURL(/\/projects\/new$/)
+    } else {
+      await expect(button('Profile')).toBeVisible()
+      await expect(button('Profile')).toHaveAttribute('title', email)
+    }
   }
   const empty = page.getByText('No projects yet')
   const login = page.getByRole('heading', { name: 'Welcome back' })
@@ -82,7 +86,7 @@ test('the owner can postpone a project and return to it after signing in', async
   await expect(login).toBeVisible()
   await page.goBack()
   await expect(login).toBeVisible()
-  await expect(page.getByText(email)).toHaveCount(0)
+  await expect(page.getByText(email).or(page.getByTitle(email))).toHaveCount(0)
   await expect(page.getByText('Orchard')).toHaveCount(0)
   await signIn('Sign in')
   // Back restored an explicit list bookmark, which takes precedence over automatic selection.
@@ -228,4 +232,56 @@ test('changing the password replaces this session and ends the other browser ses
   } finally {
     await other.close()
   }
+})
+
+test('changing appearance and switching projects keeps an edit with its own project', async ({
+  page,
+}) => {
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const name = page.getByLabel('Project name')
+  const quickAccess = page.getByRole('group', { name: 'Quick access' })
+  const orchard = quickAccess.getByRole('button', { name: /Orchard/ })
+  const shop = quickAccess.getByRole('button', { name: /Shop/ })
+
+  await page.goto('/')
+  await page.getByLabel('Email').fill('owner@example.org')
+  await page.getByLabel('Password', { exact: true }).fill('vivid birch spindle lunar otter')
+  await button('Create account').press('Enter')
+  await name.fill('Orchard')
+  await button('Create project').press('Enter')
+  await expect(page.getByRole('heading', { name: 'Install the tracking script' })).toBeVisible()
+  await button('Skip for now').press('Enter')
+  await page.getByRole('link', { name: 'New project' }).press('Enter')
+  await expect(name).toHaveValue('')
+  await name.fill('Shop')
+  await button('Create project').press('Enter')
+  await button('Skip for now').press('Enter')
+
+  await orchard.press('Enter')
+  await expect(name).toHaveValue('Orchard')
+  const address = page.url()
+  await name.fill('Pear')
+  await button('Profile').press('Enter')
+  await page.getByRole('link', { name: 'Settings', exact: true }).press('Enter')
+  await page.getByRole('radio', { name: 'Warm' }).press('Space')
+  await button('Close').press('Enter')
+  await expect(page).toHaveURL(address)
+  await expect(name).toHaveValue('Pear')
+
+  const dialog = page.getByRole('dialog', { name: 'Unsaved changes' })
+  await shop.press('Enter')
+  await dialog.getByRole('button', { name: 'Cancel' }).press('Enter')
+  await expect(shop).toBeFocused()
+  await expect(page).toHaveURL(address)
+  await expect(name).toHaveValue('Pear')
+  await shop.press('Enter')
+  await dialog.getByRole('button', { name: 'Save changes' }).press('Enter')
+  await expect(name).toHaveValue('Shop')
+  await page.goBack()
+  await expect(page).toHaveURL(address)
+  await expect(name).toHaveValue('Pear')
+  await page.reload()
+  await expect(name).toHaveValue('Pear')
+  await button('Profile').press('Enter')
+  await expect(button('Theme Warm')).toBeVisible()
 })

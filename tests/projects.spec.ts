@@ -363,6 +363,10 @@ test('landing opens the only active project, then restores a valid choice across
   await expect(page).toHaveURL('/projects/a3v5x2mq7tbz/settings')
   list = [orchard, { ...other, id: 'q3v5x2mq7tbz' }]
   await page.goto('/')
+  await expect(page).toHaveURL(settings)
+  await expect(page.getByRole('heading', { name: 'Orchard' })).toBeVisible()
+  list = [other, { ...other, id: 'q3v5x2mq7tbz' }]
+  await page.goto('/')
   await expect(page).toHaveURL('/projects')
   await expect(page.getByRole('listitem')).toHaveCount(2)
 })

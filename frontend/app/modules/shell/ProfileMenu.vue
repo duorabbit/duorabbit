@@ -10,7 +10,7 @@ import {
   IconUser,
   IconSettings,
 } from '@tabler/icons-vue'
-import { AppDialog } from '~/shared/ui'
+import { AppTooltip, AppDialog } from '~/shared/ui'
 import { t } from '~/shared/i18n'
 import { useVersion } from './queries'
 import ProfileAvatar from './ProfileAvatar.vue'
@@ -19,7 +19,6 @@ const props = defineProps<{
   theme: string
   trigger: HTMLElement
   phone: boolean
-  collapsed: boolean
   email: string
 }>()
 const open = defineModel<boolean>({ required: true })
@@ -87,17 +86,9 @@ function position() {
   const el = panel.value
   if (!el || props.phone) return
   const rect = props.trigger.getBoundingClientRect()
-  const x = props.firstVisit
-    ? rect.right - el.offsetWidth
-    : props.collapsed
-      ? rect.right + 8
-      : rect.left
-  const y = props.firstVisit
-    ? rect.bottom + 8
-    : props.collapsed
-      ? rect.bottom - el.offsetHeight
-      : rect.top - el.offsetHeight - 8
-  place(el, x, y, props.firstVisit ? 'bottom' : props.collapsed ? 'right' : 'top')
+  const x = props.firstVisit ? rect.right - el.offsetWidth : rect.right + 8
+  const y = props.firstVisit ? rect.bottom + 8 : rect.bottom - el.offsetHeight
+  place(el, x, y, props.firstVisit ? 'bottom' : 'right')
   const sub = options.value
   const anchor = choosing.value && button(choosing.value)
   if (sub && anchor) {
@@ -159,9 +150,10 @@ onUnmounted(() => {
     >
       <div class="flex items-center gap-3 p-2">
         <ProfileAvatar :email="email" /><strong class="wrap-anywhere">{{ email }}</strong
-        ><button v-if="phone" :aria-label="t('settings.close')" @click="open = false">
-          <IconX aria-hidden="true" />
-        </button>
+        ><AppTooltip v-if="phone" side="top" :label="t('settings.close')"
+          ><button :aria-label="t('settings.close')" @click="open = false">
+            <IconX aria-hidden="true" /></button
+        ></AppTooltip>
       </div>
       <hr />
       <NuxtLink
@@ -254,9 +246,6 @@ onUnmounted(() => {
 .level {
   animation: arrive 150ms ease-out;
 }
-[data-side='top'] {
-  --from: 0 5px;
-}
 [data-side='right'] {
   --from: -5px 0;
 }
@@ -276,16 +265,16 @@ onUnmounted(() => {
   max-height: calc(100dvh - 16px);
   overflow: auto;
   border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface);
+  border-radius: var(--radius-xl);
+  background: var(--menu);
   padding: 8px;
-  box-shadow: 0 6px 24px #0002;
+  box-shadow: var(--overlay-shadow);
 }
 .submenu {
   width: 192px;
 }
 hr {
-  margin: 6px 0;
+  margin: 8px 0;
   border-color: var(--line);
 }
 </style>

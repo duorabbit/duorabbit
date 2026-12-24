@@ -73,12 +73,12 @@ watchEffect((onCleanup) => {
   overflow: auto;
   max-height: 100dvh;
   width: min(340px, 100%);
-  padding: 18px;
+  padding: 16px;
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
-  border-radius: 16px;
-  box-shadow: 0 12px 50px #0002;
+  border-radius: var(--radius-xl);
+  box-shadow: var(--overlay-shadow);
 }
 @media (min-width: 768px) {
   .anchored {
@@ -93,27 +93,27 @@ watchEffect((onCleanup) => {
   transform: none;
   border-radius: 0;
   width: min(248px, 100%);
-  background: var(--field);
+  background: var(--menu);
   display: flex;
   flex-direction: column;
   gap: 24px;
-  padding: 10px;
+  padding: 12px;
 }
 @media (max-width: 767px) {
   .drawer {
-    padding-top: max(10px, env(safe-area-inset-top));
-    padding-left: max(10px, env(safe-area-inset-left));
-    padding-bottom: max(10px, env(safe-area-inset-bottom));
+    padding-top: max(12px, env(safe-area-inset-top));
+    padding-left: max(12px, env(safe-area-inset-left));
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
   }
   .panel:not(.drawer) {
     inset: auto 0 var(--covered, 0px);
     max-height: var(--visible-height, 100dvh);
-    padding-left: max(18px, env(safe-area-inset-left));
-    padding-right: max(18px, env(safe-area-inset-right));
+    padding-left: max(16px, env(safe-area-inset-left));
+    padding-right: max(16px, env(safe-area-inset-right));
     transform: none;
     width: 100%;
-    border-radius: 16px 16px 0 0;
-    padding-bottom: max(18px, env(safe-area-inset-bottom));
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
   }
 }
 .blurred {
@@ -130,7 +130,7 @@ watchEffect((onCleanup) => {
   }
   overflow: hidden;
   padding: 0;
-  border-radius: 20px;
+  border-radius: var(--radius-xl);
   box-shadow: 0 30px 100px #0005;
   animation: appear 180ms ease-out;
 }

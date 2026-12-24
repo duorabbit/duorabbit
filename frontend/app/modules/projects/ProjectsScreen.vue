@@ -59,14 +59,26 @@ const matches = computed(() => {
       <template v-if="inTrash"
         ><AppBrand compact class="justify-center" />
         <h2 class="my-4">{{ t('projects.emptyTrash') }}</h2>
-        <NuxtLink class="underline" :to="{ path: '/projects', force: true }">{{
-          t('common.goToProjects')
-        }}</NuxtLink></template
+        <NuxtLink
+          class="inline-flex min-h-11 items-center underline"
+          :to="{ path: '/projects', force: true }"
+          >{{ t('common.goToProjects') }}</NuxtLink
+        ></template
       >
       <template v-else>
         <span class="mark"><IconWorld aria-hidden="true" /></span>
-        <h2>{{ t('projects.empty') }}</h2>
-        <p>{{ t('projects.invitation') }}</p>
+        <template v-if="trash?.length">
+          <h2>{{ t('projects.noActive') }}</h2>
+          <NuxtLink
+            class="inline-flex min-h-11 items-center underline"
+            :to="{ path: '/projects/trash', force: true }"
+            >{{ t('projects.restoreFromTrash') }}</NuxtLink
+          >
+        </template>
+        <template v-else>
+          <h2>{{ t('projects.empty') }}</h2>
+          <p>{{ t('projects.invitation') }}</p>
+        </template>
         <AppButton @click="$emit('create')"
           ><IconPlus aria-hidden="true" />{{ t('projects.new') }}</AppButton
         >
@@ -76,7 +88,7 @@ const matches = computed(() => {
       <input
         v-model="search"
         type="search"
-        class="mb-4 min-h-11 w-full rounded-lg border border-(--line) bg-(--field) px-4"
+        class="mb-4 min-h-11 w-full inset-field px-4"
         :aria-label="t('projects.search')"
         :placeholder="t('projects.searchHint')"
       />
@@ -117,14 +129,14 @@ const matches = computed(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   margin-bottom: var(--section-gap, 28px);
   flex-wrap: wrap;
 }
 .empty {
   border: 1px dashed var(--line);
-  border-radius: 14px;
-  padding: 55px 16px;
+  border-radius: var(--radius-xl);
+  padding: 56px 16px;
   text-align: center;
 }
 .empty button {
@@ -137,14 +149,14 @@ const matches = computed(() => {
   color: var(--accent-text);
   width: 50px;
   height: 50px;
-  border-radius: 13px;
+  border-radius: var(--radius-xl);
 }
 .mark svg {
   width: 25px;
   height: 25px;
 }
 .empty .mark {
-  margin: 0 auto 15px;
+  margin: 0 auto 16px;
   border-radius: 50%;
 }
 p,
@@ -153,17 +165,19 @@ small {
   margin-top: 4px;
 }
 li {
+  font-variant-numeric: tabular-nums;
   position: relative;
   display: grid;
   grid-template-columns: 50px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 15px;
-  padding: var(--row-padding, 18px) 0;
+  gap: 16px;
+  padding: var(--row-padding, 16px) 0;
   border-top: 1px solid var(--line);
 }
 li p,
 small {
-  font-size: 13px;
+  font-size: var(--text-caption);
+  line-height: var(--text-caption--line-height);
 }
 .description {
   white-space: pre-wrap;

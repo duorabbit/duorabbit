@@ -48,11 +48,7 @@ const message = computed(() => {
       <p class="my-4">{{ t('projects.irreversible') }}</p>
       <label
         >{{ t('projects.typeName') }}
-        <input
-          v-model="typed"
-          autocomplete="off"
-          class="my-3 min-h-11 w-full rounded-lg border border-(--line) bg-(--field) px-3"
-        />
+        <input v-model="typed" autocomplete="off" class="my-3 min-h-11 w-full inset-field px-3" />
       </label>
     </template>
     <p v-else class="my-4">{{ t('projects.seven') }}</p>

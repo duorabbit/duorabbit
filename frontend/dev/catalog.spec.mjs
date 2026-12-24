@@ -40,3 +40,19 @@ test('the catalog works offline from the dashboard API at phone width', async ({
   }
   expect(requests).toEqual([])
 })
+
+test('the catalog shows focus, hover and press feedback on the same action', async ({ page }) => {
+  await page.goto('/dev/ui')
+  const action = page.getByRole('button', { name: 'Show notification' })
+  await expect(action).toBeVisible()
+  await action.focus()
+  await expect(action).toHaveCSS('outline-style', 'solid')
+  const raised = await action.evaluate((el) => getComputedStyle(el).boxShadow)
+  expect(raised).not.toBe('none')
+  await action.hover()
+  await expect(action).not.toHaveCSS('filter', 'none')
+  await page.mouse.down()
+  await expect(action).not.toHaveCSS('box-shadow', raised)
+  await page.mouse.up()
+  await expect(action).toHaveCSS('box-shadow', raised)
+})

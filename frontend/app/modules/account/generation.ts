@@ -3,7 +3,10 @@
 type Generation = { sequence: number; id: string }
 type Message = Generation & { type: 'join' | 'current' | 'login' | 'logout'; expired?: boolean }
 
-export function coordinateSession(recheck: () => void, ended: (expired: boolean) => void) {
+export function coordinateSession(
+  recheck: (changed: boolean) => void,
+  ended: (expired: boolean) => void,
+) {
   const channel = new BroadcastChannel('duorabbit-session')
   let current: Generation = { sequence: 0, id: '' }
   function send(type: Message['type'], expired = false) {
@@ -23,7 +26,8 @@ export function coordinateSession(recheck: () => void, ended: (expired: boolean)
     // label and let a fresh access check decide what may be shown.
     if (data.sequence > current.sequence || data.id > current.id)
       current = { sequence: data.sequence, id: data.id }
-    recheck()
+    // A new tab learning the current generation must keep the shared choice.
+    recheck(data.type !== 'current')
   }
   send('join')
   return {

@@ -8,7 +8,7 @@ const store = useAppearance()
 <template>
   <label class="setting-row"
     >{{ t('settings.font') }}
-    <select v-model="store.font">
+    <select v-model="store.font" class="inset-field">
       <option v-for="font in fonts" :key="font" :value="font">{{ t(`settings.${font}`) }}</option>
     </select>
   </label>
@@ -29,7 +29,7 @@ const store = useAppearance()
     <legend class="sr-only">{{ t('settings.chart') }}</legend>
     <label class="setting-row"
       >{{ t('settings.labels') }}
-      <select v-model="store.labelMode">
+      <select v-model="store.labelMode" class="inset-field">
         <option v-for="mode in labelModes" :key="mode" :value="mode">
           {{ t(`settings.${mode}`) }}
         </option>
@@ -37,7 +37,7 @@ const store = useAppearance()
     </label>
     <label class="setting-row"
       >{{ t('settings.numbers') }}
-      <select v-model="store.numberMode">
+      <select v-model="store.numberMode" class="inset-field">
         <option v-for="mode in numberModes" :key="mode" :value="mode">
           {{ t(`settings.${mode}`) }}
         </option>
@@ -45,7 +45,7 @@ const store = useAppearance()
     </label>
     <div class="example">
       <span>{{ t('settings.visitors') }}</span>
-      <strong>{{ formatNumber(24863) }}</strong>
+      <strong class="text-metric">{{ formatNumber(24863) }}</strong>
     </div>
     <p class="mt-2 text-sm text-(--muted)" aria-live="polite">
       {{
@@ -60,23 +60,24 @@ const store = useAppearance()
 <style scoped>
 .example {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   background: var(--field);
-  border-radius: 9px;
-  padding: 10px 14px;
+  border-radius: var(--radius-lg);
+  padding: 12px 16px;
   margin-top: 12px;
   font-family: var(--chart-labels);
 }
 strong {
   font-family: var(--chart-numbers);
   font-variant-numeric: tabular-nums lining-nums;
-  font-size: 20px;
 }
 select,
 button {
   font-weight: 500;
-  font-size: 13px;
+  font-size: var(--text-caption);
+  line-height: var(--text-caption--line-height);
   cursor: pointer;
 }
 select {
@@ -84,10 +85,7 @@ select {
   min-width: 0;
   min-height: 44px;
   padding: 0 8px;
-  background: var(--field);
   color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: 9px;
 }
 select:focus-visible {
   outline: 2px solid var(--focus);

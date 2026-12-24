@@ -1,15 +1,11 @@
 <script setup lang="ts">
-import { IconCheck, IconDeviceDesktop, IconMoon, IconSun } from '@tabler/icons-vue'
+import { IconCheck } from '@tabler/icons-vue'
 import { t } from '~/shared/i18n'
-import { useAppearance } from './theme'
+import { themeIcons } from './themeIcons'
+import { themes, useAppearance } from './theme'
 const theme = useAppearance()
 const emit = defineEmits<{ select: [] }>()
 const menu = useTemplateRef<HTMLDivElement>('menu')
-const options = {
-  system: { icon: IconDeviceDesktop, label: t('settings.system') },
-  light: { icon: IconSun, label: t('settings.light') },
-  dark: { icon: IconMoon, label: t('settings.dark') },
-}
 function move(index: number) {
   const items = menu.value?.children
   if (items) (items[(index + items.length) % items.length] as HTMLElement).focus()
@@ -18,7 +14,7 @@ function move(index: number) {
 <template>
   <div ref="menu" role="menu" :aria-label="t('settings.theme')">
     <button
-      v-for="({ label, icon }, key, index) in options"
+      v-for="(key, index) in themes"
       :key="key"
       type="button"
       role="menuitemradio"
@@ -33,7 +29,7 @@ function move(index: number) {
         emit('select')
       "
     >
-      <component :is="icon" aria-hidden="true" />{{ label
+      <component :is="themeIcons[key]" aria-hidden="true" />{{ t(`settings.${key}`)
       }}<IconCheck v-if="theme.choice === key" class="ml-auto" aria-hidden="true" />
     </button>
   </div>
@@ -44,7 +40,7 @@ function move(index: number) {
   width: 100%;
 }
 [aria-checked='true'] {
-  background: var(--field);
+  background: var(--selection);
   color: var(--accent-text);
 }
 </style>

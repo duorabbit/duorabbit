@@ -103,11 +103,11 @@ defineExpose({ validate, reject, validDomains })
     />
     <fieldset class="grid min-w-0" :disabled="disabled">
       <legend class="mb-2 font-semibold">{{ t('projects.allowed') }}</legend>
-      <label class="flex min-h-11 cursor-pointer items-center gap-2 md:min-h-9"
+      <label class="flex min-h-11 cursor-pointer items-center gap-2"
         ><input v-model="restricted" :name="group" type="radio" :value="false" />
         {{ t('projects.allowAll') }}</label
       >
-      <label class="flex min-h-11 cursor-pointer items-center gap-2 md:min-h-9"
+      <label class="flex min-h-11 cursor-pointer items-center gap-2"
         ><input v-model="restricted" :name="group" type="radio" :value="true" />
         {{ t('projects.restrict') }}</label
       >
@@ -118,7 +118,7 @@ defineExpose({ validate, reject, validDomains })
               v-for="host in domains"
               :key="host"
               type="button"
-              class="min-h-9 max-w-full rounded-lg border border-(--line) bg-(--field) px-2 wrap-anywhere"
+              class="min-h-11 max-w-full rounded-lg border border-(--line) bg-(--field) px-2 wrap-anywhere"
               :aria-label="t('projects.removeHost', { host })"
               @click="remove(host)"
             >

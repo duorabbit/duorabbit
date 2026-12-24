@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { AppTooltip } from '~/shared/ui'
 import ThemeOptions from './ThemeOptions.vue'
-import { IconDeviceDesktop, IconMoon, IconSun, IconX } from '@tabler/icons-vue'
+import { IconX } from '@tabler/icons-vue'
 import {
   DialogOverlay,
   DialogRoot,
@@ -11,6 +12,7 @@ import {
   DialogPortal,
 } from 'reka-ui'
 import { t } from '~/shared/i18n'
+import { themeIcons } from './themeIcons'
 import { useAppearance } from './theme'
 
 const props = defineProps<{ masked: boolean }>()
@@ -22,7 +24,6 @@ watch(
     if (masked) open.value = false
   },
 )
-const icons = { system: IconDeviceDesktop, light: IconSun, dark: IconMoon }
 
 const picker = useTemplateRef<HTMLDivElement>('picker')
 function focusChoice() {
@@ -31,9 +32,11 @@ function focusChoice() {
 </script>
 <template>
   <DialogRoot v-if="!masked" v-model:open="open">
-    <DialogTrigger class="theme-trigger" :aria-label="t('settings.theme')">
-      <component :is="icons[theme.choice]" aria-hidden="true" />
-    </DialogTrigger>
+    <AppTooltip side="top" :label="t('settings.theme')">
+      <DialogTrigger class="theme-trigger" :aria-label="t('settings.theme')">
+        <component :is="themeIcons[theme.choice]" aria-hidden="true" />
+      </DialogTrigger>
+    </AppTooltip>
     <DialogPortal>
       <DialogOverlay class="backdrop" />
       <DialogContent
@@ -43,7 +46,11 @@ function focusChoice() {
       >
         <div class="flex items-center justify-between pl-3">
           <DialogTitle class="text-sm">{{ t('settings.theme') }}</DialogTitle>
-          <DialogClose :aria-label="t('settings.close')"><IconX aria-hidden="true" /></DialogClose>
+          <AppTooltip side="top" :label="t('settings.close')">
+            <DialogClose :aria-label="t('settings.close')"
+              ><IconX aria-hidden="true"
+            /></DialogClose>
+          </AppTooltip>
         </div>
         <div ref="picker"><ThemeOptions @select="open = false" /></div>
       </DialogContent>
@@ -64,11 +71,11 @@ function focusChoice() {
   right: 12px;
   z-index: 3;
   width: 210px;
-  background: var(--surface);
+  background: var(--menu);
   border: 1px solid var(--line);
-  border-radius: 15px;
+  border-radius: var(--radius-xl);
   padding: 8px;
-  box-shadow: 0 12px 50px #0002;
+  box-shadow: var(--overlay-shadow);
   max-height: calc(100dvh - 72px);
   overflow: auto;
 }
@@ -85,8 +92,8 @@ function focusChoice() {
     position: fixed;
     inset: auto 0 0;
     width: 100%;
-    border-radius: 16px 16px 0 0;
-    padding: 16px 18px max(18px, env(safe-area-inset-bottom));
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+    padding: 16px 16px max(16px, env(safe-area-inset-bottom));
     max-height: 95dvh;
   }
 }

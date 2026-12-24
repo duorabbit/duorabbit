@@ -82,7 +82,7 @@ test('chart overrides and automatic modes survive reloads until reset', async ({
   await choose('Labels', 'DM Sans')
   await pair('DM Sans', 'DM Sans')
   await choose('Numbers', 'JetBrains Mono')
-  await page.getByRole('radio', { name: 'Dark' }).press('Space')
+  await page.getByRole('radio', { name: 'Graphite' }).press('Space')
   await choose('Labels', 'Interface font')
   await choose('Interface font', 'Inter')
   await page.reload()
@@ -125,4 +125,19 @@ test('Customize keeps the selected chart fonts while collapsed', async ({ page }
   const number = page.getByText('24,863')
   await expect(number).toHaveCSS('font-family', /Inter Variable/)
   await expect(number).toHaveCSS('font-variant-numeric', /lining-nums tabular-nums/)
+})
+
+test('Appearance uses the dashboard type scale for headings, labels and key numbers', async ({
+  page,
+}) => {
+  await page.goto('/settings/appearance')
+  await page.getByRole('button', { name: 'Customize' }).click()
+  for (const [element, size, height] of [
+    [page.getByRole('heading', { name: 'Appearance' }), '18px', '24px'],
+    [page.getByRole('button', { name: 'Customize' }), '13px', '18px'],
+    [page.getByText('24,863'), '32px', '38px'],
+  ] as const) {
+    await expect(element).toHaveCSS('font-size', size)
+    await expect(element).toHaveCSS('line-height', height)
+  }
 })

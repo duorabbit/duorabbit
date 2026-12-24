@@ -32,6 +32,7 @@ const attributes = computed(() => ({
         v-if="type === 'select'"
         ref="field"
         v-model="value"
+        class="inset-field"
         v-bind="{ ...$attrs, ...attributes }"
       >
         <slot />
@@ -40,12 +41,14 @@ const attributes = computed(() => ({
         v-else-if="type === 'textarea'"
         ref="field"
         v-model="value"
+        class="inset-field"
         v-bind="{ ...$attrs, ...attributes }"
       />
       <input
         v-else
         ref="field"
         v-model="value"
+        class="inset-field"
         :type="type"
         v-bind="{ ...$attrs, ...attributes }"
       />
@@ -60,12 +63,13 @@ const attributes = computed(() => ({
 <style scoped>
 label {
   display: block;
-  font-size: 13px;
+  font-size: var(--text-caption);
+  line-height: var(--text-caption--line-height);
   font-weight: 540;
 }
 .control {
   position: relative;
-  margin-top: 7px;
+  margin-top: 8px;
 }
 .control span,
 .action {
@@ -85,13 +89,10 @@ input,
 select,
 textarea {
   display: block;
-  background: var(--field);
   width: 100%;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 11px 13px;
+  padding: 8px 12px;
   min-height: 44px;
-  line-height: 1.35;
+  line-height: 20px;
   transition: border-color 0.18s;
 }
 select {
@@ -104,22 +105,24 @@ textarea {
   padding-left: 36px;
 }
 .trailing :is(input, select, textarea) {
-  padding-right: 46px;
+  padding-right: 48px;
 }
 .message {
-  margin-top: 6px;
+  margin-top: 4px;
   color: var(--muted);
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 16px;
 }
 [role='alert'] {
   color: var(--error);
-  font-size: 13px;
+  font-size: var(--text-caption);
+  line-height: var(--text-caption--line-height);
 }
 [aria-invalid='true'] {
   border-color: var(--error);
 }
 [aria-invalid='true']:focus {
+  box-shadow: none;
   outline: 2px solid var(--error);
   outline-offset: -2px;
 }
