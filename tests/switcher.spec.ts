@@ -52,12 +52,19 @@ test('the palette keeps the five most recent active visits and follows keyboard 
   }
   await page.keyboard.press('Control+k')
   const menu = page.getByRole('dialog')
-  await expect(menu.getByRole('button', { name: /Site/ })).toHaveCount(5, { timeout: 1500 })
-  await expect(menu.getByRole('button', { name: /\bSite 2\b/ })).toHaveCount(0)
+  await expect(
+    menu.getByRole('group', { name: 'Recent projects' }).getByRole('button', { name: /^Site/ }),
+  ).toHaveCount(5, { timeout: 1500 })
+  await expect(
+    menu.getByRole('group', { name: 'Recent projects' }).getByRole('button', { name: /^Site 2\b/ }),
+  ).toHaveCount(0)
   for (const [index, id] of [7, 6, 5, 4, 20].entries()) {
-    await expect(menu.getByRole('button', { name: /Site/ }).nth(index)).toHaveAccessibleName(
-      new RegExp('\\bSite ' + String(id) + '\\b'),
-    )
+    await expect(
+      menu
+        .getByRole('group', { name: 'Recent projects' })
+        .getByRole('button', { name: /^Site/ })
+        .nth(index),
+    ).toHaveAccessibleName(new RegExp('\\bSite ' + String(id) + '\\b'))
   }
   expect(await page.evaluate(() => localStorage.getItem('recentProjects'))).toBe(
     JSON.stringify([7, 6, 5, 4, 20].map((id) => site(id).id)),
@@ -141,7 +148,7 @@ test('removed projects leave history even after restoration and creation works f
   await expect(menu.getByText('Recent projects')).toHaveCount(0)
   await menu.getByRole('searchbox').fill('Site 4')
   await menu
-    .getByRole('button', { name: /Site 4 / })
+    .getByRole('button', { name: /^Site 4 / })
     .first()
     .click()
   await expect(page).toHaveURL(path)
@@ -405,6 +412,9 @@ for (const blocked of [false, true]) {
     const other = await context.newPage()
     await other.goto('/projects')
     await other.getByRole('button', { name: 'Switch project' }).click()
+    await other.getByRole('button', { name: 'Custom order' }).click()
+    await other.getByRole('button', { name: /^Pin Site 4 / }).click()
+    const stale = await other.evaluate(() => localStorage.getItem('projectOrder'))
     await other.getByRole('dialog').getByRole('searchbox').fill('private')
     if (blocked) {
       for (const tab of [page, other])
@@ -425,6 +435,15 @@ for (const blocked of [false, true]) {
     await expect(other.getByRole('dialog')).toHaveCount(0)
     await other.getByRole('button', { name: 'Switch project' }).click()
     const menu = other.getByRole('dialog')
+    await other.evaluate((value) => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'projectOrder', newValue: value }))
+    }, stale)
+    await expect(menu.getByRole('button', { name: 'Recent', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+      { timeout: 1500 },
+    )
+    await expect(menu.getByRole('button', { name: /^Unpin / })).toHaveCount(0)
     await expect(menu.getByRole('searchbox')).toHaveValue('')
     await expect(menu.getByText('Recent projects')).toHaveCount(0)
     await menu.getByRole('searchbox').fill('Site 3')
@@ -436,8 +455,16 @@ for (const blocked of [false, true]) {
       )
     })
     await other.keyboard.press('Control+k')
-    await expect(menu.getByRole('button', { name: /\bSite 3\b/ })).toBeVisible()
-    await expect(menu.getByRole('button', { name: /\bSite 2\b/ })).toHaveCount(0)
+    await expect(
+      menu
+        .getByRole('group', { name: 'Recent projects' })
+        .getByRole('button', { name: /^Site 3\b/ }),
+    ).toBeVisible()
+    await expect(
+      menu
+        .getByRole('group', { name: 'Recent projects' })
+        .getByRole('button', { name: /^Site 2\b/ }),
+    ).toHaveCount(0)
   })
 }
 
@@ -607,7 +634,9 @@ test('only the first five distinct stored projects are eligible for home', async
   await page.goto('/')
   await expect(page).toHaveURL('/projects')
   await page.getByRole('button', { name: 'Switch project' }).click()
-  await expect(page.getByRole('dialog').getByRole('button', { name: /Site/ })).toHaveCount(0)
+  await expect(
+    page.getByRole('dialog').getByRole('group', { name: 'Recent projects' }),
+  ).toHaveCount(0)
 })
 
 test('global actions stay beside the project menu as the workspace expands', async ({ page }) => {
@@ -664,7 +693,7 @@ test('resetting appearance preserves the order of recent projects', async ({ pag
   await page.getByRole('button', { name: 'Switch project' }).click()
   const recent = page
     .getByRole('dialog', { name: 'Switch project' })
-    .getByRole('button', { name: /Site/ })
+    .getByRole('button', { name: /^Site/ })
   await expect(recent.nth(0)).toHaveAccessibleName(/\bSite 2\b/)
   await expect(recent.nth(1)).toHaveAccessibleName(/\bSite 4\b/)
 })
@@ -824,4 +853,179 @@ test('an empty search can be corrected to distinguish long duplicate names', asy
   await search.fill('news3.org')
   await search.press('Enter')
   await expect(page).toHaveURL(settingsPath(3))
+})
+
+test('custom order and pins survive Appearance Reset and switching back to Recent', async ({
+  page,
+}) => {
+  await page.goto('/projects')
+  const menu = page.getByRole('dialog')
+  const picker = page.getByRole('button', { name: 'Switch project' })
+  const avatars = page.getByRole('group', { name: 'Quick access' }).getByRole('button')
+  await picker.click()
+  const custom = menu.getByRole('button', { name: 'Custom order' })
+  await custom.click({ timeout: 2000 })
+  await menu.getByRole('button', { name: /^Move up Site 3 / }).press('Enter')
+  await menu.getByRole('button', { name: /^Pin Site 4 / }).click()
+  await page.keyboard.press('Escape')
+  await expect(avatars.first()).toHaveAccessibleName(/Site 4 .*Pinned/, { timeout: 1500 })
+  await expect(avatars.nth(3)).toHaveAccessibleName(/Site 3 /)
+  await page.goto('/settings/appearance')
+  await page.getByRole('button', { name: 'Reset to defaults' }).click()
+  await page.goto('/projects')
+  await expect(avatars.first()).toHaveAccessibleName(/Site 4 .*Pinned/, { timeout: 1500 })
+  await expect(avatars.nth(3)).toHaveAccessibleName(/Site 3 /)
+  await picker.click()
+  await menu.getByRole('button', { name: 'Recent', exact: true }).click()
+  await page.keyboard.press('Escape')
+  await expect(avatars.nth(3)).toHaveAccessibleName(/Site 2 /)
+  await picker.click()
+  await custom.click()
+  await menu.getByRole('button', { name: /^Unpin Site 4 / }).click()
+  await page.keyboard.press('Escape')
+  await expect(avatars.nth(2)).toHaveAccessibleName(/Site 3 /)
+  await expect(avatars.nth(4)).toHaveAccessibleName(/Site 4 /)
+})
+
+test('pinning stops at five and keyboard moves stay within each group', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 760 })
+  await page.goto('/projects')
+  await page.getByRole('button', { name: 'Switch project' }).click()
+  const menu = page.getByRole('dialog')
+  for (const i of [2, 3, 4, 5, 6]) {
+    await menu
+      .getByRole('button', { name: new RegExp('^Pin Site ' + String(i) + ' ') })
+      .click({ timeout: 1500 })
+  }
+  await expect(menu.getByText('Unpin a project to pin another.')).toBeVisible()
+  await expect(menu.getByRole('button', { name: /^Pin Site 7 / })).toBeDisabled()
+  await menu.getByRole('button', { name: 'Custom order' }).click()
+  const up = menu.getByRole('button', { name: /^Move up Site 3 / })
+  await up.press('Enter')
+  await expect(up).toBeDisabled()
+  await expect(menu.getByRole('button', { name: /^Move down Site 6 / })).toBeDisabled()
+  await expect(menu.getByRole('button', { name: 'Move up Shop ' + site(0).id })).toBeDisabled()
+  await menu.getByRole('button', { name: /^Move up Site 7 / }).press('Space')
+  await menu.getByRole('button', { name: /^Unpin Site 3 / }).click()
+  await expect(menu.getByRole('button', { name: /^Pin Site 7 / })).toBeEnabled()
+  await page.keyboard.press('Escape')
+  const avatars = page.getByRole('group', { name: 'Quick access' }).getByRole('button')
+  await expect(avatars.first()).toHaveAccessibleName(/Site 2 /)
+  await expect(avatars.last()).toHaveAccessibleName(new RegExp(site(0).id))
+})
+
+test('tabs share the last saved order without switching projects or rewriting history', async ({
+  page,
+  context,
+}) => {
+  await page.goto(settingsPath(2))
+  await expect(page.getByLabel('Project name')).toHaveValue('Site 2')
+  const other = await context.newPage()
+  await other.goto(settingsPath(3))
+  await expect(other.getByLabel('Project name')).toHaveValue('Site 3')
+  await page.keyboard.press('Control+k')
+  const menu = page.getByRole('dialog')
+  await menu.getByRole('button', { name: 'Custom order' }).click()
+  await menu.getByRole('button', { name: /^Pin Site 7 / }).click()
+  const otherRail = other.getByRole('group', { name: 'Quick access' }).getByRole('button')
+  await expect(otherRail.first()).toHaveAccessibleName(/Site 7 /, { timeout: 1500 })
+  await other.keyboard.press('Control+k')
+  const second = other.getByRole('dialog')
+  await second.getByRole('button', { name: /^Pin Site 8 / }).click()
+  await second.getByRole('button', { name: /^Move up Site 8 / }).click()
+  await expect(menu.getByRole('button', { name: /^Unpin / }).first()).toHaveAccessibleName(
+    /^Unpin Site 8 /,
+  )
+  await Promise.all([
+    menu.getByRole('button', { name: /^Pin Site 9 / }).click(),
+    second.getByRole('button', { name: /^Pin Site 10 / }).click(),
+  ])
+  await expect(page).toHaveURL(settingsPath(2))
+  await expect(other).toHaveURL(settingsPath(3))
+  await page.goto('/')
+  await expect(page).toHaveURL(settingsPath(3))
+  await expect(
+    page.getByRole('group', { name: 'Quick access' }).getByRole('button').first(),
+  ).toHaveAccessibleName(/Site 8 /)
+  await page.keyboard.press('Control+k')
+  const restored = await menu
+    .getByRole('button', { name: /^Unpin / })
+    .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label')))
+  expect(restored.length).toBeGreaterThan(2)
+  await expect
+    .poll(() =>
+      second
+        .getByRole('button', { name: /^Unpin / })
+        .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label'))),
+    )
+    .toEqual(restored)
+})
+
+test('only a successful list cleans saved pins and appends new and restored projects', async ({
+  page,
+}) => {
+  await page.goto('/projects')
+  const stored = {
+    custom: true,
+    pins: [4, 4, 3, 7].map((i) => site(i).id),
+    manual: [3, 2, 2, 4, 7].map((i) => site(i).id),
+  }
+  await page.evaluate((order) => {
+    localStorage.setItem('projectOrder', JSON.stringify(order))
+  }, stored)
+  const readOrder = () => page.evaluate(() => localStorage.getItem('projectOrder'))
+  await page.route('/api/projects', (route) => route.fulfill({ status: 500 }), { times: 1 })
+  await page.reload()
+  await expect(page.getByRole('alert')).toBeVisible()
+  expect(await readOrder()).toBe(JSON.stringify(stored))
+  await page.route(
+    '/api/projects',
+    (route) =>
+      route.fulfill({
+        json: [site(2), { ...site(3), delete_at: '2028-12-27T09:30:00Z' }, site(4), site(5)],
+      }),
+    { times: 1 },
+  )
+  await page.getByRole('button', { name: 'Try again' }).click()
+  const avatars = page.getByRole('group', { name: 'Quick access' }).getByRole('button')
+  await expect(avatars).toHaveCount(3)
+  expect(await readOrder()).toBe(
+    JSON.stringify({ custom: true, pins: [site(4).id], manual: [2, 4, 5].map((i) => site(i).id) }),
+  )
+  await page.route('/api/projects', (route) =>
+    route.fulfill({ json: [site(2), site(3), site(4), site(5), site(6)] }),
+  )
+  await page.reload()
+  for (const [index, id] of [4, 2, 5, 3, 6].entries()) {
+    await expect(avatars.nth(index)).toHaveAccessibleName(new RegExp('^Site ' + String(id) + ' '))
+  }
+  await expect(page.getByRole('link', { name: /^Site / }).first()).toHaveAccessibleName(/^Site 2 /)
+})
+
+test('read-only storage keeps order edits in the tab and Recent explicitly refreshes the rail', async ({
+  page,
+}) => {
+  await page.goto('/projects')
+  const picker = page.getByRole('button', { name: /Switch project/ })
+  await picker.click()
+  const menu = page.getByRole('dialog')
+  await menu.getByRole('button', { name: /^Pin Site 6 / }).click()
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => {
+      throw new Error('Blocked')
+    }
+  })
+  await menu.getByRole('button', { name: /^Unpin Site 6 / }).click()
+  await menu.getByRole('button', { name: /^Pin Site 7 / }).click()
+  await menu.getByRole('button', { name: 'Custom order' }).click()
+  await menu.getByRole('button', { name: /^Site 8 / }).click()
+  await expect(page.getByLabel('Project name')).toHaveValue('Site 8')
+  const avatars = page.getByRole('group', { name: 'Quick access' }).getByRole('button')
+  await expect(avatars.first()).toHaveAccessibleName(/Site 7 .*Pinned/)
+  await expect(avatars.nth(1)).toHaveAccessibleName(/Shop/)
+  await picker.click()
+  await menu.getByRole('button', { name: 'Recent', exact: true }).click()
+  await page.keyboard.press('Escape')
+  await expect(avatars.first()).toHaveAccessibleName(/Site 7 .*Pinned/)
+  await expect(avatars.nth(1)).toHaveAccessibleName(/Site 8 /)
 })

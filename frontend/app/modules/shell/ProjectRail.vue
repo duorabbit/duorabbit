@@ -4,7 +4,7 @@ import { AppTooltip } from '~/shared/ui'
 import { t } from '~/shared/i18n'
 import type { SidebarProject } from './project'
 
-const props = defineProps<{ sites: SidebarProject[]; current?: string }>()
+const props = defineProps<{ sites: SidebarProject[]; pins: string[]; current?: string }>()
 const extra = computed(() => props.sites.slice(5))
 const selected = computed(() => extra.value.findIndex((site) => site.id === props.current))
 const expanded = ref(false)
@@ -21,7 +21,8 @@ const list = useTemplateRef<HTMLDivElement>('list')
 const action = computed(() => t(expanded.value ? 'shell.less' : 'shell.more'))
 
 function label(site: SidebarProject) {
-  return [site.name, site.allowed_domains[0] || site.id].join(' · ')
+  const name = [site.name, site.allowed_domains[0] || site.id].join(' · ')
+  return props.pins.includes(site.id) ? t('shell.pinnedName', { name }) : name
 }
 function collapse() {
   expanded.value = false
@@ -45,6 +46,7 @@ watchPostEffect(() => {
   <div role="group" :aria-label="t('shell.quick')">
     <AppTooltip v-for="site in sites.slice(0, 5)" :key="site.id" :label="label(site)">
       <button
+        :class="{ pinned: pins.includes(site.id) }"
         :aria-label="label(site)"
         :aria-current="site.id === current || undefined"
         @click="$router.push('/projects/' + site.id + '/settings')"
@@ -93,6 +95,17 @@ button {
   position: relative;
   width: 44px;
   padding: 0;
+}
+.pinned::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--accent);
 }
 [aria-current],
 [aria-expanded] {

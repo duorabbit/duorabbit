@@ -1,3 +1,4 @@
+import { clearProjectOrder, useProjectOrder } from './order'
 import { isPersonalSettings } from '~/shared/routes'
 import type { useProjects } from './queries'
 import type { Project } from './project'
@@ -48,6 +49,7 @@ let pending: { id: string; started: number } | undefined
 export function clearProjectSelection() {
   pending = undefined
   save([])
+  clearProjectOrder()
 }
 
 export function useProjectVisits() {
@@ -95,20 +97,18 @@ export function useRecentProjects({
 }: ReturnType<typeof useProjects>) {
   // Keep the rail in its opening order while the switcher follows each visit.
   const opening = shallowRef(read())
-  const quick = computed(() => {
-    const sites = active.value ?? []
-    const byId = new Map(sites.map((site) => [site.id, site]))
-    return [...new Set([...opening.value, ...byId.keys()])].flatMap((id) => byId.get(id) ?? [])
-  })
+  const { quick, order, begin, reconcile } = useProjectOrder(active, opening, recent)
   let requested = performance.timeOrigin + performance.now()
   watch(
     [active, isFetching, isPaused, errorKey],
     ([sites, loading]) => {
       if (loading) {
+        begin()
         requested = performance.timeOrigin + performance.now()
         return
       }
       if (!sites || isPaused.value || errorKey.value) return
+      reconcile()
       opening.value = opening.value.filter((id) => sites.some((site) => site.id === id))
       const visits = read()
       const ids = visits.filter((id) => sites.some((site) => site.id === id))
@@ -130,5 +130,5 @@ export function useRecentProjects({
   const history = computed(() =>
     recent.value.filter((id) => active.value?.some((site) => site.id === id)),
   )
-  return { recent: history, quick }
+  return { recent: history, quick, order }
 }

@@ -4,3 +4,11 @@ export type SidebarProject = {
   has_picture: boolean
   allowed_domains: string[]
 }
+
+export type ProjectOrder = {
+  custom: boolean
+  pins: string[]
+  mode(custom: boolean): void
+  pin(id: string): void
+  move(id: string, step: -1 | 1): void
+}

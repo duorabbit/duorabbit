@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { isPersonalSettings } from '~/shared/routes'
-import type { SidebarProject } from './project'
+import type { ProjectOrder, SidebarProject } from './project'
 import {
   IconWorld,
   IconSelector,
@@ -20,6 +20,7 @@ import { AppTooltip, AppBrand, AppDialog, AppButton } from '~/shared/ui'
 import { t } from '~/shared/i18n'
 const props = defineProps<{
   dirty?: boolean | undefined
+  order: ProjectOrder
   recent: string[]
   quick: SidebarProject[]
   sites?: SidebarProject[]
@@ -189,7 +190,8 @@ onDeactivated(() => {
       <ProjectSwitcher
         v-if="!masked && sites?.length"
         v-model="switching"
-        :sites="sites"
+        :sites="quick"
+        :order="order"
         :recent="recent"
         :current="selected?.id"
         :anchor="anchor"
@@ -210,7 +212,7 @@ onDeactivated(() => {
           :current="!creating && !detail && !inTrash"
           @home="windowScroll"
         >
-          <ProjectRail v-if="quick.length" :sites="quick" :current="current">
+          <ProjectRail v-if="quick.length" :sites="quick" :pins="order.pins" :current="current">
             <template #default="{ site }"><slot name="avatar" :site="site" /></template>
           </ProjectRail>
         </WorkspaceLinks>
