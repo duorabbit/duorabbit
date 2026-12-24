@@ -335,7 +335,7 @@ test('setup has one logo and one focused error ring at every width', async ({ pa
       )
     }, strip.toString('base64'))
     // The only change between the two flat backgrounds is one continuous red band.
-    const red = dark ? '255,153,158' : '186,56,70'
+    const red = dark ? '255,153,141' : '189,52,45'
     expect(colors.filter((color, i) => color !== colors[i - 1])).toEqual([
       colors[0],
       red,
@@ -444,9 +444,9 @@ test('first project keeps one mobile logo and keyboard access to the profile and
     '/settings/appearance',
   )
   await dialog.getByRole('button', { name: 'Theme System' }).press('Enter')
-  const dark = dialog.getByRole('menuitemradio', { name: 'Dark' })
+  const dark = dialog.getByRole('menuitemradio', { name: 'Graphite' })
   await dark.press('Enter')
-  await expect(dialog.getByRole('button', { name: 'Theme Dark' })).toBeFocused()
+  await expect(dialog.getByRole('button', { name: 'Theme Graphite' })).toBeFocused()
   await dialog.getByRole('button', { name: 'Log out' }).press('Enter')
   await expect(page.getByRole('dialog', { name: 'Log out?' })).toBeVisible()
   await page.keyboard.press('Escape')

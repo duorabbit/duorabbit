@@ -82,7 +82,7 @@ test('chart overrides and automatic modes survive reloads until reset', async ({
   await choose('Labels', 'DM Sans')
   await pair('DM Sans', 'DM Sans')
   await choose('Numbers', 'JetBrains Mono')
-  await page.getByRole('radio', { name: 'Dark' }).press('Space')
+  await page.getByRole('radio', { name: 'Graphite' }).press('Space')
   await choose('Labels', 'Interface font')
   await choose('Interface font', 'Inter')
   await page.reload()

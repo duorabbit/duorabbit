@@ -20,7 +20,7 @@ const store = useAppearance()
       <fieldset>
         <legend class="sr-only">{{ t('settings.theme') }}</legend>
         <div class="grid grid-cols-3 gap-3 mb-2">
-          <label v-for="theme in themes" :key="theme">
+          <label v-for="theme in themes" :key="theme" :class="{ 'col-span-3': theme === 'system' }">
             <input
               type="radio"
               name="theme"
@@ -30,10 +30,10 @@ const store = useAppearance()
             />
             <span class="mini" aria-hidden="true">
               <svg
-                v-for="palette in theme === 'system' ? ['light', 'dark'] : [theme]"
+                v-for="palette in theme === 'system' ? ['light', 'graphite'] : [theme]"
                 :key="palette"
                 class="theme-preview"
-                :class="[`accent-${store.accent}`, `preview-${palette}`]"
+                :class="[`theme-${palette}`, `accent-${store.accent}`]"
                 viewBox="0 0 170 67"
                 preserveAspectRatio="none"
               >
@@ -139,8 +139,8 @@ label:has(:checked) {
   font-weight: 600;
 }
 label:has(:focus-visible) {
-  outline: 2px solid var(--focus);
-  outline-offset: 4px;
+  outline: 2px dashed var(--focus);
+  outline-offset: 5px;
   border-radius: var(--radius-lg);
 }
 .mini {

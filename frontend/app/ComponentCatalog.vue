@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import copy from './catalog.en.json'
 import { ProfileButton } from '~/modules/shell'
-import { ThemeOptions } from '~/modules/settings'
+import { themes, ThemeOptions } from '~/modules/settings'
 import { AppToast, AppBrand, AppButton, AppField, AppDialog, AppTooltip } from '~/shared/ui'
 import SetupSteps from '~/shared/ui/SetupSteps.vue'
 import { t, formatNumber } from '~/shared/i18n'
@@ -82,9 +82,7 @@ function dismiss() {
       />
 
       <AppField type="select" :label="t('settings.theme')">
-        <option value="">{{ t('settings.system') }}</option>
-        <option>{{ t('settings.light') }}</option>
-        <option>{{ t('settings.dark') }}</option>
+        <option v-for="theme in themes" :key="theme">{{ t(`settings.${theme}`) }}</option>
       </AppField>
     </section>
     <section>

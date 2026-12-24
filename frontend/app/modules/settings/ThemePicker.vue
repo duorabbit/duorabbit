@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import ThemeOptions from './ThemeOptions.vue'
-import { IconDeviceDesktop, IconMoon, IconSun, IconX } from '@tabler/icons-vue'
+import { IconX } from '@tabler/icons-vue'
 import {
   DialogOverlay,
   DialogRoot,
@@ -11,6 +11,7 @@ import {
   DialogPortal,
 } from 'reka-ui'
 import { t } from '~/shared/i18n'
+import { themeIcons } from './themeIcons'
 import { useAppearance } from './theme'
 
 const props = defineProps<{ masked: boolean }>()
@@ -22,7 +23,6 @@ watch(
     if (masked) open.value = false
   },
 )
-const icons = { system: IconDeviceDesktop, light: IconSun, dark: IconMoon }
 
 const picker = useTemplateRef<HTMLDivElement>('picker')
 function focusChoice() {
@@ -32,7 +32,7 @@ function focusChoice() {
 <template>
   <DialogRoot v-if="!masked" v-model:open="open">
     <DialogTrigger class="theme-trigger" :aria-label="t('settings.theme')">
-      <component :is="icons[theme.choice]" aria-hidden="true" />
+      <component :is="themeIcons[theme.choice]" aria-hidden="true" />
     </DialogTrigger>
     <DialogPortal>
       <DialogOverlay class="backdrop" />

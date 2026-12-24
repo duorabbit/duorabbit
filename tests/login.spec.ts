@@ -29,7 +29,7 @@ test('Enter signs in once and waits for a fresh session after changing theme', a
   await expect(pass).toHaveAttribute('type', 'text')
   await page.getByRole('button', { name: 'Hide password' }).click()
   await page.getByRole('button', { name: 'Theme' }).click()
-  await page.getByRole('menuitemradio', { name: 'Dark' }).click()
+  await page.getByRole('menuitemradio', { name: 'Graphite' }).click()
   await expect(pass).toHaveValue(password)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
   const posts: unknown[] = []

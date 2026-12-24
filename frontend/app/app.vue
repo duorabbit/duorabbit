@@ -19,8 +19,7 @@ useHead(() => ({
     'data-motion': appearanceStore.motion,
     'data-density': appearanceStore.density,
     'data-sidebar': appearanceStore.sidebar,
-    'data-theme': appearanceStore.choice,
-    class: `accent-${appearanceStore.accent}`,
+    class: `theme-${appearanceStore.choice} accent-${appearanceStore.accent}`,
   },
 }))
 const router = useRouter()
@@ -241,12 +240,12 @@ watchPostEffect(() => {
 .theme-preview {
   --canvas: light-dark(#dfe2e7, #111);
   --menu: light-dark(#f8f8f9, #202020);
-  --surface: light-dark(#fff, #17181c);
-  --text: light-dark(#1b1e23, #f7f7fa);
-
-  --muted: light-dark(#666c78, #a7acb8);
-  --line: light-dark(#dfe2e6, #353840);
-  --field: light-dark(#fafafb, #212328);
+  --surface: light-dark(#fff, #252525);
+  --text: light-dark(#202020, #f6f6f6);
+  --muted: light-dark(#6c6c73, #b7b7b7);
+  --line: light-dark(#e7e7eb, #383838);
+  --wash: light-dark(#f1f2f4, #333);
+  --field: color-mix(in srgb, var(--surface) 65%, var(--wash));
   --field-edge: light-dark(#d3d4d9, #464646);
   --field-shadow:
     inset 0 1px 2px light-dark(#1515250b, #0004), 0 1px 0 light-dark(white, #ffffff1c),
@@ -255,12 +254,13 @@ watchPostEffect(() => {
   --menu-shadow:
     0 1px 2px #14234213, 0 0 0 1px #1423420a, inset 0 1px light-dark(#ffffffd9, #ffffff12);
   --overlay-shadow: 0 6px 24px light-dark(#0002, #0006);
+  --neutral-selection: light-dark(#e9e9e9, #393939);
   --selection: color-mix(in srgb, var(--accent) 10%, var(--surface));
-  --warning: light-dark(#955600, #ffc56b);
-  --success: light-dark(#21754d, #74dea5);
+  --warning: light-dark(#87430f, #ffb677);
+  --success: light-dark(#166747, #7fd4ab);
   --series-primary: light-dark(#d75b18, #ff8c45);
-  --series-secondary: light-dark(#57647c, #abbad2);
-  --error: light-dark(#ba3846, #ff999e);
+  --series-secondary: light-dark(#536bd6, #93a6ff);
+  --error: light-dark(#bd342d, #ff998d);
   --focus: var(--accent-text);
   --mast: #202329;
   --face: 'Geist Variable', sans-serif;
@@ -287,15 +287,56 @@ watchPostEffect(() => {
   --accent: light-dark(#7145d0, #b8a1ff);
 }
 .accent-mono {
-  --accent: light-dark(#222326, #f6f6f8);
+  --accent: light-dark(#202023, #fff);
+  --on-accent: light-dark(#fff, #181818);
+  --selection: var(--neutral-selection);
 }
-:root[data-theme='dark'],
-.preview-dark {
+.theme-light,
+.theme-snow,
+.theme-paper {
+  color-scheme: light;
+}
+.theme-graphite,
+.theme-black,
+.theme-warm {
   color-scheme: dark;
 }
-:root[data-theme='light'],
-.preview-light {
-  color-scheme: light;
+.theme-snow {
+  --canvas: #f3f3f3;
+  --menu: #fff;
+  --text: #181818;
+  --muted: #686868;
+  --line: #e6e6e6;
+  --neutral-selection: #ededed;
+}
+.theme-paper {
+  --canvas: #e9e3d8;
+  --menu: #f9f5ec;
+  --surface: #fffdf6;
+  --text: #302c25;
+  --muted: #746b5d;
+  --line: #e8e1d4;
+  --neutral-selection: #ede7da;
+  --wash: #eee8da;
+  --field-edge: #dad2c3;
+}
+.theme-black {
+  --canvas: #000;
+  --menu: #101010;
+  --surface: #0c0c0c;
+  --line: #282828;
+  --neutral-selection: #292929;
+  --wash: #222;
+  --field-edge: #393939;
+}
+.theme-warm {
+  --canvas: #151310;
+  --menu: #211f1b;
+  --surface: #282521;
+  --line: #403c36;
+  --neutral-selection: #413d37;
+  --wash: #36332e;
+  --field-edge: #514a42;
 }
 body {
   background: var(--surface);

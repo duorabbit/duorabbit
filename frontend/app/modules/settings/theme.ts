@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 
-export const themes = ['system', 'light', 'dark'] as const
-export const accents = ['teal', 'orange', 'lime', 'blue', 'violet', 'mono'] as const
+export const themes = ['system', 'light', 'snow', 'paper', 'graphite', 'black', 'warm'] as const
+export const accents = ['mono', 'teal', 'orange', 'lime', 'blue', 'violet'] as const
 export const fonts = ['geist', 'inter', 'manrope', 'jakarta', 'dm', 'system'] as const
 export const labelModes = ['font', ...fonts] as const
 export const numberModes = ['auto', 'same', ...fonts, 'geistMono', 'jetbrains', 'roboto'] as const
@@ -50,7 +50,8 @@ function persist(key: string, value: string) {
 }
 
 export const useAppearance = defineStore('appearance', () => {
-  const choice = ref(preference('theme', themes))
+  const savedTheme = preference('theme', [...themes, 'dark'] as const)
+  const choice = ref<Theme>(savedTheme === 'dark' ? 'graphite' : savedTheme)
   const accent = ref(preference('accent', accents))
   const font = ref(preference('font', fonts))
   const labelMode = ref(preference('chartLabels', labelModes))

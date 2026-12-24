@@ -48,7 +48,7 @@ test('a direct visit keeps the old theme and shares persistent preferences with 
   })
   await page.goto('/settings')
   await expect(page).toHaveURL(/\/settings\/appearance$/)
-  await expect(page.getByRole('radio', { name: 'Dark' })).toBeChecked()
+  await expect(page.getByRole('radio', { name: 'Graphite' })).toBeChecked()
   await page.getByRole('radio', { name: 'Light' }).press('Space')
   await page.getByRole('radio', { name: 'Cloudflare Orange' }).press('Space')
   await page.reload()
@@ -60,9 +60,9 @@ test('a direct visit keeps the old theme and shares persistent preferences with 
   await page.getByRole('button', { name: 'Profile' }).click()
   await page.getByRole('button', { name: 'Theme Light' }).click()
   await expect(page.getByRole('menuitemradio', { name: 'Light' })).toBeChecked()
-  await page.getByRole('menuitemradio', { name: 'Dark' }).click()
+  await page.getByRole('menuitemradio', { name: 'Graphite' }).click()
   await page.getByRole('link', { name: 'Settings', exact: true }).click()
-  await expect(page.getByRole('radio', { name: 'Dark' })).toBeChecked()
+  await expect(page.getByRole('radio', { name: 'Graphite' })).toBeChecked()
   await page.getByRole('button', { name: 'Reset to defaults' }).click()
   await expect(
     page.getByRole('group', { name: 'Theme' }).getByRole('radio', { name: 'System' }),
@@ -101,14 +101,14 @@ test.describe('touch controls', () => {
     const system = theme.getByRole('radio', { name: 'System' })
     const accents = page.getByRole('group', { name: 'Accent color' }).getByRole('radio')
     await expect(accents).toHaveCount(6)
-    await theme.getByRole('radio', { name: 'Dark' }).tap()
+    await theme.getByRole('radio', { name: 'Graphite' }).tap()
     await system.tap()
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme })
       await expect(system).toBeChecked()
       await expect(
         page.getByText('Changes apply immediately to all projects in this browser.'),
-      ).toHaveCSS('color', colorScheme === 'light' ? 'rgb(102, 108, 120)' : 'rgb(167, 172, 184)')
+      ).toHaveCSS('color', colorScheme === 'light' ? 'rgb(108, 108, 115)' : 'rgb(183, 183, 183)')
     }
     await page.getByRole('button', { name: 'Customize' }).tap()
     for (const width of [320, 767, 768]) {
@@ -138,7 +138,18 @@ test('theme thumbnails show their own palettes in both system modes', async ({ p
   const theme = page.getByRole('group', { name: 'Theme' })
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
-    for (const name of ['Light', 'Dark', 'System']) {
+    await page
+      .getByRole('radio', { name: colorScheme === 'light' ? 'Monochrome' : 'OpenRouter Lime' })
+      .click()
+    for (const [name, canvas, series] of [
+      ['Light', '223,226,231', '215,91,24'],
+      ['Snow', '243,243,243', '215,91,24'],
+      ['Paper', '233,227,216', '215,91,24'],
+      ['Graphite', '17,17,17', '255,140,69'],
+      ['Black', '0,0,0', '255,140,69'],
+      ['Warm', '21,19,16', '255,140,69'],
+      ['System', '223,226,231', '255,140,69'],
+    ] as const) {
       const png = await theme.getByRole('radio', { name }).screenshot({ animations: 'disabled' })
       const samples = await page.evaluate(async (base64) => {
         const image = new Image()
@@ -146,17 +157,67 @@ test('theme thumbnails show their own palettes in both system modes', async ({ p
         await image.decode()
         const context = document.createElement('canvas').getContext('2d')
         if (!context) throw new Error('Canvas unavailable')
+        context.canvas.width = image.width
         context.drawImage(image, 0, 0)
-        const palette = (x: number, y: number) => {
-          const [red = 0] = context.getImageData(image.width * x, y, 1, 1).data
-          return red > 128 ? 'Light' : 'Dark'
+        const pixel = (x: number, y: number) =>
+          context
+            .getImageData(image.width * x, y, 1, 1)
+            .data.slice(0, 3)
+            .join(',')
+        const pixels = context.getImageData(0, 0, image.width, 65).data
+        const colors = new Set<string>()
+        for (let i = 0; i < pixels.length; i += 4) {
+          colors.add(pixels.subarray(i, i + 3).join(','))
         }
-        // The diagonal crosses the midpoint between the top and bottom rows.
-        return [palette(0.2, 15), palette(0.5, 15), palette(0.5, 57), palette(0.8, 15)]
+        return {
+          canvas: pixel(0.2, 5),
+          right: pixel(0.8, 5),
+          diagonal: [pixel(0.5, 15), pixel(0.5, 63)],
+          colors: [...colors],
+        }
       }, png.toString('base64'))
-      expect(samples, colorScheme + ' mode, ' + name).toEqual(
-        name === 'System' ? ['Light', 'Light', 'Dark', 'Dark'] : [name, name, name, name],
-      )
+      expect(samples.canvas, name).toBe(canvas)
+      expect(samples.right, name).toBe(name === 'System' ? '17,17,17' : canvas)
+      if (name === 'System') expect(samples.diagonal).toEqual(['255,255,255', '37,37,37'])
+      expect(samples.colors, name).toContain(series)
     }
   }
+})
+
+test('fixed palettes keep their colors when the system changes', async ({ page }) => {
+  await page.goto('/settings/appearance')
+  const themes = page.getByRole('group', { name: 'Theme' })
+  await expect(themes.getByRole('radio')).toHaveCount(7)
+  for (const [name, surface, text] of [
+    ['Light', 'rgb(255, 255, 255)', 'rgb(32, 32, 32)'],
+    ['Snow', 'rgb(255, 255, 255)', 'rgb(24, 24, 24)'],
+    ['Paper', 'rgb(255, 253, 246)', 'rgb(48, 44, 37)'],
+    ['Graphite', 'rgb(37, 37, 37)', 'rgb(246, 246, 246)'],
+    ['Black', 'rgb(12, 12, 12)', 'rgb(246, 246, 246)'],
+    ['Warm', 'rgb(40, 37, 33)', 'rgb(246, 246, 246)'],
+  ] as const) {
+    const option = themes.getByRole('radio', { name })
+    await option.press('Space')
+    for (const colorScheme of ['dark', 'light'] as const) {
+      await page.emulateMedia({ colorScheme })
+      await expect(option).toBeChecked()
+      await expect(page.locator('body')).toHaveCSS('background-color', surface)
+      await expect(page.locator('body')).toHaveCSS('color', text)
+    }
+  }
+})
+
+test('a new browser starts monochrome and keeps an explicit legacy accent and Light', async ({
+  page,
+}) => {
+  await page.goto('/settings/appearance')
+  await expect(page.getByRole('radio', { name: 'Monochrome' })).toBeChecked()
+  await page.evaluate(() => {
+    localStorage.setItem('theme', 'light')
+    localStorage.setItem('accent', 'teal')
+  })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.reload()
+  await expect(page.getByRole('radio', { name: 'Light' })).toBeChecked()
+  await expect(page.getByRole('radio', { name: 'Transformative Teal' })).toBeChecked()
 })
