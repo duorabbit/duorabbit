@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator } from '@playwright/test'
 
 test.beforeEach(async ({ page }) => {
   await page.route('/api/**', (route) => {
@@ -92,21 +92,62 @@ test('hover switches submenus and keeps Help open across the gap', async ({ page
   await expect(theme).toHaveAttribute('aria-expanded', 'true')
 })
 
+async function expectTouchTarget(target: Locator) {
+  await expect(target).toBeVisible()
+  const box = await target.boundingBox()
+  if (!box) throw new Error('Missing touch target')
+  expect(Math.round(Math.min(box.width, box.height))).toBeGreaterThanOrEqual(44)
+}
+
 test.describe('phone', () => {
   test.use({ viewport: { width: 320, height: 568 }, hasTouch: true })
+  test('Close explains itself on focus and hover while a tap closes the sheet immediately', async ({
+    page,
+  }) => {
+    await page.goto('/')
+    const profile = page.getByRole('button', { name: 'Profile' })
+    const close = page.getByRole('button', { name: 'Close', exact: true })
+    const tooltip = page.getByRole('tooltip')
+    await profile.tap()
+    await expectTouchTarget(close)
+    await expect(tooltip).toHaveCount(0)
+    await close.tap()
+    await expect(profile).toBeFocused()
+
+    await profile.press('Enter')
+    await page.getByRole('link', { name: 'Account' }).press('Shift+Tab')
+    await expect(close).toBeFocused()
+    await expect(tooltip).toHaveText('Close')
+    await page.keyboard.press('Escape')
+    await expect(profile).toBeFocused()
+
+    await profile.tap()
+    await expect(page.getByRole('link', { name: 'Account' })).toBeFocused()
+    await expect(tooltip).toHaveCount(0)
+    await close.hover()
+    await expect(tooltip).toHaveText('Close')
+    await page.keyboard.press('Escape')
+    await expect(profile).toBeFocused()
+  })
+
   test('Help replaces the profile sheet content, shows the server version and returns to Help', async ({
     page,
   }) => {
     await page.goto('/')
     await page.getByRole('button', { name: 'Profile' }).tap()
     const help = page.getByRole('button', { name: 'Help' })
+    await expectTouchTarget(help)
     await help.tap()
+    await expectTouchTarget(page.getByRole('menuitem').first())
     await expect(help).toBeHidden()
     await expect(page.getByText('duoRabbit dev')).toBeVisible()
     await expect(page.getByRole('menuitem', { name: 'Release notes' })).toBeFocused()
     await page.keyboard.press('ArrowUp')
     await expect(page.getByRole('menuitem', { name: 'Report a bug' })).toBeFocused()
-    await page.getByRole('button', { name: 'Back' }).tap()
+    const back = page.getByRole('button', { name: 'Back' })
+    await back.press('Tab')
+    await expect(page.getByRole('menuitem', { name: 'Release notes' })).toBeFocused()
+    await back.tap()
     await expect(help).toBeFocused()
   })
 })
@@ -126,4 +167,18 @@ test('a refused public version request leaves Help and the session available', a
   await expect(page.getByText(/^duoRabbit /)).toBeHidden()
   await page.keyboard.press('Escape')
   await expect(help).toBeFocused()
+})
+
+test('the desktop profile and both submenus fit a short window without scrolling', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 768, height: 320 })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Profile' }).click()
+  const profile = page.getByRole('dialog', { name: 'Profile' })
+  await expect(profile.getByRole('button', { name: 'Log out' })).toBeInViewport({ ratio: 1 })
+  await profile.getByRole('button', { name: 'Theme System' }).click()
+  await expect(page.getByRole('menuitemradio', { name: 'Warm' })).toBeInViewport({ ratio: 1 })
+  await profile.getByRole('button', { name: 'Help' }).click()
+  await expect(page.getByText('duoRabbit dev')).toBeInViewport({ ratio: 1 })
 })

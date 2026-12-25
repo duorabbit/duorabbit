@@ -10,7 +10,7 @@ import {
   IconUser,
   IconSettings,
 } from '@tabler/icons-vue'
-import { AppTooltip, AppDialog } from '~/shared/ui'
+import { AppDialog, AppTooltip } from '~/shared/ui'
 import { t } from '~/shared/i18n'
 import { useVersion } from './queries'
 import ProfileAvatar from './ProfileAvatar.vue'
@@ -97,7 +97,7 @@ function position() {
     place(
       sub,
       fits ? right : el.offsetLeft - sub.offsetWidth - 8,
-      anchor.getBoundingClientRect().top - 8,
+      anchor.getBoundingClientRect().top - 7,
       fits ? 'right' : 'left',
     )
   }
@@ -117,9 +117,10 @@ function outside(event: Event) {
   )
     open.value = false
 }
+// Start on Account so opening the sheet by touch does not show the Close tooltip.
+watch(panel, (level) => level?.querySelector('a')?.focus(), { once: true })
 onMounted(() => {
   position()
-  if (!props.phone) move(1)
   document.addEventListener('pointerdown', outside)
   document.addEventListener('focusin', outside)
   window.addEventListener('resize', position)
@@ -148,29 +149,25 @@ onUnmounted(() => {
       @keydown.down.prevent="move(1)"
       @keydown.up.prevent="move(-1)"
     >
-      <div class="flex items-center gap-3 p-2">
-        <ProfileAvatar :email="email" /><strong class="wrap-anywhere">{{ email }}</strong
-        ><AppTooltip v-if="phone" side="top" :label="t('settings.close')"
-          ><button :aria-label="t('settings.close')" @click="open = false">
-            <IconX aria-hidden="true" /></button
-        ></AppTooltip>
+      <div class="flex items-center gap-2 px-2 py-1">
+        <ProfileAvatar :email="email" />
+        <span class="grow font-medium wrap-anywhere">{{ email }}</span>
+        <AppTooltip v-if="phone" side="top" :label="t('settings.close')">
+          <button :aria-label="t('settings.close')" @click="open = false">
+            <IconX aria-hidden="true" />
+          </button>
+        </AppTooltip>
       </div>
       <hr />
-      <NuxtLink
-        class="flex min-h-11 items-center gap-2 rounded-lg px-3 font-medium hover:bg-(--field)"
-        to="/settings/account"
-        @click="open = false"
+      <NuxtLink class="action" to="/settings/account" @click="open = false"
         ><IconUser aria-hidden="true" />{{ t('settings.account') }}</NuxtLink
       >
-      <NuxtLink
-        class="flex min-h-11 items-center gap-2 rounded-lg px-3 font-medium hover:bg-(--field)"
-        to="/settings/appearance"
-        @click="open = false"
+      <NuxtLink class="action" to="/settings/appearance" @click="open = false"
         ><IconSettings aria-hidden="true" />{{ t('settings.title') }}</NuxtLink
       >
       <button
         ref="themeButton"
-        class="w-full justify-start"
+        class="action"
         aria-haspopup="menu"
         :aria-expanded="choosing === 'theme'"
         @pointerenter="hover($event, 'theme')"
@@ -179,12 +176,13 @@ onUnmounted(() => {
         @keydown.right.prevent="show('theme')"
       >
         <IconPalette aria-hidden="true" />{{ t('settings.theme')
-        }}<span class="ml-auto">{{ theme }}</span><IconChevronRight aria-hidden="true" />
+        }}<span class="ml-auto text-(--muted)">{{ theme }}</span
+        ><IconChevronRight aria-hidden="true" />
       </button>
       <hr />
       <button
         ref="helpButton"
-        class="w-full justify-start"
+        class="action"
         aria-haspopup="menu"
         :aria-expanded="choosing === 'help'"
         @pointerenter="hover($event, 'help')"
@@ -195,7 +193,7 @@ onUnmounted(() => {
         <IconHelp aria-hidden="true" />{{ t('shell.help')
         }}<IconChevronRight class="ml-auto" aria-hidden="true" />
       </button>
-      <button class="w-full justify-start" @click="$emit('logout')">
+      <button class="action" @click="$emit('logout')">
         <IconLogout aria-hidden="true" />{{ t('account.signOut') }}
       </button>
     </div>
@@ -220,12 +218,12 @@ onUnmounted(() => {
           @keydown.down.prevent="move(1, helpMenu)"
           @keydown.up.prevent="move(-1, helpMenu)"
         >
-          <template v-for="[label, path] in links" :key="label">
+          <template v-for="([label, path], index) in links" :key="label">
             <hr v-if="label === 'shell.discussions'" role="separator" />
             <a
               role="menuitem"
-              tabindex="-1"
-              class="flex min-h-11 items-center gap-2 rounded-lg px-3 font-medium hover:bg-(--field)"
+              :tabindex="phone && index === 0 ? 0 : -1"
+              class="action"
               :href="repository + path"
               target="_blank"
               rel="noopener noreferrer"
@@ -235,7 +233,10 @@ onUnmounted(() => {
             </a>
           </template>
         </div>
-        <p v-if="version" class="border-t border-(--line) p-3 wrap-anywhere">
+        <p
+          v-if="version"
+          class="mt-1 border-t border-(--line) px-3 pt-2 pb-1 text-caption text-(--muted) wrap-anywhere"
+        >
           {{ t('common.product') }} {{ version }}
         </p>
       </template>
@@ -245,6 +246,9 @@ onUnmounted(() => {
 <style scoped>
 .level {
   animation: arrive 150ms ease-out;
+}
+.level:not(.panel) {
+  --from: 0 5px;
 }
 [data-side='right'] {
   --from: -5px 0;
@@ -261,20 +265,44 @@ onUnmounted(() => {
 .panel {
   position: fixed;
   z-index: 20;
-  width: 280px;
+  width: 256px;
   max-height: calc(100dvh - 16px);
   overflow: auto;
   border: 1px solid var(--line);
   border-radius: var(--radius-xl);
   background: var(--menu);
-  padding: 8px;
+  padding: 6px;
   box-shadow: var(--overlay-shadow);
+}
+.action {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  justify-content: start;
+  gap: 8px;
+  border-radius: var(--radius-lg);
+  padding: 0 12px;
+  font-weight: 500;
+}
+.action:hover,
+.action[aria-expanded='true'] {
+  background: var(--neutral-selection);
+}
+.action svg:last-child:not(:first-child) {
+  color: var(--muted);
+  width: 16px;
+  height: 16px;
+}
+.level.panel .action,
+.level.panel :deep([role='menuitemradio']) {
+  min-height: 37px;
 }
 .submenu {
   width: 192px;
 }
 hr {
-  margin: 8px 0;
+  margin: 5px 4px;
   border-color: var(--line);
 }
 </style>
