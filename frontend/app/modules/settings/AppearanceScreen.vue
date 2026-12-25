@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { IconCheck, IconRestore } from '@tabler/icons-vue'
 import { AppButton } from '~/shared/ui'
-import { t } from '~/shared/i18n'
+import { t, formatNumber } from '~/shared/i18n'
 import TypographySettings from './TypographySettings.vue'
 import {
   useAppearance,
@@ -21,6 +21,31 @@ const presets = [
   ['snow', 'black'],
   ['paper', 'warm'],
 ] as const
+const pairs = computed(() => [...presets, [store.lightTheme, store.darkTheme] as const])
+function currentPair() {
+  return pairs.value.findIndex(
+    ([day, night]) => day === store.lightTheme && night === store.darkTheme,
+  )
+}
+// Keep the editor open even if the first change happens to match a preset.
+const selectedPair = ref(currentPair())
+const sides = ['lightTheme', 'darkTheme'] as const
+const previewSide = ref<(typeof sides)[number]>()
+const preview = computed(() => (previewSide.value ? store[previewSide.value] : store.palette))
+function choosePair(index: number) {
+  if (selectedPair.value === index) return
+  selectedPair.value = index
+  previewSide.value = undefined
+  const preset = presets[index]
+  if (preset) {
+    store.lightTheme = preset[0]
+    store.darkTheme = preset[1]
+  }
+}
+function followTheme() {
+  selectedPair.value = currentPair()
+  previewSide.value = undefined
+}
 </script>
 <template>
   <div>
@@ -35,7 +60,10 @@ const presets = [
               name="theme"
               class="absolute inset-0 h-full w-full cursor-pointer opacity-0"
               :checked="theme === store.choice"
-              @change="store.select(theme)"
+              @change="
+                store.select(theme);
+                followTheme()
+              "
             />
             <span class="mini" aria-hidden="true">
               <ThemePreview
@@ -56,17 +84,14 @@ const presets = [
         </div>
       </fieldset>
       <div v-if="store.choice === 'system'" class="grid gap-3 my-4">
-        <div class="grid grid-cols-3 gap-2">
+        <div class="pairs">
           <button
-            v-for="[day, night] in presets"
-            :key="day"
+            v-for="([day, night], index) in pairs"
+            :key="index"
             type="button"
             class="preset"
-            :aria-pressed="store.lightTheme === day && store.darkTheme === night"
-            @click="
-              store.lightTheme = day;
-              store.darkTheme = night
-            "
+            :aria-pressed="index === selectedPair"
+            @click="choosePair(index)"
           >
             <span class="flex gap-0.5 w-full" aria-hidden="true">
               <ThemePreview
@@ -77,11 +102,16 @@ const presets = [
               />
             </span>
             {{
-              t('settings.themePair', { light: t(`settings.${day}`), dark: t(`settings.${night}`) })
+              index === presets.length
+                ? t('settings.customPair')
+                : t('settings.themePair', {
+                    light: t(`settings.${day}`),
+                    dark: t(`settings.${night}`),
+                  })
             }}
           </button>
         </div>
-        <div class="grid grid-cols-2 gap-3">
+        <div v-if="selectedPair === presets.length" class="grid grid-cols-2 gap-3">
           <label
             v-for="(options, key) in { lightTheme: lightThemes, darkTheme: darkThemes }"
             :key="key"
@@ -90,6 +120,7 @@ const presets = [
             <select
               v-model="store[key]"
               class="inset-field min-h-11 w-full px-2 font-medium text-(--text)"
+              @change="previewSide = key"
             >
               <option v-for="palette in options" :key="palette" :value="palette">
                 {{ t(`settings.${palette}`) }}
@@ -116,6 +147,30 @@ const presets = [
           </label>
         </div>
       </div>
+      <div role="group" :aria-label="t('settings.preview')" class="my-4">
+        <div class="flex flex-wrap items-center gap-2 text-caption">
+          {{ t('settings.preview') }}
+          <template v-if="store.choice === 'system'">
+            <button
+              v-for="side in sides"
+              :key="side"
+              type="button"
+              class="side"
+              :aria-pressed="preview === store[side]"
+              @click="previewSide = side"
+            >
+              {{ t(side === 'lightTheme' ? 'settings.day' : 'settings.night') }}
+            </button>
+          </template>
+          <span class="ml-auto font-semibold" aria-live="polite">{{
+            t(`settings.${preview}`)
+          }}</span>
+        </div>
+        <div class="example theme-preview" :class="`theme-${preview}`">
+          <span>{{ t('settings.visitors') }}</span>
+          <strong class="text-metric">{{ formatNumber(24863) }}</strong>
+        </div>
+      </div>
       <TypographySettings />
       <LayoutOption
         name="sidebar"
@@ -135,7 +190,14 @@ const presets = [
         :selected="store.motion"
         @select="store.setMotion"
       />
-      <AppButton variant="secondary" class="mt-4 text-sm" @click="store.reset">
+      <AppButton
+        variant="secondary"
+        class="mt-4 text-sm"
+        @click="
+          store.reset();
+          followTheme()
+        "
+      >
         <IconRestore aria-hidden="true" />{{ t('settings.reset') }}
       </AppButton>
     </div>
@@ -181,6 +243,42 @@ label:has(input:focus-visible) {
 .mini svg + svg {
   clip-path: polygon(66% 0, 100% 0, 100% 100%, 34% 100%);
 }
+.side {
+  min-height: 44px;
+  padding: 0 12px;
+  background: var(--wash);
+}
+.side[aria-pressed='true'] {
+  background: var(--text);
+  color: var(--surface);
+}
+.example {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 12px 16px;
+  margin-top: 12px;
+  font-family: var(--chart-labels);
+}
+strong {
+  font-family: var(--chart-numbers);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.pairs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+@container (max-width: 490px) {
+  .pairs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 .preset {
   flex-direction: column;
   gap: 4px;
@@ -190,7 +288,7 @@ label:has(input:focus-visible) {
   line-height: var(--text-caption--line-height);
 }
 .preset svg {
-  width: 50%;
+  width: calc(50% - 1px);
   height: 32px;
   border-radius: 4px;
 }
@@ -221,6 +319,7 @@ label:hover :is(.mini, .tone) {
 }
 
 .studio {
+  container-type: inline-size;
   margin-top: 20px;
   max-width: 600px;
 }

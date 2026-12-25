@@ -82,6 +82,7 @@ test('blocked storage keeps a custom pair and accent in memory across sign out',
   )
   await page.route('/api/logout', (route) => route.fulfill({ status: 204 }))
   await page.goto('/settings/appearance')
+  await page.getByRole('button', { name: 'Custom pair' }).click()
   await page.getByRole('combobox', { name: 'Light theme' }).selectOption({ label: 'Paper' })
   await page.getByRole('combobox', { name: 'Dark theme' }).selectOption({ label: 'Black' })
   await page.getByRole('radio', { name: 'OpenRouter Lime' }).click()
@@ -209,6 +210,10 @@ test('fixed palettes keep their colors when the system changes', async ({ page }
     for (const colorScheme of ['dark', 'light'] as const) {
       await page.emulateMedia({ colorScheme })
       await expect(option).toBeChecked()
+      const preview = page.getByRole('group', { name: 'Preview' })
+      await expect(preview.getByRole('button')).toHaveCount(0)
+      await expect(preview.getByText(name, { exact: true })).toBeVisible()
+      await expect(preview.getByText('Visitors')).toHaveCSS('color', text)
       await expect(page.locator('body')).toHaveCSS('background-color', surface)
       await expect(page.locator('body')).toHaveCSS('color', text)
     }
@@ -234,6 +239,7 @@ test('System follows each combination of light and dark palettes', async ({ page
   await page.goto('/settings/appearance')
   const light = page.getByRole('combobox', { name: 'Light theme' })
   const dark = page.getByRole('combobox', { name: 'Dark theme' })
+  await page.getByRole('button', { name: 'Custom pair' }).click()
   for (const [day, text] of [
     ['Light', 'rgb(32, 32, 32)'],
     ['Snow', 'rgb(24, 24, 24)'],
@@ -268,16 +274,25 @@ test('presets set both themes and a custom pair survives a fixed choice and relo
     const preset = page.getByRole('button', { name: day + ' ↔ ' + night })
     await preset.click()
     await expect(preset).toHaveAttribute('aria-pressed', 'true')
+    await expect(light).toBeHidden()
+    const custom = page.getByRole('button', { name: 'Custom pair' })
+    await custom.click()
+    await expect(custom).toHaveAttribute('aria-pressed', 'true')
+    await expect(preset).toHaveAttribute('aria-pressed', 'false')
     await expect(light).toHaveValue(day.toLowerCase())
     await expect(dark).toHaveValue(night.toLowerCase())
   }
   await dark.selectOption({ label: 'Black' })
   const theme = page.getByRole('group', { name: 'Theme', exact: true })
+  await page.getByRole('button', { name: 'Day', exact: true }).click()
   await theme.getByRole('radio', { name: 'Snow' }).press('Space')
   await page.reload()
   await page.emulateMedia({ colorScheme: 'dark' })
   await expect(theme.getByRole('radio', { name: 'Snow' })).toBeChecked()
   await theme.getByRole('radio', { name: 'System' }).press('Space')
+  await expect(page.getByRole('button', { name: 'Night' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(light).toHaveValue('paper')
+  await expect(dark).toHaveValue('black')
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(12, 12, 12)')
   await page.emulateMedia({ colorScheme: 'light' })
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(255, 253, 246)')
@@ -321,6 +336,11 @@ test('Reset replaces a custom pair and legacy preferences after reload', async (
   await expect(numbers).toHaveValue('same')
   await page.getByRole('button', { name: 'Reset to defaults' }).click()
   await page.reload()
+  await expect(page.getByRole('button', { name: 'Light ↔ Graphite' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await page.getByRole('button', { name: 'Custom pair' }).click()
   await expect(light).toHaveValue('light')
   await expect(dark).toHaveValue('graphite')
   for (const name of ['Monochrome', 'Floating', 'Comfortable']) {
@@ -341,7 +361,7 @@ test('read-only storage keeps theme edits and Reset in the current tab', async (
   await page.goto('/settings/appearance')
   // A direct visit briefly replaces the current history entry with the projects page.
   const dark = page.getByRole('combobox', { name: 'Dark theme' })
-  await expect(dark).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Custom pair' })).toBeVisible()
   await page.evaluate(() => {
     Object.assign(localStorage, {
       lightTheme: 'snow',
@@ -364,7 +384,64 @@ test('read-only storage keeps theme edits and Reset in the current tab', async (
   await page.getByRole('link', { name: 'Account', exact: true }).click()
   await page.getByRole('link', { name: 'Appearance' }).click()
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(37, 37, 37)')
-  await expect(page.getByRole('combobox', { name: 'Light theme' })).toHaveValue('light')
+  await expect(page.getByRole('button', { name: 'Light ↔ Graphite' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
   await expect(page.getByRole('radio', { name: 'Monochrome' })).toBeChecked()
   await expect(page.getByRole('radio', { name: 'Floating' })).toBeChecked()
+})
+
+test('preview follows the device until a side is chosen and never changes the actual theme', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.goto('/settings/appearance')
+  const preview = page.getByRole('group', { name: 'Preview' })
+  const day = preview.getByRole('button', { name: 'Day' })
+  const night = preview.getByRole('button', { name: 'Night' })
+  const sample = preview.getByText('Visitors')
+  const custom = page.getByRole('button', { name: 'Custom pair' })
+  const light = page.getByRole('combobox', { name: 'Light theme' })
+  const dark = page.getByRole('combobox', { name: 'Dark theme' })
+  await expect(night).toHaveAttribute('aria-pressed', 'true')
+  await expect(sample).toHaveCSS('color', 'rgb(246, 246, 246)')
+  await page.emulateMedia({ colorScheme: 'light' })
+  await expect(day).toHaveAttribute('aria-pressed', 'true')
+  await night.press('Space')
+  await expect(sample).toHaveCSS('color', 'rgb(246, 246, 246)')
+  await expect(page.locator('body')).toHaveCSS('color', 'rgb(32, 32, 32)')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.emulateMedia({ colorScheme: 'light' })
+  await expect(night).toHaveAttribute('aria-pressed', 'true')
+  await custom.click()
+  await expect(day).toHaveAttribute('aria-pressed', 'true')
+  await dark.selectOption('black')
+  await expect(night).toHaveAttribute('aria-pressed', 'true')
+  await expect(preview.getByText('Black')).toBeVisible()
+  await light.selectOption('snow')
+  await expect(sample).toHaveCSS('color', 'rgb(24, 24, 24)')
+  await expect(custom).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('button', { name: 'Snow ↔ Black' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  )
+  await dark.selectOption('warm')
+  await expect(preview.getByText('Warm')).toBeVisible()
+  await day.click()
+  await night.click()
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await page.getByRole('button', { name: 'Profile' }).click()
+  await expect(page.getByRole('button', { name: 'Theme System' })).toBeVisible()
+  await page.getByRole('link', { name: 'Settings', exact: true }).click()
+  await expect(day).toHaveAttribute('aria-pressed', 'true')
+  await expect(light).toHaveValue('snow')
+  await expect(dark).toHaveValue('warm')
+  await night.click()
+  await page.getByRole('button', { name: 'Paper ↔ Warm' }).click()
+  await expect(sample).toHaveCSS('color', 'rgb(48, 44, 37)')
+  await night.click()
+  await page.getByRole('button', { name: 'Reset to defaults' }).click()
+  await expect(sample).toHaveCSS('color', 'rgb(32, 32, 32)')
+  await expect(day).toHaveAttribute('aria-pressed', 'true')
 })
