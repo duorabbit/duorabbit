@@ -6,6 +6,7 @@ import { AppToast, AppBrand, AppButton, AppField, AppDialog, AppTooltip } from '
 import SetupSteps from '~/shared/ui/SetupSteps.vue'
 import { t, formatNumber } from '~/shared/i18n'
 
+const buttonVariants = ['primary', 'secondary', 'danger'] as const
 const tokens = [
   '--canvas',
   '--menu',
@@ -61,11 +62,6 @@ function dismiss() {
       <span class="text-metric font-semibold tabular-nums">{{ formatNumber(24863) }}</span>
       <span class="text-caption">{{ copy.caption }}</span>
       <span class="text-xs text-(--muted)">{{ copy.hint }}</span>
-      <div inert class="grid grid-cols-2 gap-3">
-        <AppButton v-for="(label, state) in copy.states" :key="state" :class="'preview-' + state">{{
-          label
-        }}</AppButton>
-      </div>
       <p>{{ t('common.product') }}</p>
       <code>{{ email }}</code>
     </section>
@@ -102,6 +98,17 @@ function dismiss() {
     </section>
     <section>
       <h2>{{ copy.actions }}</h2>
+      <div v-for="kind in buttonVariants" :key="kind" inert class="grid grid-cols-2 gap-3">
+        <AppButton
+          v-for="(label, state) in copy.states"
+          :key="state"
+          :variant="kind"
+          :class="'preview-' + state"
+          >{{ label }}</AppButton
+        >
+        <AppButton :variant="kind" busy>{{ t('common.loading') }}</AppButton>
+        <AppButton :variant="kind" disabled>{{ copy.disabled }}</AppButton>
+      </div>
       <label
         >{{ copy.notificationType
         }}<select v-model="variant" class="ml-2 min-h-11 inset-field px-2">
@@ -116,10 +123,9 @@ function dismiss() {
         </AppTooltip>
       </div>
       <AppToast
-        v-if="notice"
         :key="variant"
         :variant="variant"
-        :message="copy.notifications[variant].message"
+        :message="notice ? copy.notifications[variant].message : undefined"
         @close="dismiss"
       />
       <AppButton disabled>{{ t('common.retry') }}</AppButton>

@@ -78,6 +78,8 @@ test('one password change clears fields and drafts across tabs', async ({ page, 
   })
   const submit = await fillPasswords(page)
   await submit.dblclick()
+  await expect(submit).toHaveAttribute('aria-busy', 'true')
+  await page.getByLabel('Repeat new password').press('Enter')
   await expect(submit).toBeDisabled()
   await page.getByRole('link', { name: 'Appearance' }).click()
   await expect(submit).toBeDisabled()
@@ -114,6 +116,13 @@ test('password refusals preserve access until the server reports an expired sess
     })
     await submit.click()
     await expect(page.getByRole('alert')).toHaveText(message)
+    if (status === 429) continue
+    const field = page.getByLabel(code === 'wrong_password' ? 'Current password' : 'New password', {
+      exact: true,
+    })
+    await expect(field).toHaveAccessibleDescription(message)
+    await expect(field).toBeFocused()
+    await expect(page.getByLabel('Repeat new password')).toHaveValue('new secret')
   }
   await page.route('/api/password', (route) =>
     route.fulfill({ status: 401, json: { code: 'unauthenticated' } }),
@@ -132,6 +141,11 @@ test('losing the response leaves the result unknown and never replays the change
   })
   await page.goto('/settings/account')
   const submit = await fillPasswords(page)
+  let checks = 0
+  await page.route('/api/me', (route) => {
+    checks++
+    return route.fallback()
+  })
   await submit.click()
   await expect(page.getByRole('alert')).toContainText(
     'We could not confirm whether your password changed.',
@@ -140,6 +154,7 @@ test('losing the response leaves the result unknown and never replays the change
   await page.context().setOffline(false)
   await expect(submit).toBeEnabled()
   expect(attempts).toBe(1)
+  expect(checks).toBe(0)
 })
 
 test('Settings keeps navigation and dismissal visible while the form scrolls', async ({ page }) => {
@@ -254,4 +269,18 @@ test('access checks mask both the dialog and the draft until the session is conf
   await expect(page.getByLabel('Repeat new password')).toHaveValue('new secret')
   await page.keyboard.press('Escape')
   await expect(name).toHaveValue('Private')
+})
+
+test('an offline password change keeps the draft without suggesting a write took place', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/settings/account')
+  const submit = await fillPasswords(page)
+  await context.setOffline(true)
+  await submit.click()
+  await expect(page.getByRole('alert')).toHaveText('You’re offline.')
+  await expect(submit).toHaveAttribute('aria-busy', 'false')
+  await context.setOffline(false)
+  await expect(page.getByLabel('New password', { exact: true })).toHaveValue('new secret')
 })

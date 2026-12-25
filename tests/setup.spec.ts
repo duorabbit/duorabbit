@@ -131,9 +131,10 @@ test('server validation focuses the field and preserves the credentials in Engli
     ),
   )
   await fill(page)
+  const rule = 'Use 8–128 printable ASCII characters, including spaces.'
   for (const [failure, label, message] of [
     ['invalid_email', 'Email address', 'Enter a valid email address.'],
-    ['invalid_password', 'Password', 'Use 8–128 printable ASCII characters, including spaces.'],
+    ['invalid_password', 'Password', rule],
     ['weak_password', 'Password', 'Choose a stronger password.'],
   ] as const) {
     code = failure
@@ -141,7 +142,10 @@ test('server validation focuses the field and preserves the credentials in Engli
     await expect(page.getByRole('alert')).toHaveText(message)
     const field = page.getByLabel(label, { exact: true })
     await expect(field).toBeFocused()
-    await expect(field).toHaveAccessibleDescription(new RegExp(message))
+    await expect(field).toHaveAccessibleDescription(
+      failure === 'weak_password' ? rule + ' ' + message : message,
+    )
+    await expect(page.getByLabel('Email')).toHaveValue(email)
     await expect(page.getByLabel('Password', { exact: true })).toHaveValue(password)
   }
 })
@@ -334,14 +338,19 @@ test('setup has one logo and one focused error ring at every width', async ({ pa
         Array.from(context.getImageData(x, 0, 1, 1).data.slice(0, 3)).join(','),
       )
     }, strip.toString('base64'))
-    // The only change between the two flat backgrounds is one continuous red band.
+    // A soft three-pixel ring surrounds a single solid error border.
     const red = dark ? '255,153,141' : '189,52,45'
+    const ring = colors[5]
+    expect(ring).not.toBe(colors[0])
+    expect(ring).not.toBe(red)
     expect(colors.filter((color, i) => color !== colors[i - 1])).toEqual([
       colors[0],
+      ring,
       red,
-      colors.at(-1),
+      colors[0],
     ])
-    expect(colors.filter((color) => color === red).length).toBeGreaterThanOrEqual(2)
+    expect(colors.filter((color) => color === ring)).toHaveLength(3)
+    expect(colors.filter((color) => color === red)).toHaveLength(1)
     await expect(page.getByRole('group', { name: 'First setup' })).toContainText(/Account.*Project/)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
     const box = await page.getByRole('button', { name: 'Show password' }).boundingBox()

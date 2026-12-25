@@ -93,7 +93,6 @@ textarea {
   padding: 8px 12px;
   min-height: 44px;
   line-height: 20px;
-  transition: border-color 0.18s;
 }
 select {
   text-overflow: ellipsis;
@@ -117,14 +116,6 @@ textarea {
   color: var(--error);
   font-size: var(--text-caption);
   line-height: var(--text-caption--line-height);
-}
-[aria-invalid='true'] {
-  border-color: var(--error);
-}
-[aria-invalid='true']:focus {
-  box-shadow: none;
-  outline: 2px solid var(--error);
-  outline-offset: -2px;
 }
 @media (max-width: 660px) {
   input,

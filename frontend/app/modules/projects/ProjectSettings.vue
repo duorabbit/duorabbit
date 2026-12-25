@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useVisualViewport } from '~/shared/ui/useVisualViewport'
 import ProjectInstallation from './ProjectInstallation.vue'
 import RestoreProject from './RestoreProject.vue'
 import { t, preciseTime, timeAgo } from '~/shared/i18n'
@@ -181,6 +182,24 @@ async function save(overwrite = false) {
   }
 }
 const form = useTemplateRef<HTMLFormElement>('form')
+const saveBar = useTemplateRef<HTMLElement>('saveBar')
+watchPostEffect(() => {
+  const bar = saveBar.value
+  if (!bar) return
+  useVisualViewport((viewport, event) => {
+    if (viewport) {
+      bar.style.setProperty('--covered', String(viewport.covered) + 'px')
+      bar.style.setProperty('--visible-height', String(viewport.height) + 'px')
+    }
+    if (event === 'scroll') return
+    const field = document.activeElement
+    if (!field || !form.value?.contains(field) || !field.matches('input, textarea')) return
+    const bottom = viewport ? viewport.top + viewport.height : window.innerHeight
+    const limit = Math.min(bottom, bar.getBoundingClientRect().top)
+    const overlap = field.getBoundingClientRect().bottom + 8 - limit
+    if (overlap > 0) window.scrollBy({ top: overlap, behavior: 'instant' })
+  })
+})
 const invalidField = shallowRef<HTMLElement>()
 const pending = shallowRef<(allow: boolean) => void>()
 function finish(allow = false) {
@@ -325,7 +344,7 @@ onActivated(() => {
               :disabled="busy || !!uncertain"
             />
           </section>
-          <div v-if="dirty" class="save-bar">
+          <div v-if="dirty" ref="saveBar" class="save-bar">
             <p v-if="message" tabindex="-1" role="alert">{{ t(message) }}</p>
             <template v-if="uncertain">
               <p tabindex="-1" role="alert">{{ t('projects.unconfirmed') }}</p>
@@ -347,7 +366,7 @@ onActivated(() => {
             </template>
             <template v-else>
               <strong>{{ t('projects.unsaved') }}</strong>
-              <AppButton variant="secondary" :disabled="busy" @click="discard">{{
+              <AppButton variant="ghost" :disabled="busy" @click="discard">{{
                 t('projects.discard')
               }}</AppButton>
               <AppButton type="submit" :busy="busy" :disabled="!online">{{
@@ -386,8 +405,8 @@ onActivated(() => {
       <section class="mt-5 settings-group">
         <h2>{{ t('projects.danger') }}</h2>
         <AppButton
-          class="mt-3 text-(--error)"
-          variant="ghost"
+          class="mt-3"
+          variant="secondary"
           :disabled="busy || trash.disabled.value"
           @click="askDelete"
           >{{ t('projects.delete') }}</AppButton
@@ -432,7 +451,9 @@ onActivated(() => {
 .save-bar {
   position: fixed;
   z-index: 4;
-  bottom: 24px;
+  bottom: max(24px, var(--covered, 0px) + 8px);
+  max-height: calc(var(--visible-height, 100dvh) - 32px);
+  overflow-y: auto;
   left: calc(50% + var(--workspace-offset) / 2);
   transform: translateX(-50%);
   display: flex;
@@ -455,7 +476,7 @@ onActivated(() => {
     padding: 20px;
   }
   .save-bar {
-    bottom: calc(72px + env(safe-area-inset-bottom));
+    bottom: max(72px + env(safe-area-inset-bottom), var(--covered, 0px) + 8px);
   }
 }
 </style>

@@ -60,8 +60,8 @@ export function provideTrash(masked: () => boolean) {
     mutationFn: (project: Project) => changeTrash(project.id, !!project.delete_at, signal),
   })
   const uncertain = shallowRef<Project | string>()
-  const busy = ref(false)
-  const disabled = computed(() => busy.value || !online.value || masked())
+  const pending = shallowRef<{ restoring?: string; message: string }>()
+  const disabled = computed(() => !!pending.value || !online.value || masked())
   async function refreshProject(saved: Project) {
     const detail = projectKeys.detail(saved.id)
     const list = projectKeys.list()
@@ -85,15 +85,19 @@ export function provideTrash(masked: () => boolean) {
     if (saved.delete_at && router.currentRoute.value.params.id === saved.id)
       await router.replace('/projects')
   }
-  async function change(project: Project, checkOnly = false) {
+  async function change(project: Project, action?: 'undo' | 'check') {
     if (disabled.value || !navigator.onLine) return
-    busy.value = true
+    if (action === 'check') pending.value = { message: t('projects.checkingTrash') }
+    else if (action === 'undo') pending.value = { message: t('projects.undoing') }
+    else if (project.delete_at)
+      pending.value = { restoring: project.id, message: t('projects.restoring') }
+    else pending.value = { message: t('projects.moving') }
     target.value = undefined
     result.value = undefined
     notice.value = undefined
     uncertain.value = undefined
     try {
-      if (!checkOnly) {
+      if (action !== 'check') {
         try {
           const saved = await mutation.mutateAsync(project)
           await publish(saved, project)
@@ -102,6 +106,7 @@ export function provideTrash(masked: () => boolean) {
           if (skipWriteVerification(signal, cause)) throw cause
         }
       }
+      pending.value = { message: t('projects.checkingTrash') }
       uncertain.value = project
       if (!masked() && online.value) await publish(await readProject(project.id, signal), project)
     } catch (cause) {
@@ -114,7 +119,7 @@ export function provideTrash(masked: () => boolean) {
       } else if (!uncertain.value)
         notice.value = { message: t(requestErrorKey(cause)), variant: 'error' }
     } finally {
-      busy.value = false
+      pending.value = undefined
     }
   }
   const removal = useMutation({
@@ -133,7 +138,7 @@ export function provideTrash(masked: () => boolean) {
       router.currentRoute.value.path !== '/projects/trash'
     )
       return
-    busy.value = true
+    pending.value = { message: t('projects.checkingTrash') }
     result.value = undefined
     uncertain.value = undefined
     notice.value = undefined
@@ -154,6 +159,7 @@ export function provideTrash(masked: () => boolean) {
       }
       target.value = undefined
       try {
+        pending.value = { message: t('projects.erasing') }
         await removal.mutateAsync(project.id)
         if (!signal.aborted) forget(project.id, true)
       } catch (cause) {
@@ -167,7 +173,7 @@ export function provideTrash(masked: () => boolean) {
       else notice.value = { message: t(requestErrorKey(cause)), variant: 'error' }
     } finally {
       target.value = undefined
-      busy.value = false
+      pending.value = undefined
     }
   }
   function forget(id: string, erased = false) {
@@ -184,6 +190,7 @@ export function provideTrash(masked: () => boolean) {
       : { message: t('projects.gone'), variant: 'info' }
   }
   async function verifyRemoval(id: string) {
+    pending.value = { message: t('projects.checkingTrash') }
     uncertain.value = id
     if (masked() || !online.value) return
     try {
@@ -205,15 +212,19 @@ export function provideTrash(masked: () => boolean) {
   }
   async function checkAgain() {
     if (disabled.value || !uncertain.value) return
-    if (typeof uncertain.value !== 'string') return change(uncertain.value, true)
-    busy.value = true
+    if (typeof uncertain.value !== 'string') return change(uncertain.value, 'check')
     try {
       await verifyRemoval(uncertain.value)
     } finally {
-      busy.value = false
+      pending.value = undefined
     }
   }
-  function confirm(project: Project) {
+  const menuButton = shallowRef<HTMLElement>()
+  watch(target, (project) => {
+    if (!project) menuButton.value = undefined
+  })
+  function confirm(project: Project, trigger?: HTMLElement | null) {
+    menuButton.value = trigger ?? undefined
     target.value = project
   }
   function expired(id: string) {
@@ -221,11 +232,13 @@ export function provideTrash(masked: () => boolean) {
     void client.invalidateQueries({ queryKey: projectKeys.list() })
   }
   const state = {
+    pending,
     checkAgain,
     erase,
     uncertain,
     expired,
     confirm,
+    menuButton,
     target,
     result,
     notice,

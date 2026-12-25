@@ -49,10 +49,54 @@ test('the catalog shows focus, hover and press feedback on the same action', asy
   await expect(action).toHaveCSS('outline-style', 'solid')
   const raised = await action.evaluate((el) => getComputedStyle(el).boxShadow)
   expect(raised).not.toBe('none')
+  const background = await action.evaluate((el) => getComputedStyle(el).backgroundColor)
   await action.hover()
-  await expect(action).not.toHaveCSS('filter', 'none')
+  await expect(action).not.toHaveCSS('background-color', background)
+  await expect(action).toHaveCSS('background-image', /linear-gradient/)
   await page.mouse.down()
+  await expect(action).toHaveCSS('background-image', 'none')
   await expect(action).not.toHaveCSS('box-shadow', raised)
   await page.mouse.up()
+  await expect(action).toHaveCSS('background-image', /linear-gradient/)
   await expect(action).toHaveCSS('box-shadow', raised)
 })
+
+for (const mode of ['ordinary', 'system reduced', 'app reduced']) {
+  test('notification entrance and dismissal with ' + mode + ' motion', async ({ page }) => {
+    await page.emulateMedia({
+      reducedMotion: mode === 'system reduced' ? 'reduce' : 'no-preference',
+    })
+    await page.route('/api/**', (route) => route.abort())
+    if (mode === 'app reduced') {
+      await page.route('/api/setup', (route) => route.fulfill({ json: { needed: false } }))
+      await page.route('/api/me', (route) =>
+        route.fulfill({ json: { email: 'owner@example.org' } }),
+      )
+      await page.goto('/settings/appearance')
+      const on = page.getByRole('radio', { name: 'On', exact: true })
+      await on.press('Space')
+      await expect(on).toBeChecked()
+    }
+    await page.goto('/dev/ui')
+    const show = page.getByRole('button', { name: 'Show notification' })
+    const close = page.getByRole('button', { name: 'Close', exact: true })
+    const message = page.getByText('Preview saved')
+    // Observe whole animations even when a frame finishes before the next assertion.
+    const animations = await page.evaluateHandle(() => {
+      const events = []
+      document.addEventListener('animationstart', (event) => {
+        if (event.target.textContent.includes('Preview saved')) events.push(event.animationName)
+      })
+      return events
+    })
+    await show.press('Enter')
+    await expect(message).toBeVisible()
+    const count = mode === 'ordinary' ? 1 : 0
+    await expect.poll(() => animations.jsonValue()).toHaveLength(count)
+    await close.press('Enter')
+    await expect(show).toBeFocused()
+    await expect(close).toHaveCount(0)
+    await expect(message).toHaveCount(0)
+    expect(await animations.jsonValue()).toHaveLength(count * 2)
+  })
+}

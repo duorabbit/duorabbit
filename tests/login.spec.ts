@@ -1,3 +1,4 @@
+import { resizeVisualViewport } from './keyboard'
 import { serveAccountPage } from './account-page'
 import { expect, test, type Page } from '@playwright/test'
 
@@ -47,6 +48,7 @@ test('Enter signs in once and waits for a fresh session after changing theme', a
   await checking
   await page.keyboard.press('Enter')
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Sign in' })).toHaveAttribute('aria-busy', 'true')
   const projects = page.getByRole('heading', { name: 'Projects', exact: true })
   await expect(projects).toHaveCount(0)
   ready.resolve(undefined)
@@ -289,4 +291,46 @@ test('sign-in returns to a projects bookmark and rejects external destinations',
     await page.keyboard.press('Enter')
     await expect(page).toHaveURL(path.startsWith('/projects') ? path : '/projects')
   }
+})
+
+test.describe('password visibility on a phone', () => {
+  test.use({ hasTouch: true, viewport: { width: 320, height: 568 } })
+  test('explains the current action and toggles on the first tap', async ({ page }) => {
+    await fill(page)
+    const toggle = page.getByRole('button', { name: 'Show password' })
+    await page.keyboard.press('Tab')
+    await expect(toggle).toBeFocused()
+    const hint = page.getByRole('tooltip')
+    await expect(hint).toHaveText('Show password')
+    await toggle.tap()
+    await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute('type', 'text')
+    await expect(hint).toBeHidden()
+    await page.getByRole('button', { name: 'Hide password' }).hover()
+    await expect(hint).toHaveText('Hide password')
+  })
+})
+
+test('the password, sign-in error and last action are reachable above a phone keyboard', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  await fill(page)
+  await resizeVisualViewport(page, 260)
+  const field = page.getByLabel('Password', { exact: true })
+  await expect
+    .poll(() => field.evaluate((el) => el.getBoundingClientRect().bottom))
+    .toBeLessThanOrEqual(260)
+  await page.route('/api/login', (route) => route.fulfill({ json: { email } }))
+  await field.press('Enter')
+  const alert = page.getByRole('alert')
+  await expect(alert).toBeFocused()
+  await expect
+    .poll(() => alert.evaluate((el) => el.getBoundingClientRect().bottom))
+    .toBeLessThanOrEqual(260)
+  await page.keyboard.press('Tab')
+  const submit = page.getByRole('button', { name: 'Sign in' })
+  await expect(submit).toBeFocused()
+  await expect
+    .poll(() => submit.evaluate((el) => el.getBoundingClientRect().bottom))
+    .toBeLessThanOrEqual(260)
 })

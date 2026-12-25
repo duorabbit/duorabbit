@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { IconEye, IconEyeOff } from '@tabler/icons-vue'
-import { AppField } from '~/shared/ui'
+import { AppField, AppTooltip } from '~/shared/ui'
 import { t } from '~/shared/i18n'
 const { hint = '', error = '' } = defineProps<{
   autocomplete: 'new-password' | 'current-password'
@@ -9,6 +9,9 @@ const { hint = '', error = '' } = defineProps<{
 }>()
 const password = defineModel<string>({ required: true })
 const visible = ref(false)
+const action = computed(() =>
+  visible.value ? t('account.hidePassword') : t('account.showPassword'),
+)
 const field = useTemplateRef<{ focus(): void }>('field')
 defineExpose({ focus: () => field.value?.focus() })
 </script>
@@ -25,13 +28,11 @@ defineExpose({ focus: () => field.value?.focus() })
     :error="error"
   >
     <template #action>
-      <button
-        type="button"
-        :aria-label="visible ? t('account.hidePassword') : t('account.showPassword')"
-        @click="visible = !visible"
-      >
-        <IconEyeOff v-if="visible" aria-hidden="true" /><IconEye v-else aria-hidden="true" />
-      </button>
+      <AppTooltip side="top" :label="action">
+        <button type="button" :aria-label="action" @click="visible = !visible">
+          <IconEyeOff v-if="visible" aria-hidden="true" /><IconEye v-else aria-hidden="true" />
+        </button>
+      </AppTooltip>
     </template>
   </AppField>
 </template>

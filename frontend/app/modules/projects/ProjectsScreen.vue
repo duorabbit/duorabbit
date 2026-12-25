@@ -6,6 +6,7 @@ import ProjectActions from './ProjectActions.vue'
 import RestoreProject from './RestoreProject.vue'
 import { AppBrand, AppButton } from '~/shared/ui'
 import { landingProject } from './selection'
+import { useTrash } from './trash'
 import { useProjects } from './queries'
 defineEmits<{ create: [] }>()
 const props = defineProps<{
@@ -39,11 +40,45 @@ const matches = computed(() => {
     [project.name, ...project.allowed_domains].some((value) => value.toLowerCase().includes(term)),
   )
 })
+const heading = useTemplateRef<HTMLElement>('heading')
+const list = useTemplateRef<HTMLUListElement>('list')
+const { disabled } = useTrash()
+let focusedRow: { id: string; index: number } | undefined
+
+// A write can disable the focused button before its row disappears.
+watch(
+  [matches, disabled],
+  ([rows, blocked]) => {
+    if (props.masked || !rows || !focusedRow) {
+      focusedRow = undefined
+      return
+    }
+    const { id, index } = focusedRow
+    const current = rows.findIndex((row) => row.id === id)
+    if (current >= 0) {
+      focusedRow.index = current
+      return
+    }
+    if (blocked && props.inTrash) return
+    focusedRow = undefined
+    if (document.activeElement !== document.body) return
+    const items = Array.from(list.value?.children ?? [])
+    for (const item of [...items.slice(index), ...items.slice(0, index).reverse()]) {
+      const button = item.querySelector<HTMLButtonElement>('button:enabled')
+      if (button) {
+        button.focus()
+        return
+      }
+    }
+    heading.value?.focus()
+  },
+  { flush: 'post' },
+)
 </script>
 <template>
   <section class="projects">
     <div class="heading">
-      <h1>{{ inTrash ? t('projects.trash') : t('projects.title') }}</h1>
+      <h1 ref="heading" tabindex="-1">{{ inTrash ? t('projects.trash') : t('projects.title') }}</h1>
       <AppButton v-if="!inTrash && projects?.length" @click="$emit('create')"
         ><IconPlus aria-hidden="true" />{{ t('projects.new') }}</AppButton
       >
@@ -94,8 +129,12 @@ const matches = computed(() => {
       />
       <p v-if="!matches?.length" role="status">{{ t('projects.noMatches') }}</p>
     </template>
-    <ul v-if="!landing && projects?.length">
-      <li v-for="project in matches" :key="project.id">
+    <ul v-if="!landing && projects?.length" ref="list">
+      <li
+        v-for="(project, index) in matches"
+        :key="project.id"
+        @focusin="focusedRow = { id: project.id, index }"
+      >
         <ProjectAvatar :project="project" style="--avatar-size: 50px" />
         <div>
           <h2>

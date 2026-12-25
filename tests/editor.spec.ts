@@ -1,3 +1,4 @@
+import { resizeVisualViewport } from './keyboard'
 import { setHidden } from './visibility'
 import { mockTrackingHistory } from './tracking-history'
 import { exerciseDomains } from './domain-controls'
@@ -121,9 +122,11 @@ test('offline editing and a lost response never queue or repeat the write', asyn
 }) => {
   let writes = 0
   let checks = 0
-  await page.route(endpoint, (route) => {
+  const release = Promise.withResolvers<undefined>()
+  await page.route(endpoint, async (route) => {
     if (route.request().method() === 'PUT') {
       writes++
+      await release.promise
       return route.abort()
     }
     if (writes) checks++
@@ -136,10 +139,17 @@ test('offline editing and a lost response never queue or repeat the write', asyn
   await field.fill('')
   const save = page.getByRole('button', { name: 'Save changes' })
   await expect(save).toBeDisabled()
+  await expect(save).toHaveAttribute('aria-busy', 'false')
   await context.setOffline(false)
   await expect(save).toBeEnabled()
   expect(writes).toBe(0)
-  await save.click()
+  await save.dblclick()
+  await expect.poll(() => writes).toBe(1)
+  await expect(save).toHaveAttribute('aria-busy', 'true')
+  await expect(save).toBeDisabled()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Control+s')
+  release.resolve(undefined)
   await expect(page.getByText('Check again')).toBeVisible()
   expect(checks).toBe(1)
   await page.getByText('Check again').click()
@@ -486,12 +496,7 @@ test('the active time zone scrolls above the phone keyboard without changing the
   await zone.click()
   const search = page.getByRole('combobox', { name: 'Find a time zone' })
   await expect(search).toBeFocused()
-  await page.evaluate(() => {
-    const viewport = window.visualViewport
-    if (!viewport) throw new Error('Missing visual viewport')
-    Object.defineProperty(viewport, 'height', { value: 260 })
-    viewport.dispatchEvent(new Event('resize'))
-  })
+  await resizeVisualViewport(page, 260)
   await search.press('ArrowUp')
   const last = page.getByRole('option').last()
   await expect(last).toBeInViewport({ ratio: 1 })
@@ -770,3 +775,71 @@ test('a failed save while verifying returns to the draft and focuses the error',
     await expect(page).toHaveURL(path)
   }
 })
+
+test('only the pressed action moves and reduced motion keeps it in place', async ({ page }) => {
+  await page.goto(path)
+  await page.getByLabel('Project name').fill('Pear')
+  const save = page.getByRole('button', { name: 'Save changes' })
+  const discard = page.getByRole('button', { name: 'Discard', exact: true })
+  const choose = page.getByRole('button', { name: 'Choose picture' })
+  for (const action of [save, choose]) {
+    await action.hover()
+    const top = () => action.evaluate((button) => button.getBoundingClientRect().top)
+    const rest = await top()
+    const neighbor = await discard.boundingBox()
+    await page.mouse.down()
+    await expect.poll(top).toBe(rest + 1)
+    expect(await discard.boundingBox()).toEqual(neighbor)
+    await page.mouse.move(0, 0)
+    await page.mouse.up()
+    await expect.poll(top).toBe(rest)
+  }
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await save.hover()
+  const rest = await save.boundingBox()
+  await page.mouse.down()
+  await expect(save).toHaveCSS('background-image', 'none')
+  expect(await save.boundingBox()).toEqual(rest)
+  await page.mouse.move(0, 0)
+  await page.mouse.up()
+})
+
+for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+  test(`the first edit keeps the name above the save bar and keyboard with ${reducedMotion} motion`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 650 })
+    await page.emulateMedia({ reducedMotion })
+    await page.goto(path)
+    const name = page.getByLabel('Project name')
+    await expect(name).toHaveValue('Orchard')
+    await expect(page.getByText('Start collecting pageviews')).toBeVisible()
+    await name.fill('Pear')
+    await expect(page.getByRole('button', { name: 'Save changes' })).toBeVisible()
+    await expect(name).toBeFocused()
+    await expect
+      .poll(() =>
+        name.evaluate((el) => {
+          const rect = el.getBoundingClientRect()
+          return document.elementFromPoint(rect.x + rect.width / 2, rect.bottom - 1) === el
+        }),
+      )
+      .toBe(true)
+    await resizeVisualViewport(page, 260)
+    await expect
+      .poll(() => name.evaluate((el) => el.getBoundingClientRect().bottom))
+      .toBeLessThanOrEqual(260)
+    const save = page.getByRole('button', { name: 'Save changes' })
+    await expect
+      .poll(() => save.evaluate((el) => el.getBoundingClientRect().bottom))
+      .toBeLessThanOrEqual(260)
+    expect(await name.evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(0)
+    await page.evaluate(() => {
+      window.scrollBy(0, 30)
+    })
+    const position = await page.evaluate(() => window.scrollY)
+    await name.press('s')
+    await expect(name).toHaveValue('Pears')
+    expect(await page.evaluate(() => window.scrollY)).toBe(position)
+  })
+}

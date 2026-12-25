@@ -4,7 +4,7 @@ import { AppButton } from '~/shared/ui'
 import { useTrash } from './trash'
 import type { Project } from './project'
 const props = defineProps<{ project: Project }>()
-const { change, confirm, disabled, expired } = useTrash()
+const { change, confirm, pending, disabled, expired } = useTrash()
 const deadline = computed(() => new Date(props.project.delete_at ?? 0))
 const now = ref(Date.now())
 watch(
@@ -47,16 +47,13 @@ const remaining = computed(() => {
   <div class="flex flex-wrap gap-2">
     <AppButton
       variant="secondary"
+      :busy="pending?.restoring === project.id"
       :disabled="disabled || deadline.getTime() <= now"
       @click="change(project)"
       >{{ t('projects.restore') }}</AppButton
     >
-    <AppButton
-      variant="ghost"
-      class="text-(--error)"
-      :disabled="disabled"
-      @click="confirm(project)"
-      >{{ t('projects.erase') }}</AppButton
-    >
+    <AppButton variant="danger-text" :disabled="disabled" @click="confirm(project)">{{
+      t('projects.erase')
+    }}</AppButton>
   </div>
 </template>

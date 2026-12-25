@@ -134,7 +134,7 @@ async function confirm() {
     <AppButton variant="secondary" @click="input?.click()">{{ t('picture.choose') }}</AppButton>
     <AppButton
       v-if="project.has_picture"
-      variant="secondary"
+      variant="ghost"
       @click="
         message = '';
         removing = true

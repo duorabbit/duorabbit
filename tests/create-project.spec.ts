@@ -1,3 +1,4 @@
+import { resizeVisualViewport } from './keyboard'
 import { mockTrackingHistory } from './tracking-history'
 import { setHidden } from './visibility'
 import { exerciseDomains } from './domain-controls'
@@ -167,7 +168,13 @@ test('offline submission is never queued and a lost response offers only a list 
   await expect(creating).toBeDisabled()
   await expect(creating).toHaveAttribute('aria-busy', 'true')
   await expect(creating.locator('[aria-hidden="true"]')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+  const cancel = page.getByRole('button', { name: 'Cancel' })
+  await expect(cancel).toBeDisabled()
+  await expect(creating).not.toHaveCSS(
+    'opacity',
+    await cancel.evaluate((el) => getComputedStyle(el).opacity),
+  )
+  await page.keyboard.press('Enter')
   release.resolve(undefined)
   await expect(page.getByRole('alert')).toContainText('Check')
   await expect(page.getByRole('alert')).toBeFocused()
@@ -477,7 +484,10 @@ test('only a valid restriction can be submitted or saved before leaving', async 
   await expect(dialog.getByRole('button', { name: 'Create project' })).toBeDisabled()
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   await input.clear()
-  await page.getByRole('button', { name: 'Remove example.org' }).click()
+  const remove = page.getByRole('button', { name: 'Remove example.org' })
+  await remove.hover()
+  await expect(page.getByRole('tooltip')).toHaveText('Remove example.org')
+  await remove.click()
   await expect(submit).toBeDisabled()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
   expect(writes).toEqual([])
@@ -515,7 +525,10 @@ test('the time zone dialog blocks the save shortcut behind it', async ({ page })
   const search = page.getByRole('combobox', { name: 'Find a time zone' })
   await search.press('Control+s')
   await search.press('Meta+s')
-  await search.press('Escape')
+  await search.press('Tab')
+  await expect(page.getByRole('button', { name: 'Close', exact: true })).toBeFocused()
+  await expect(page.getByRole('tooltip')).toHaveText('Close')
+  await page.keyboard.press('Escape')
   await expect(page.getByLabel('Time zone', { exact: true })).toBeFocused()
   expect(writes).toEqual([])
 })
@@ -727,4 +740,58 @@ test('a draft confirmation blocks the sidebar shortcut', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Cancel' }).press('Control+Backslash')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('button', { name: 'Collapse sidebar' })).toBeVisible()
+})
+
+test('domain feedback keeps the hint and focus visible while correcting a draft', async ({
+  page,
+}) => {
+  const writes = await captureCreation(page)
+  const name = page.getByLabel('Project name')
+  await name.fill('Shop')
+  await page.getByLabel('Restrict to specific domains').check()
+  const domains = page.getByLabel('Add domains')
+  await domains.fill('*.site.org')
+  await expect(domains).toHaveAccessibleDescription(/includes its subdomains.*valid host/)
+  await expect(domains).toBeFocused()
+  await expect(domains).toHaveCSS('box-shadow', /0px 0px 0px 3px/)
+  await expect(domains).toHaveCSS('border-color', 'rgb(189, 52, 45)')
+  await domains.fill('site.org')
+  await expect(domains).toHaveAccessibleDescription(/includes its subdomains\.$/)
+  await expect(domains).toHaveCSS('box-shadow', /0px 0px 0px 3px/)
+  await expect(domains).toHaveCSS('border-color', 'rgb(32, 32, 32)')
+  await expect(name).toHaveValue('Shop')
+  expect(writes).toEqual([])
+})
+
+test('a phone user can reach View projects above the keyboard before the list is checked', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await openForm(page, (route) => route.abort())
+  let reads = 0
+  await page.route('/api/projects', (route) => {
+    if (route.request().method() !== 'GET') return route.fallback()
+    reads++
+    return route.fulfill({ json: [project] })
+  })
+  const name = page.getByLabel('Project name')
+  await name.fill('Saved')
+  await resizeVisualViewport(page, 260)
+  await name.press('Enter')
+  const alert = page.getByRole('alert')
+  await expect(alert).toBeFocused()
+  await expect
+    .poll(() => alert.evaluate((el) => el.getBoundingClientRect().bottom))
+    .toBeLessThanOrEqual(260)
+  await page.keyboard.press('Tab')
+  const view = page.getByRole('button', { name: 'View projects' })
+  await expect(view).toBeFocused()
+  await expect
+    .poll(() => view.evaluate((el) => el.getBoundingClientRect().bottom))
+    .toBeLessThanOrEqual(260)
+  expect(reads).toBe(0)
+  await view.press('Enter')
+  await expect(page.getByRole('listitem')).toContainText('Saved')
+  expect(reads).toBe(1)
 })
