@@ -6,6 +6,7 @@ import {
   IconAlertCircle,
   IconX,
 } from '@tabler/icons-vue'
+import AppTooltip from './AppTooltip.vue'
 import { t } from '~/shared/i18n'
 
 const icons = {
@@ -46,9 +47,11 @@ watchEffect((cleanup) => {
       ready ? message : ''
     }}</span>
     <slot />
-    <button :aria-label="t('settings.close')" @click="emit('close')">
-      <IconX aria-hidden="true" />
-    </button>
+    <AppTooltip side="top" :label="t('settings.close')">
+      <button type="button" :aria-label="t('settings.close')" @click="emit('close')">
+        <IconX aria-hidden="true" />
+      </button>
+    </AppTooltip>
   </div>
 </template>
 <style scoped>

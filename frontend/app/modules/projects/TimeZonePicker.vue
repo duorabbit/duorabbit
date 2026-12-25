@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { IconCheck, IconChevronDown, IconX } from '@tabler/icons-vue'
 import { t } from '~/shared/i18n'
-import { AppDialog, AppField } from '~/shared/ui'
+import { AppDialog, AppField, AppTooltip } from '~/shared/ui'
 
 const props = defineProps<{ savedZone: string; disabled: boolean; error: string }>()
 const zone = defineModel<string>({ required: true })
@@ -139,14 +139,16 @@ function select(name: string) {
         @keydown="keydown"
       >
         <template #action>
-          <button
-            type="button"
-            class="grid size-11 place-items-center"
-            :aria-label="t('settings.close')"
-            @click="open = false"
-          >
-            <IconX :size="18" aria-hidden="true" />
-          </button>
+          <AppTooltip side="top" :label="t('settings.close')">
+            <button
+              type="button"
+              class="grid size-11 place-items-center"
+              :aria-label="t('settings.close')"
+              @click="open = false"
+            >
+              <IconX :size="18" aria-hidden="true" />
+            </button>
+          </AppTooltip>
         </template>
       </AppField>
       <ul

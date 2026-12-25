@@ -290,3 +290,20 @@ test('sign-in returns to a projects bookmark and rejects external destinations',
     await expect(page).toHaveURL(path.startsWith('/projects') ? path : '/projects')
   }
 })
+
+test.describe('password visibility on a phone', () => {
+  test.use({ hasTouch: true, viewport: { width: 320, height: 568 } })
+  test('explains the current action and toggles on the first tap', async ({ page }) => {
+    await fill(page)
+    const toggle = page.getByRole('button', { name: 'Show password' })
+    await page.keyboard.press('Tab')
+    await expect(toggle).toBeFocused()
+    const hint = page.getByRole('tooltip')
+    await expect(hint).toHaveText('Show password')
+    await toggle.tap()
+    await expect(page.getByLabel('Password', { exact: true })).toHaveAttribute('type', 'text')
+    await expect(hint).toBeHidden()
+    await page.getByRole('button', { name: 'Hide password' }).hover()
+    await expect(hint).toHaveText('Hide password')
+  })
+})

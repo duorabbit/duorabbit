@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { IconDots, IconTrash } from '@tabler/icons-vue'
 import { t } from '~/shared/i18n'
-import { AppDialog, AppButton } from '~/shared/ui'
+import { AppDialog, AppButton, AppTooltip } from '~/shared/ui'
 import { useTrash } from './trash'
 import type { Project } from './project'
 defineProps<{ project: Project }>()
@@ -10,15 +10,17 @@ const open = ref(false)
 const trigger = useTemplateRef<HTMLButtonElement>('trigger')
 </script>
 <template>
-  <button
-    ref="trigger"
-    class="relative"
-    :aria-label="t('projects.actions')"
-    aria-haspopup="dialog"
-    @click="open = true"
-  >
-    <IconDots aria-hidden="true" />
-  </button>
+  <AppTooltip side="top" :label="t('projects.actions')">
+    <button
+      ref="trigger"
+      class="relative"
+      :aria-label="t('projects.actions')"
+      aria-haspopup="dialog"
+      @click="open = true"
+    >
+      <IconDots aria-hidden="true" />
+    </button>
+  </AppTooltip>
   <AppDialog
     v-if="open"
     v-model="open"

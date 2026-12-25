@@ -3,7 +3,7 @@ import { IconX } from '@tabler/icons-vue'
 import TimeZonePicker from './TimeZonePicker.vue'
 import { domainHost } from './domains'
 import { t } from '~/shared/i18n'
-import { AppField } from '~/shared/ui'
+import { AppField, AppTooltip } from '~/shared/ui'
 
 defineProps<{ savedZone: string; disabled: boolean; masked: boolean }>()
 const zone = defineModel<string>('zone', { required: true })
@@ -114,16 +114,18 @@ defineExpose({ validate, reject, validDomains })
       <div class="hosts" :inert="!restricted" :aria-hidden="!restricted">
         <div class="grid min-h-0 gap-2 overflow-hidden px-1 -mx-1">
           <TransitionGroup tag="div" name="host" class="flex flex-wrap gap-2 pt-1">
-            <button
-              v-for="host in domains"
-              :key="host"
-              type="button"
-              class="min-h-11 max-w-full rounded-lg border border-(--line) bg-(--field) px-2 wrap-anywhere"
-              :aria-label="t('projects.removeHost', { host })"
-              @click="remove(host)"
-            >
-              <span>{{ host }}</span> <IconX class="inline" :size="16" aria-hidden="true" />
-            </button>
+            <span v-for="host in domains" :key="host" class="min-w-0">
+              <AppTooltip side="top" :label="t('projects.removeHost', { host })">
+                <button
+                  type="button"
+                  class="min-h-11 max-w-full rounded-lg border border-(--line) bg-(--field) px-2 wrap-anywhere"
+                  :aria-label="t('projects.removeHost', { host })"
+                  @click="remove(host)"
+                >
+                  <span>{{ host }}</span> <IconX class="inline" :size="16" aria-hidden="true" />
+                </button>
+              </AppTooltip>
+            </span>
           </TransitionGroup>
           <AppField
             ref="domainField"
