@@ -1,6 +1,6 @@
 import { setHidden } from './visibility'
 import { watchZoneMotion } from './zone-motion'
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
 const owner = 'owner@example.org'
 const expired = { status: 401, json: { code: 'unauthenticated' } }
@@ -759,3 +759,119 @@ test('replacing the profile trigger at the phone breakpoint dismisses its panel'
   await page.keyboard.press('Escape')
   await expect(trigger).toBeFocused()
 })
+
+async function mockRestore(page: Page) {
+  const project = {
+    id: 'z3v5x2mq7tbz',
+    name: 'Shop',
+    description: '',
+    time_zone: 'UTC',
+    allowed_domains: ['shop.example'],
+    has_picture: false,
+  }
+  let restored = false
+  const delete_at = new Date(Date.now() + 86400000).toISOString()
+  await page.route('/api/projects', (route) =>
+    route.fulfill({ json: [restored ? project : { ...project, delete_at }] }),
+  )
+  await page.route('/api/projects/*/restore', (route) => {
+    restored = true
+    return route.fulfill({ json: project })
+  })
+}
+
+for (const surface of ['email tooltip', 'profile dialog', 'restore notification']) {
+  for (const event of ['access check', 'logout in another tab']) {
+    test(`${event} immediately hides the open ${surface}`, async ({ page, context }) => {
+      await page.setViewportSize({ width: 390, height: 844 })
+      const other = event === 'logout in another tab' ? await context.newPage() : undefined
+      if (other) {
+        await other.route('/api/logout', (route) => route.fulfill({ status: 204 }))
+        await other.goto('/')
+        await other.getByRole('button', { name: 'Profile' }).click()
+        await other.getByRole('button', { name: 'Log out' }).click()
+      }
+
+      const profile = page.getByRole('button', { name: 'Profile' })
+      const draft = page.getByLabel('Project name')
+      const toast = surface === 'restore notification'
+      if (toast) await mockRestore(page)
+      await page.goto(toast ? '/projects/trash' : '/projects/new')
+      // Hold any entrance animation mid-flight, even while signing out in the other tab.
+      await page.addStyleTag({
+        content: '* { animation-play-state: paused !important; animation-delay: -80ms !important }',
+      })
+      if (toast) {
+        await page.getByRole('button', { name: 'Restore' }).click()
+        await expect(
+          page.getByRole('status').filter({ hasText: 'Project restored.' }),
+        ).toBeVisible()
+        const link = page.getByRole('link', { name: 'Open project' })
+        await link.focus()
+        await expect(link).toBeFocused()
+      } else {
+        await draft.fill('Private draft')
+        if (surface === 'email tooltip') {
+          await profile.hover()
+          await expect(page.getByRole('tooltip')).toContainText(owner)
+        } else {
+          await profile.click()
+          await expect(page.getByRole('dialog')).toContainText(owner)
+          await page.getByRole('link', { name: 'Account' }).focus()
+        }
+      }
+
+      const gate = Promise.withResolvers<undefined>()
+      if (other) {
+        await other.getByRole('button', { name: 'Log out' }).click()
+        await expect(page.getByLabel('Email')).toBeVisible()
+      } else {
+        await page.route('/api/me', async (route) => {
+          await gate.promise
+          await route.fulfill({ json: { email: owner } })
+        })
+        const checking = page.waitForRequest('**/api/me')
+        await setHidden(page, true)
+        expect(await page.getByRole('tooltip').count()).toBe(0)
+        await setHidden(page, false)
+        await checking
+        await expect(page.getByRole('status').filter({ hasText: 'Loading…' })).toBeVisible()
+      }
+      expect(
+        await page
+          .getByText(/owner@example.org|Project restored\.|Open project/)
+          .filter({ visible: true })
+          .count(),
+      ).toBe(0)
+      expect(await page.locator('body').ariaSnapshot()).not.toMatch(
+        /owner@example.org|Private draft|Open project|Project restored|Profile/,
+      )
+      expect(await page.getByRole('dialog').count()).toBe(0)
+      expect(await page.getByRole('tooltip').count()).toBe(0)
+      expect(
+        await page.evaluate(
+          () => document.activeElement?.closest('[inert], [aria-hidden="true"]') === null,
+        ),
+      ).toBe(true)
+      if (other) {
+        await expect(draft).toHaveCount(0)
+        await expect(page.getByTitle(owner)).toHaveCount(0)
+        await page.route('/api/login', (route) => route.fulfill({ json: { email: owner } }))
+        await page.getByLabel('Email').fill(owner)
+        await page.getByLabel('Password', { exact: true }).fill('example password')
+        await page.getByRole('button', { name: 'Sign in' }).click()
+        await expect(profile).toHaveAttribute('aria-expanded', 'false')
+        await expect(page.getByText('Project restored.')).toHaveCount(0)
+        return
+      }
+      expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true)
+      await page.keyboard.press('Tab')
+      expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true)
+      gate.resolve(undefined)
+      await expect(profile).toHaveAttribute('aria-expanded', 'false')
+      if (!toast) await expect(draft).toHaveValue('Private draft')
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      await expect(page.getByRole('tooltip')).toHaveCount(0)
+    })
+  }
+}

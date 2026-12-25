@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { loadRouteLocation } from 'vue-router'
+import { maskKey } from '~/shared/ui/maskKey'
 import { setupTransition } from '~/shared/ui/setupTransition'
 import { useAccess } from '~/modules/account'
 import {
@@ -33,6 +34,7 @@ const { access, masked, session, retry, online, error } = useAccess(
   },
   clearProjectSelection,
 )
+provide(maskKey, masked)
 const bridge = useTemplateRef<HTMLElement>('bridge')
 provide(
   setupTransition,
