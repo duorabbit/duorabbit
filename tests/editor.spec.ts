@@ -770,3 +770,31 @@ test('a failed save while verifying returns to the draft and focuses the error',
     await expect(page).toHaveURL(path)
   }
 })
+
+test('only the pressed action moves and reduced motion keeps it in place', async ({ page }) => {
+  await page.goto(path)
+  await page.getByLabel('Project name').fill('Pear')
+  const save = page.getByRole('button', { name: 'Save changes' })
+  const discard = page.getByRole('button', { name: 'Discard', exact: true })
+  const choose = page.getByRole('button', { name: 'Choose picture' })
+  for (const action of [save, choose]) {
+    await action.hover()
+    const top = () => action.evaluate((button) => button.getBoundingClientRect().top)
+    const rest = await top()
+    const neighbor = await discard.boundingBox()
+    await page.mouse.down()
+    await expect.poll(top).toBe(rest + 1)
+    expect(await discard.boundingBox()).toEqual(neighbor)
+    await page.mouse.move(0, 0)
+    await page.mouse.up()
+    await expect.poll(top).toBe(rest)
+  }
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await save.hover()
+  const rest = await save.boundingBox()
+  await page.mouse.down()
+  await expect(save).toHaveCSS('background-image', 'none')
+  expect(await save.boundingBox()).toEqual(rest)
+  await page.mouse.move(0, 0)
+  await page.mouse.up()
+})

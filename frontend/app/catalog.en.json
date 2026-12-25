@@ -6,6 +6,7 @@
   "sample": "Visitors over the last seven days",
   "caption": "Daily visitors",
   "hint": "Sample data",
+  "disabled": "Disabled",
   "states": {
     "rest": "Default",
     "hover": "Hover",

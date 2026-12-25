@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { IconChevronDown } from '@tabler/icons-vue'
+import { AppButton } from '~/shared/ui'
 import { t, formatNumber } from '~/shared/i18n'
 import { fonts, labelModes, numberModes, useAppearance } from './theme'
 const expanded = ref(false)
@@ -14,16 +15,15 @@ const store = useAppearance()
   </label>
   <div class="setting-row">
     {{ t('settings.chart') }}
-    <button
-      type="button"
-      class="border border-(--line)"
+    <AppButton
+      variant="secondary"
       :aria-expanded="expanded"
       aria-controls="chart-fonts"
       @click="expanded = !expanded"
     >
       {{ t('settings.customize') }}
       <IconChevronDown aria-hidden="true" :class="{ 'rotate-180': expanded }" />
-    </button>
+    </AppButton>
   </div>
   <fieldset v-show="expanded" id="chart-fonts" class="min-w-0 pb-3 border-b border-(--line)">
     <legend class="sr-only">{{ t('settings.chart') }}</legend>

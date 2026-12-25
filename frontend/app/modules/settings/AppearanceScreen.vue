@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { IconCheck, IconRestore } from '@tabler/icons-vue'
+import { AppButton } from '~/shared/ui'
 import { t } from '~/shared/i18n'
 import TypographySettings from './TypographySettings.vue'
 import {
@@ -134,9 +135,9 @@ const presets = [
         :selected="store.motion"
         @select="store.setMotion"
       />
-      <button type="button" class="mt-4 border border-(--line) text-sm" @click="store.reset">
+      <AppButton variant="secondary" class="mt-4 text-sm" @click="store.reset">
         <IconRestore aria-hidden="true" />{{ t('settings.reset') }}
-      </button>
+      </AppButton>
     </div>
   </div>
 </template>

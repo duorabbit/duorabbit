@@ -58,20 +58,14 @@ const message = computed(() => {
       }}</AppButton>
       <AppButton
         v-if="target.delete_at"
-        variant="ghost"
-        class="erase"
+        variant="danger"
         :disabled="disabled || typed !== target.name"
         @click="erase(target, typed)"
         >{{ title }}</AppButton
       >
-      <AppButton
-        v-else
-        variant="ghost"
-        class="text-(--error)"
-        :disabled="disabled"
-        @click="change(target)"
-        >{{ title }}</AppButton
-      >
+      <AppButton v-else variant="secondary" :disabled="disabled" @click="change(target)">{{
+        title
+      }}</AppButton>
     </div>
   </AppDialog>
   <AppToast
@@ -97,11 +91,3 @@ const message = computed(() => {
     >
   </AppToast>
 </template>
-
-<style scoped>
-button.erase,
-button.erase:enabled:hover {
-  background: var(--error);
-  color: light-dark(white, #241013);
-}
-</style>

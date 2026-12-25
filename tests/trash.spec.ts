@@ -36,6 +36,12 @@ test('deleting the selected project protects drafts, clears history and offers U
   await page.getByRole('textbox').first().fill('Draft')
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   await expect(button('Delete project')).toBeVisible()
+  await expect(button('Delete project')).toHaveCSS(
+    'color',
+    await page
+      .getByRole('heading', { name: 'Danger zone' })
+      .evaluate((el) => getComputedStyle(el).color),
+  )
   await button('Delete project').click()
   const dialog = page.getByRole('dialog')
   await dialog.getByText('Cancel').click()
@@ -43,7 +49,12 @@ test('deleting the selected project protects drafts, clears history and offers U
   await button('Delete project').click()
   await dialog.getByText('Discard').click()
   await expect(dialog).toContainText('7 days')
-  await dialog.getByRole('button', { name: 'Move to Trash' }).click()
+  const move = dialog.getByRole('button', { name: 'Move to Trash' })
+  await expect(move).toHaveCSS(
+    'color',
+    await button('Cancel').evaluate((el) => getComputedStyle(el).color),
+  )
+  await move.click()
   await expect(page).toHaveURL('/projects')
   await expect(page.getByText('No active projects')).toBeVisible()
   await expect(button('Trash 1')).toBeVisible()
@@ -262,7 +273,9 @@ test('permanent deletion requires an exact name and a fresh check in Trash', asy
   })
   await page.goto('/projects/trash')
   const name = 'Delete permanently'
-  await page.getByRole('button', { name }).press('Enter')
+  const erase = page.getByRole('button', { name })
+  const warning = await erase.evaluate((el) => getComputedStyle(el).color)
+  await erase.press('Enter')
   const dialog = page.getByRole('dialog')
   for (const text of [site.name, site.id, 'shop.example', 'cannot be undone'])
     await expect(dialog).toContainText(text)
@@ -273,6 +286,7 @@ test('permanent deletion requires an exact name and a fresh check in Trash', asy
   await input.fill('shop')
   await expect(submit).toBeDisabled()
   await input.fill('Shop')
+  await expect(submit).toHaveCSS('background-color', warning)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
   await submit.press('Enter')
   await expect(page.getByText('Trash is empty')).toBeVisible()

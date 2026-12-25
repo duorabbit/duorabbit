@@ -167,7 +167,13 @@ test('offline submission is never queued and a lost response offers only a list 
   await expect(creating).toBeDisabled()
   await expect(creating).toHaveAttribute('aria-busy', 'true')
   await expect(creating.locator('[aria-hidden="true"]')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+  const cancel = page.getByRole('button', { name: 'Cancel' })
+  await expect(cancel).toBeDisabled()
+  await expect(creating).not.toHaveCSS(
+    'opacity',
+    await cancel.evaluate((el) => getComputedStyle(el).opacity),
+  )
+  await page.keyboard.press('Enter')
   release.resolve(undefined)
   await expect(page.getByRole('alert')).toContainText('Check')
   await expect(page.getByRole('alert')).toBeFocused()

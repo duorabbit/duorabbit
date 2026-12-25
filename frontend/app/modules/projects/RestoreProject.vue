@@ -51,12 +51,8 @@ const remaining = computed(() => {
       @click="change(project)"
       >{{ t('projects.restore') }}</AppButton
     >
-    <AppButton
-      variant="ghost"
-      class="text-(--error)"
-      :disabled="disabled"
-      @click="confirm(project)"
-      >{{ t('projects.erase') }}</AppButton
-    >
+    <AppButton variant="danger-text" :disabled="disabled" @click="confirm(project)">{{
+      t('projects.erase')
+    }}</AppButton>
   </div>
 </template>

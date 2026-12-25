@@ -347,7 +347,7 @@ onActivated(() => {
             </template>
             <template v-else>
               <strong>{{ t('projects.unsaved') }}</strong>
-              <AppButton variant="secondary" :disabled="busy" @click="discard">{{
+              <AppButton variant="ghost" :disabled="busy" @click="discard">{{
                 t('projects.discard')
               }}</AppButton>
               <AppButton type="submit" :busy="busy" :disabled="!online">{{
@@ -386,8 +386,8 @@ onActivated(() => {
       <section class="mt-5 settings-group">
         <h2>{{ t('projects.danger') }}</h2>
         <AppButton
-          class="mt-3 text-(--error)"
-          variant="ghost"
+          class="mt-3"
+          variant="secondary"
           :disabled="busy || trash.disabled.value"
           @click="askDelete"
           >{{ t('projects.delete') }}</AppButton

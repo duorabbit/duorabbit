@@ -37,7 +37,6 @@ const trigger = useTemplateRef<HTMLButtonElement>('trigger')
     >
     <AppButton
       variant="ghost"
-      class="text-(--error)"
       :disabled="disabled"
       @click="
         open = false;
