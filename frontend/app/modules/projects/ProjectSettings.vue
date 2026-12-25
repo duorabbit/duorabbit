@@ -186,7 +186,14 @@ watchPostEffect((onCleanup) => {
   const bar = saveBar.value
   if (!bar) return
   const viewport = window.visualViewport
+  function positionBar() {
+    if (!bar || !viewport) return
+    const covered = window.innerHeight - viewport.height - viewport.offsetTop
+    bar.style.setProperty('--covered', String(Math.max(0, covered)) + 'px')
+    bar.style.setProperty('--visible-height', String(viewport.height) + 'px')
+  }
   function revealField() {
+    positionBar()
     const field = document.activeElement
     if (!bar || !field || !form.value?.contains(field) || !field.matches('input, textarea')) return
     const bottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight
@@ -196,7 +203,11 @@ watchPostEffect((onCleanup) => {
   }
   revealField()
   viewport?.addEventListener('resize', revealField)
-  onCleanup(() => viewport?.removeEventListener('resize', revealField))
+  viewport?.addEventListener('scroll', positionBar)
+  onCleanup(() => {
+    viewport?.removeEventListener('resize', revealField)
+    viewport?.removeEventListener('scroll', positionBar)
+  })
 })
 const invalidField = shallowRef<HTMLElement>()
 const pending = shallowRef<(allow: boolean) => void>()
@@ -449,7 +460,9 @@ onActivated(() => {
 .save-bar {
   position: fixed;
   z-index: 4;
-  bottom: 24px;
+  bottom: max(24px, var(--covered, 0px) + 8px);
+  max-height: calc(var(--visible-height, 100dvh) - 32px);
+  overflow-y: auto;
   left: calc(50% + var(--workspace-offset) / 2);
   transform: translateX(-50%);
   display: flex;
@@ -472,7 +485,7 @@ onActivated(() => {
     padding: 20px;
   }
   .save-bar {
-    bottom: calc(72px + env(safe-area-inset-bottom));
+    bottom: max(72px + env(safe-area-inset-bottom), var(--covered, 0px) + 8px);
   }
 }
 </style>

@@ -47,6 +47,7 @@ test('Enter signs in once and waits for a fresh session after changing theme', a
   await checking
   await page.keyboard.press('Enter')
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Sign in' })).toHaveAttribute('aria-busy', 'true')
   const projects = page.getByRole('heading', { name: 'Projects', exact: true })
   await expect(projects).toHaveCount(0)
   ready.resolve(undefined)
@@ -306,4 +307,34 @@ test.describe('password visibility on a phone', () => {
     await page.getByRole('button', { name: 'Hide password' }).hover()
     await expect(hint).toHaveText('Hide password')
   })
+})
+
+test('the password, sign-in error and last action are reachable above a phone keyboard', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  await fill(page)
+  await page.evaluate(() => {
+    const viewport = window.visualViewport
+    if (!viewport) throw new Error('Missing visual viewport')
+    Object.defineProperty(viewport, 'height', { value: 260 })
+    viewport.dispatchEvent(new Event('resize'))
+  })
+  const field = page.getByLabel('Password', { exact: true })
+  await expect
+    .poll(() => field.evaluate((el) => el.getBoundingClientRect().bottom))
+    .toBeLessThanOrEqual(260)
+  await page.route('/api/login', (route) => route.fulfill({ json: { email } }))
+  await field.press('Enter')
+  const alert = page.getByRole('alert')
+  await expect(alert).toBeFocused()
+  await expect
+    .poll(() => alert.evaluate((el) => el.getBoundingClientRect().bottom))
+    .toBeLessThanOrEqual(260)
+  await page.keyboard.press('Tab')
+  const submit = page.getByRole('button', { name: 'Sign in' })
+  await expect(submit).toBeFocused()
+  await expect
+    .poll(() => submit.evaluate((el) => el.getBoundingClientRect().bottom))
+    .toBeLessThanOrEqual(260)
 })

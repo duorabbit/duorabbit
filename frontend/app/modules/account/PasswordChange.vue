@@ -3,7 +3,8 @@ import { AppButton, AppField } from '~/shared/ui'
 import { t } from '~/shared/i18n'
 import { needsHttpsWarning } from './transport'
 import { usePasswordChange } from './usePasswordChange'
-const { current, next, repeat, mismatch, submit, busy, changed, message } = usePasswordChange()
+const { current, next, repeat, currentError, nextError, mismatch, submit, busy, changed, message } =
+  usePasswordChange()
 </script>
 <template>
   <form class="mt-8 grid max-w-md gap-4 border-t border-(--line) pt-6" @submit.prevent="submit">
@@ -11,18 +12,24 @@ const { current, next, repeat, mismatch, submit, busy, changed, message } = useP
     <p class="text-(--muted)">{{ t('account.consequences') }}</p>
     <p v-if="needsHttpsWarning()" role="alert">{{ t('account.httpsWarning') }}</p>
     <AppField
+      ref="currentField"
       v-model="current"
+      :error="currentError"
       type="password"
       required
       autocomplete="current-password"
       :label="t('account.current')"
+      @input="currentError = ''"
     />
     <AppField
+      ref="nextField"
       v-model="next"
+      :error="nextError"
       type="password"
       required
       autocomplete="new-password"
       :label="t('account.new')"
+      @input="nextError = ''"
     />
     <AppField
       v-model="repeat"

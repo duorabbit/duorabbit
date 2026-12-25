@@ -761,3 +761,41 @@ test('domain feedback keeps the hint and focus visible while correcting a draft'
   await expect(name).toHaveValue('Shop')
   expect(writes).toEqual([])
 })
+
+test('a phone user can reach View projects above the keyboard before the list is checked', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await openForm(page, (route) => route.abort())
+  let reads = 0
+  await page.route('/api/projects', (route) => {
+    if (route.request().method() !== 'GET') return route.fallback()
+    reads++
+    return route.fulfill({ json: [project] })
+  })
+  const name = page.getByLabel('Project name')
+  await name.fill('Saved')
+  await page.evaluate(() => {
+    const viewport = window.visualViewport
+    if (!viewport) throw new Error('Missing visual viewport')
+    Object.defineProperty(viewport, 'height', { value: 260 })
+    viewport.dispatchEvent(new Event('resize'))
+  })
+  await name.press('Enter')
+  const alert = page.getByRole('alert')
+  await expect(alert).toBeFocused()
+  await expect
+    .poll(() => alert.evaluate((el) => el.getBoundingClientRect().bottom))
+    .toBeLessThanOrEqual(260)
+  await page.keyboard.press('Tab')
+  const view = page.getByRole('button', { name: 'View projects' })
+  await expect(view).toBeFocused()
+  await expect
+    .poll(() => view.evaluate((el) => el.getBoundingClientRect().bottom))
+    .toBeLessThanOrEqual(260)
+  expect(reads).toBe(0)
+  await view.press('Enter')
+  await expect(page.getByRole('listitem')).toContainText('Saved')
+  expect(reads).toBe(1)
+})

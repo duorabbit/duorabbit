@@ -9,6 +9,10 @@ export function usePasswordChange() {
   const current = ref('')
   const next = ref('')
   const repeat = ref('')
+  const currentField = useTemplateRef<{ focus(): void }>('currentField')
+  const nextField = useTemplateRef<{ focus(): void }>('nextField')
+  const currentError = ref('')
+  const nextError = ref('')
   const mismatch = ref('')
   const message = ref('')
   const busy = ref(false)
@@ -23,10 +27,14 @@ export function usePasswordChange() {
   })
   async function submit() {
     if (busy.value) return
-    message.value = ''
+    currentError.value = nextError.value = message.value = ''
     changed.value = false
     if (next.value !== repeat.value) {
       mismatch.value = t('errors.mismatch')
+      return
+    }
+    if (!navigator.onLine) {
+      message.value = t('errors.offline')
       return
     }
     busy.value = true
@@ -35,13 +43,36 @@ export function usePasswordChange() {
       if (!signal.aborted) session.passwordChanged()
     } catch (error) {
       if (signal.aborted) return
-      message.value =
-        error instanceof ApiError && error.status
-          ? accountError(error.code)
-          : t('errors.passwordUnknown')
+      if (!(error instanceof ApiError) || !error.status) {
+        message.value = t('errors.passwordUnknown')
+        return
+      }
+      const code = error.code
+      if (code === 'wrong_password') {
+        currentError.value = accountError(code)
+        currentField.value?.focus()
+      } else if (
+        code === 'invalid_password' ||
+        code === 'weak_password' ||
+        code === 'same_password'
+      ) {
+        nextError.value = accountError(code)
+        nextField.value?.focus()
+      } else message.value = accountError(code)
     } finally {
       busy.value = false
     }
   }
-  return { current, next, repeat, mismatch, submit, busy, changed, message }
+  return {
+    current,
+    next,
+    repeat,
+    currentError,
+    nextError,
+    mismatch,
+    submit,
+    busy,
+    changed,
+    message,
+  }
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useFormViewport } from '~/shared/ui/useFormViewport'
 import { AppBrand, AppButton, AppField } from '~/shared/ui'
 import { needsHttpsWarning } from './transport'
 import PasswordField from './PasswordField.vue'
@@ -7,6 +8,7 @@ import { useLogin } from './useLogin'
 
 const { email, password, emailError, passwordError, message, busy, remaining, retryCheck, signIn } =
   useLogin()
+useFormViewport(useTemplateRef<HTMLFormElement>('form'))
 </script>
 <template>
   <div class="flex min-h-dvh">
@@ -14,7 +16,13 @@ const { email, password, emailError, passwordError, message, busy, remaining, re
       <AppBrand class="mb-8" />
       <h1>{{ t('account.login') }}</h1>
       <p class="mt-[9px] leading-normal text-(--muted)">{{ t('account.loginIntro') }}</p>
-      <form class="mt-[27px] grid gap-[18px]" method="post" novalidate @submit.prevent="signIn">
+      <form
+        ref="form"
+        class="mt-[27px] grid gap-[18px]"
+        method="post"
+        novalidate
+        @submit.prevent="signIn"
+      >
         <p v-if="needsHttpsWarning()" class="text-(--error)">{{ t('account.httpsWarning') }}</p>
         <fieldset class="grid gap-[18px]" :disabled="busy || retryCheck">
           <AppField

@@ -3,6 +3,7 @@ import { useCreateProject, creationError } from './mutations'
 import { t } from '~/shared/i18n'
 import { isPersonalSettings } from '~/shared/routes'
 import { AppButton, AppDialog } from '~/shared/ui'
+import { useFormViewport } from '~/shared/ui/useFormViewport'
 import SetupLayout from '~/shared/ui/SetupLayout.vue'
 import SetupSteps from '~/shared/ui/SetupSteps.vue'
 import type { GeneralControls, TrackingControls } from './project'
@@ -35,6 +36,7 @@ const dirty = computed(
 )
 const pending = shallowRef<(allow: boolean) => void>()
 const form = useTemplateRef<HTMLFormElement>('form')
+useFormViewport(form)
 const invalidField = shallowRef<HTMLElement>()
 function finish(allow = false) {
   const resolve = pending.value

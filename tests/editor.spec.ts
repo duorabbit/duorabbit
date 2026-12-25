@@ -121,9 +121,11 @@ test('offline editing and a lost response never queue or repeat the write', asyn
 }) => {
   let writes = 0
   let checks = 0
-  await page.route(endpoint, (route) => {
+  const release = Promise.withResolvers<undefined>()
+  await page.route(endpoint, async (route) => {
     if (route.request().method() === 'PUT') {
       writes++
+      await release.promise
       return route.abort()
     }
     if (writes) checks++
@@ -136,10 +138,17 @@ test('offline editing and a lost response never queue or repeat the write', asyn
   await field.fill('')
   const save = page.getByRole('button', { name: 'Save changes' })
   await expect(save).toBeDisabled()
+  await expect(save).toHaveAttribute('aria-busy', 'false')
   await context.setOffline(false)
   await expect(save).toBeEnabled()
   expect(writes).toBe(0)
-  await save.click()
+  await save.dblclick()
+  await expect.poll(() => writes).toBe(1)
+  await expect(save).toHaveAttribute('aria-busy', 'true')
+  await expect(save).toBeDisabled()
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Control+s')
+  release.resolve(undefined)
   await expect(page.getByText('Check again')).toBeVisible()
   expect(checks).toBe(1)
   await page.getByText('Check again').click()
@@ -829,6 +838,11 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
     await expect
       .poll(() => name.evaluate((el) => el.getBoundingClientRect().bottom))
       .toBeLessThanOrEqual(260)
+    const save = page.getByRole('button', { name: 'Save changes' })
+    await expect
+      .poll(() => save.evaluate((el) => el.getBoundingClientRect().bottom))
+      .toBeLessThanOrEqual(260)
+    expect(await name.evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(0)
     await page.evaluate(() => {
       window.scrollBy(0, 30)
     })
