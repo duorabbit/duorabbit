@@ -60,3 +60,33 @@ test('the catalog shows focus, hover and press feedback on the same action', asy
   await expect(action).toHaveCSS('background-image', /linear-gradient/)
   await expect(action).toHaveCSS('box-shadow', raised)
 })
+
+for (const mode of ['ordinary', 'system reduced', 'app reduced']) {
+  test('notification entrance and dismissal with ' + mode + ' motion', async ({ page }) => {
+    await page.emulateMedia({
+      reducedMotion: mode === 'system reduced' ? 'reduce' : 'no-preference',
+    })
+    if (mode === 'app reduced') await page.addInitScript(() => localStorage.setItem('motion', 'on'))
+    await page.goto('/dev/ui')
+    const show = page.getByRole('button', { name: 'Show notification' })
+    const close = page.getByRole('button', { name: 'Close', exact: true })
+    const message = page.getByText('Preview saved')
+    // Observe whole animations even when a frame finishes before the next assertion.
+    const animations = await page.evaluateHandle(() => {
+      const events = []
+      document.addEventListener('animationstart', (event) => {
+        if (event.target.textContent.includes('Preview saved')) events.push(event.animationName)
+      })
+      return events
+    })
+    await show.press('Enter')
+    await expect(message).toBeVisible()
+    const count = mode === 'ordinary' ? 1 : 0
+    await expect.poll(() => animations.jsonValue()).toHaveLength(count)
+    await close.press('Enter')
+    await expect(show).toBeFocused()
+    await expect(close).toHaveCount(0)
+    await expect(message).toHaveCount(0)
+    expect(await animations.jsonValue()).toHaveLength(count * 2)
+  })
+}

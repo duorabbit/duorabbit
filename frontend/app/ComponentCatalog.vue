@@ -123,10 +123,9 @@ function dismiss() {
         </AppTooltip>
       </div>
       <AppToast
-        v-if="notice"
         :key="variant"
         :variant="variant"
-        :message="copy.notifications[variant].message"
+        :message="notice ? copy.notifications[variant].message : undefined"
         @close="dismiss"
       />
       <AppButton disabled>{{ t('common.retry') }}</AppButton>

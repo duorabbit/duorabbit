@@ -3,8 +3,18 @@ import { AppToast, AppDialog, AppButton } from '~/shared/ui'
 import { t } from '~/shared/i18n'
 import ProjectAvatar from './ProjectAvatar.vue'
 import { useTrash } from './trash'
-const { menuButton, checkAgain, uncertain, target, result, notice, erase, change, disabled } =
-  useTrash()
+const {
+  menuButton,
+  pending,
+  checkAgain,
+  uncertain,
+  target,
+  result,
+  notice,
+  erase,
+  change,
+  disabled,
+} = useTrash()
 const typed = ref('')
 watch(target, () => {
   typed.value = ''
@@ -20,10 +30,8 @@ const message = computed(() => {
     return typeof uncertain.value === 'string'
       ? t('projects.eraseUnknown')
       : t('projects.trashUnknown')
-  return (
-    notice.value?.message ??
-    (result.value?.delete_at ? t('projects.moved') : t('projects.restored'))
-  )
+  if (notice.value || !result.value) return notice.value?.message
+  return result.value.delete_at ? t('projects.moved') : t('projects.restored')
 })
 </script>
 <template>
@@ -61,6 +69,7 @@ const message = computed(() => {
       <AppButton
         v-if="target.delete_at"
         variant="danger"
+        :busy="!!pending"
         :disabled="disabled || typed !== target.name"
         @click="erase(target, typed)"
         >{{ title }}</AppButton
@@ -70,9 +79,9 @@ const message = computed(() => {
       }}</AppButton>
     </div>
   </AppDialog>
+  <AppToast v-if="pending && !target" variant="info" :message="pending.message" pending />
   <AppToast
-    v-if="result || notice || uncertain"
-    :key="message"
+    v-else
     :variant="uncertain ? 'warning' : (notice?.variant ?? 'success')"
     :message="message"
     :persistent="!!uncertain"
@@ -81,7 +90,7 @@ const message = computed(() => {
     <AppButton v-if="uncertain" :disabled="disabled" @click="checkAgain">{{
       t('projects.checkAgain')
     }}</AppButton>
-    <AppButton v-else-if="result?.delete_at" :disabled="disabled" @click="change(result)">{{
+    <AppButton v-else-if="result?.delete_at" :disabled="disabled" @click="change(result, 'undo')">{{
       t('projects.undo')
     }}</AppButton>
     <NuxtLink
