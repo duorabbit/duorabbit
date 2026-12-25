@@ -798,3 +798,43 @@ test('only the pressed action moves and reduced motion keeps it in place', async
   await page.mouse.move(0, 0)
   await page.mouse.up()
 })
+
+for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+  test(`the first edit keeps the name above the save bar and keyboard with ${reducedMotion} motion`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 650 })
+    await page.emulateMedia({ reducedMotion })
+    await page.goto(path)
+    const name = page.getByLabel('Project name')
+    await expect(name).toHaveValue('Orchard')
+    await expect(page.getByText('Start collecting pageviews')).toBeVisible()
+    await name.fill('Pear')
+    await expect(page.getByRole('button', { name: 'Save changes' })).toBeVisible()
+    await expect(name).toBeFocused()
+    await expect
+      .poll(() =>
+        name.evaluate((el) => {
+          const rect = el.getBoundingClientRect()
+          return document.elementFromPoint(rect.x + rect.width / 2, rect.bottom - 1) === el
+        }),
+      )
+      .toBe(true)
+    await page.evaluate(() => {
+      const viewport = window.visualViewport
+      if (!viewport) throw new Error('Missing visual viewport')
+      Object.defineProperty(viewport, 'height', { value: 260 })
+      viewport.dispatchEvent(new Event('resize'))
+    })
+    await expect
+      .poll(() => name.evaluate((el) => el.getBoundingClientRect().bottom))
+      .toBeLessThanOrEqual(260)
+    await page.evaluate(() => {
+      window.scrollBy(0, 30)
+    })
+    const position = await page.evaluate(() => window.scrollY)
+    await name.press('s')
+    await expect(name).toHaveValue('Pears')
+    expect(await page.evaluate(() => window.scrollY)).toBe(position)
+  })
+}

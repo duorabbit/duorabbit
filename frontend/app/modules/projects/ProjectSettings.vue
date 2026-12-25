@@ -181,6 +181,23 @@ async function save(overwrite = false) {
   }
 }
 const form = useTemplateRef<HTMLFormElement>('form')
+const saveBar = useTemplateRef<HTMLElement>('saveBar')
+watchPostEffect((onCleanup) => {
+  const bar = saveBar.value
+  if (!bar) return
+  const viewport = window.visualViewport
+  function revealField() {
+    const field = document.activeElement
+    if (!bar || !field || !form.value?.contains(field) || !field.matches('input, textarea')) return
+    const bottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight
+    const limit = Math.min(bottom, bar.getBoundingClientRect().top)
+    const overlap = field.getBoundingClientRect().bottom + 8 - limit
+    if (overlap > 0) window.scrollBy({ top: overlap, behavior: 'instant' })
+  }
+  revealField()
+  viewport?.addEventListener('resize', revealField)
+  onCleanup(() => viewport?.removeEventListener('resize', revealField))
+})
 const invalidField = shallowRef<HTMLElement>()
 const pending = shallowRef<(allow: boolean) => void>()
 function finish(allow = false) {
@@ -325,7 +342,7 @@ onActivated(() => {
               :disabled="busy || !!uncertain"
             />
           </section>
-          <div v-if="dirty" class="save-bar">
+          <div v-if="dirty" ref="saveBar" class="save-bar">
             <p v-if="message" tabindex="-1" role="alert">{{ t(message) }}</p>
             <template v-if="uncertain">
               <p tabindex="-1" role="alert">{{ t('projects.unconfirmed') }}</p>

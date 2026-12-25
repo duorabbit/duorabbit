@@ -104,7 +104,7 @@ function select(name: string) {
       :aria-expanded="open"
       :aria-invalid="error ? true : undefined"
       :aria-describedby="id + '-value ' + id + '-message'"
-      class="mt-2 flex min-h-11 w-full items-center justify-between gap-2 inset-field px-3 py-2 text-left aria-invalid:border-(--error)"
+      class="mt-2 flex min-h-11 w-full items-center justify-between gap-2 inset-field px-3 py-2 text-left"
       @click="open = true"
     >
       <span

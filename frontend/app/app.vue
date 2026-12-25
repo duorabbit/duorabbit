@@ -247,9 +247,8 @@ watchPostEffect(() => {
   --wash: light-dark(#f1f2f4, #333);
   --field: color-mix(in srgb, var(--surface) 65%, var(--wash));
   --field-edge: light-dark(#d3d4d9, #464646);
-  --field-shadow:
-    inset 0 1px 2px light-dark(#1515250b, #0004), 0 1px 0 light-dark(white, #ffffff1c),
-    0 1px 3px #1515250b;
+  --field-shadow: inset 0 1px 2px #1515250b, 0 1px 0 white, 0 1px 3px #1515250b;
+  --field-ring: light-dark(#77778026, #ffffff21);
   --panel-shadow: 0 3px 6px light-dark(#132a4817, #0003), 0 1px 2px #14234212, 0 0 0 1px #14234209;
   --menu-shadow:
     0 1px 2px #14234213, 0 0 0 1px #1423420a, inset 0 1px light-dark(#ffffffd9, #ffffff12);
@@ -300,6 +299,7 @@ watchPostEffect(() => {
 .theme-black,
 .theme-warm {
   color-scheme: dark;
+  --field-shadow: inset 0 2px 4px #0004, 0 1px 0 #ffffff1c;
 }
 .theme-snow {
   --canvas: #f3f3f3;
@@ -355,12 +355,6 @@ h2 {
   letter-spacing: -0.035em;
   font-weight: 600;
 }
-@utility inset-field {
-  background: var(--field);
-  border: 1px solid var(--field-edge);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--field-shadow);
-}
 button {
   display: flex;
   align-items: center;
@@ -385,6 +379,30 @@ button:enabled:hover {
 .preview-focus {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
+}
+.inset-field {
+  background: var(--field);
+  border: 1px solid var(--field-edge);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--field-shadow);
+  transition:
+    box-shadow 0.14s,
+    border-color 0.14s,
+    background-color 0.14s;
+}
+.inset-field:enabled:hover {
+  background-color: var(--field);
+  --field-edge: var(--muted);
+}
+.inset-field:enabled:focus {
+  background-color: var(--surface);
+  --field-edge: var(--text);
+  box-shadow: 0 0 0 3px var(--field-ring);
+  outline: 2px solid transparent;
+}
+.inset-field[aria-invalid='true'] {
+  --field-ring: color-mix(in srgb, var(--error) 16%, transparent);
+  border-color: var(--error);
 }
 .tabler-icon {
   width: 18px;

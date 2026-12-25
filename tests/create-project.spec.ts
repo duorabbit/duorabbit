@@ -740,3 +740,24 @@ test('a draft confirmation blocks the sidebar shortcut', async ({ page }) => {
   await page.keyboard.press('Escape')
   await expect(page.getByRole('button', { name: 'Collapse sidebar' })).toBeVisible()
 })
+
+test('domain feedback keeps the hint and focus visible while correcting a draft', async ({
+  page,
+}) => {
+  const writes = await captureCreation(page)
+  const name = page.getByLabel('Project name')
+  await name.fill('Shop')
+  await page.getByLabel('Restrict to specific domains').check()
+  const domains = page.getByLabel('Add domains')
+  await domains.fill('*.site.org')
+  await expect(domains).toHaveAccessibleDescription(/includes its subdomains.*valid host/)
+  await expect(domains).toBeFocused()
+  await expect(domains).toHaveCSS('box-shadow', /0px 0px 0px 3px/)
+  await expect(domains).toHaveCSS('border-color', 'rgb(189, 52, 45)')
+  await domains.fill('site.org')
+  await expect(domains).toHaveAccessibleDescription(/includes its subdomains\.$/)
+  await expect(domains).toHaveCSS('box-shadow', /0px 0px 0px 3px/)
+  await expect(domains).toHaveCSS('border-color', 'rgb(32, 32, 32)')
+  await expect(name).toHaveValue('Shop')
+  expect(writes).toEqual([])
+})
