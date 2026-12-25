@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useVisualViewport } from './useVisualViewport'
 import { DialogRoot, DialogPortal, DialogOverlay, DialogContent, DialogTitle } from 'reka-ui'
 defineProps<{
   title: string
@@ -19,24 +20,16 @@ watch(
   },
   { flush: 'post' },
 )
-watchEffect((onCleanup) => {
-  const viewport = window.visualViewport
-  if (!open.value || !viewport) return
-  function positionSheet() {
+watchEffect(() => {
+  if (!open.value) return
+  useVisualViewport((viewport) => {
     if (!viewport) return
+    const { top, height, covered } = viewport
     viewportStyle.value = {
-      '--visible-top': String(viewport.offsetTop) + 'px',
-      '--visible-height': String(viewport.height) + 'px',
-      '--covered':
-        String(Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)) + 'px',
+      '--visible-top': String(top) + 'px',
+      '--visible-height': String(height) + 'px',
+      '--covered': String(covered) + 'px',
     }
-  }
-  positionSheet()
-  viewport.addEventListener('resize', positionSheet)
-  viewport.addEventListener('scroll', positionSheet)
-  onCleanup(() => {
-    viewport.removeEventListener('resize', positionSheet)
-    viewport.removeEventListener('scroll', positionSheet)
   })
 })
 </script>

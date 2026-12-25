@@ -1,3 +1,4 @@
+import { resizeVisualViewport } from './keyboard'
 import { serveAccountPage } from './account-page'
 import { expect, test, type Page } from '@playwright/test'
 
@@ -314,12 +315,7 @@ test('the password, sign-in error and last action are reachable above a phone ke
 }) => {
   await page.setViewportSize({ width: 320, height: 640 })
   await fill(page)
-  await page.evaluate(() => {
-    const viewport = window.visualViewport
-    if (!viewport) throw new Error('Missing visual viewport')
-    Object.defineProperty(viewport, 'height', { value: 260 })
-    viewport.dispatchEvent(new Event('resize'))
-  })
+  await resizeVisualViewport(page, 260)
   const field = page.getByLabel('Password', { exact: true })
   await expect
     .poll(() => field.evaluate((el) => el.getBoundingClientRect().bottom))

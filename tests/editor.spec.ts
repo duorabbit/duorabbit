@@ -1,3 +1,4 @@
+import { resizeVisualViewport } from './keyboard'
 import { setHidden } from './visibility'
 import { mockTrackingHistory } from './tracking-history'
 import { exerciseDomains } from './domain-controls'
@@ -495,12 +496,7 @@ test('the active time zone scrolls above the phone keyboard without changing the
   await zone.click()
   const search = page.getByRole('combobox', { name: 'Find a time zone' })
   await expect(search).toBeFocused()
-  await page.evaluate(() => {
-    const viewport = window.visualViewport
-    if (!viewport) throw new Error('Missing visual viewport')
-    Object.defineProperty(viewport, 'height', { value: 260 })
-    viewport.dispatchEvent(new Event('resize'))
-  })
+  await resizeVisualViewport(page, 260)
   await search.press('ArrowUp')
   const last = page.getByRole('option').last()
   await expect(last).toBeInViewport({ ratio: 1 })
@@ -829,12 +825,7 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
         }),
       )
       .toBe(true)
-    await page.evaluate(() => {
-      const viewport = window.visualViewport
-      if (!viewport) throw new Error('Missing visual viewport')
-      Object.defineProperty(viewport, 'height', { value: 260 })
-      viewport.dispatchEvent(new Event('resize'))
-    })
+    await resizeVisualViewport(page, 260)
     await expect
       .poll(() => name.evaluate((el) => el.getBoundingClientRect().bottom))
       .toBeLessThanOrEqual(260)

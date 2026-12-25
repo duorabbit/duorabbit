@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useVisualViewport } from '~/shared/ui/useVisualViewport'
 import ProjectInstallation from './ProjectInstallation.vue'
 import RestoreProject from './RestoreProject.vue'
 import { t, preciseTime, timeAgo } from '~/shared/i18n'
@@ -182,31 +183,21 @@ async function save(overwrite = false) {
 }
 const form = useTemplateRef<HTMLFormElement>('form')
 const saveBar = useTemplateRef<HTMLElement>('saveBar')
-watchPostEffect((onCleanup) => {
+watchPostEffect(() => {
   const bar = saveBar.value
   if (!bar) return
-  const viewport = window.visualViewport
-  function positionBar() {
-    if (!bar || !viewport) return
-    const covered = window.innerHeight - viewport.height - viewport.offsetTop
-    bar.style.setProperty('--covered', String(Math.max(0, covered)) + 'px')
-    bar.style.setProperty('--visible-height', String(viewport.height) + 'px')
-  }
-  function revealField() {
-    positionBar()
+  useVisualViewport((viewport, event) => {
+    if (viewport) {
+      bar.style.setProperty('--covered', String(viewport.covered) + 'px')
+      bar.style.setProperty('--visible-height', String(viewport.height) + 'px')
+    }
+    if (event === 'scroll') return
     const field = document.activeElement
-    if (!bar || !field || !form.value?.contains(field) || !field.matches('input, textarea')) return
-    const bottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight
+    if (!field || !form.value?.contains(field) || !field.matches('input, textarea')) return
+    const bottom = viewport ? viewport.top + viewport.height : window.innerHeight
     const limit = Math.min(bottom, bar.getBoundingClientRect().top)
     const overlap = field.getBoundingClientRect().bottom + 8 - limit
     if (overlap > 0) window.scrollBy({ top: overlap, behavior: 'instant' })
-  }
-  revealField()
-  viewport?.addEventListener('resize', revealField)
-  viewport?.addEventListener('scroll', positionBar)
-  onCleanup(() => {
-    viewport?.removeEventListener('resize', revealField)
-    viewport?.removeEventListener('scroll', positionBar)
   })
 })
 const invalidField = shallowRef<HTMLElement>()

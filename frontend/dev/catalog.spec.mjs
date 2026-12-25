@@ -66,7 +66,17 @@ for (const mode of ['ordinary', 'system reduced', 'app reduced']) {
     await page.emulateMedia({
       reducedMotion: mode === 'system reduced' ? 'reduce' : 'no-preference',
     })
-    if (mode === 'app reduced') await page.addInitScript(() => localStorage.setItem('motion', 'on'))
+    await page.route('/api/**', (route) => route.abort())
+    if (mode === 'app reduced') {
+      await page.route('/api/setup', (route) => route.fulfill({ json: { needed: false } }))
+      await page.route('/api/me', (route) =>
+        route.fulfill({ json: { email: 'owner@example.org' } }),
+      )
+      await page.goto('/settings/appearance')
+      const on = page.getByRole('radio', { name: 'On', exact: true })
+      await on.press('Space')
+      await expect(on).toBeChecked()
+    }
     await page.goto('/dev/ui')
     const show = page.getByRole('button', { name: 'Show notification' })
     const close = page.getByRole('button', { name: 'Close', exact: true })

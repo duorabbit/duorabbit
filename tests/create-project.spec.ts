@@ -1,3 +1,4 @@
+import { resizeVisualViewport } from './keyboard'
 import { mockTrackingHistory } from './tracking-history'
 import { setHidden } from './visibility'
 import { exerciseDomains } from './domain-controls'
@@ -776,12 +777,7 @@ test('a phone user can reach View projects above the keyboard before the list is
   })
   const name = page.getByLabel('Project name')
   await name.fill('Saved')
-  await page.evaluate(() => {
-    const viewport = window.visualViewport
-    if (!viewport) throw new Error('Missing visual viewport')
-    Object.defineProperty(viewport, 'height', { value: 260 })
-    viewport.dispatchEvent(new Event('resize'))
-  })
+  await resizeVisualViewport(page, 260)
   await name.press('Enter')
   const alert = page.getByRole('alert')
   await expect(alert).toBeFocused()

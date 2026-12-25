@@ -131,9 +131,10 @@ test('server validation focuses the field and preserves the credentials in Engli
     ),
   )
   await fill(page)
+  const rule = 'Use 8–128 printable ASCII characters, including spaces.'
   for (const [failure, label, message] of [
     ['invalid_email', 'Email address', 'Enter a valid email address.'],
-    ['invalid_password', 'Password', 'Use 8–128 printable ASCII characters, including spaces.'],
+    ['invalid_password', 'Password', rule],
     ['weak_password', 'Password', 'Choose a stronger password.'],
   ] as const) {
     code = failure
@@ -141,7 +142,10 @@ test('server validation focuses the field and preserves the credentials in Engli
     await expect(page.getByRole('alert')).toHaveText(message)
     const field = page.getByLabel(label, { exact: true })
     await expect(field).toBeFocused()
-    await expect(field).toHaveAccessibleDescription(new RegExp(message))
+    await expect(field).toHaveAccessibleDescription(
+      failure === 'weak_password' ? rule + ' ' + message : message,
+    )
+    await expect(page.getByLabel('Email')).toHaveValue(email)
     await expect(page.getByLabel('Password', { exact: true })).toHaveValue(password)
   }
 })

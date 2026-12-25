@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useVisualViewport } from './useVisualViewport'
 import {
   IconCircleCheck,
   IconAlertTriangle,
@@ -38,18 +39,10 @@ function leave(element: Element, done: () => void) {
   else done()
 }
 const covered = ref(0)
-watchEffect((cleanup) => {
-  const viewport = window.visualViewport
-  if (!props.message || !viewport) return
-  const position = () => {
-    covered.value = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
-  }
-  position()
-  viewport.addEventListener('resize', position)
-  viewport.addEventListener('scroll', position)
-  cleanup(() => {
-    viewport.removeEventListener('resize', position)
-    viewport.removeEventListener('scroll', position)
+watchEffect(() => {
+  if (!props.message) return
+  useVisualViewport((viewport) => {
+    covered.value = viewport?.covered ?? 0
   })
 })
 const hovered = ref(false)

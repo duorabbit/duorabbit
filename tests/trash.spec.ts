@@ -1,3 +1,4 @@
+import { resizeVisualViewport } from './keyboard'
 import { mockTrackingHistory } from './tracking-history'
 import { expect, test } from '@playwright/test'
 
@@ -154,18 +155,11 @@ test('the list identifies duplicates and Trash supports consecutive restores on 
   await expect(page.getByText('Project restored.')).toBeVisible()
   expect(await page.getByText('Restoring project…').count()).toBe(0)
   const close = page.getByRole('button', { name: 'Close', exact: true })
-  const resize = (height: number) =>
-    page.evaluate((height) => {
-      const viewport = window.visualViewport
-      if (!viewport) throw new Error('Missing visual viewport')
-      Object.defineProperty(viewport, 'height', { value: height, configurable: true })
-      viewport.dispatchEvent(new Event('resize'))
-    }, height)
-  await resize(300)
+  await resizeVisualViewport(page, 300)
   await expect
     .poll(() => close.evaluate((el) => el.getBoundingClientRect().bottom))
     .toBeLessThanOrEqual(300)
-  await resize(568)
+  await resizeVisualViewport(page, 568)
   await close.hover()
   await expect(page.getByRole('tooltip')).toHaveText('Close')
   await close.click()
@@ -577,9 +571,6 @@ test('removing a project focuses the next row, then the previous row, then the l
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 650 })
-  await page.addInitScript(() => {
-    localStorage.setItem('density', 'compact')
-  })
   const sites = ['a', 'b', 'c'].map((letter) => ({
     ...site,
     name: letter,
@@ -593,6 +584,10 @@ test('removing a project focuses the next row, then the previous row, then the l
       return route.fulfill({ json: { ...project, delete_at: undefined } })
     })
   }
+  await page.goto('/settings/appearance')
+  const compact = page.getByRole('radio', { name: 'Compact' })
+  await compact.press('Space')
+  await expect(compact).toBeChecked()
   await page.goto('/projects/trash')
   const restore = page.getByRole('button', { name: 'Restore', exact: true })
   await restore.nth(1).press('Enter')
@@ -625,12 +620,7 @@ test('the name and last action stay reachable above the keyboard in Trash', asyn
   const dialog = page.getByRole('dialog')
   const input = dialog.getByRole('textbox')
   await expect(input).toBeFocused()
-  await page.evaluate(() => {
-    const viewport = window.visualViewport
-    if (!viewport) throw new Error('Missing visual viewport')
-    Object.defineProperties(viewport, { height: { value: 220 }, offsetTop: { value: 30 } })
-    viewport.dispatchEvent(new Event('resize'))
-  })
+  await resizeVisualViewport(page, 220, 30)
   await expect.poll(() => dialog.evaluate((el) => el.getBoundingClientRect().bottom)).toBe(250)
   await expect
     .poll(() => input.evaluate((el) => el.getBoundingClientRect().bottom))

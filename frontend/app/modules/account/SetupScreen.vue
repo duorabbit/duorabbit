@@ -8,6 +8,7 @@ import { useRegistration } from './useRegistration'
 
 const { email, password, emailError, passwordError, message, busy, phase, submit } =
   useRegistration()
+const passwordHint = computed(() => t('account.passwordHint'))
 </script>
 <template>
   <SetupLayout step="account">
@@ -37,7 +38,7 @@ const { email, password, emailError, passwordError, message, busy, phase, submit
           v-model="password"
           :error="passwordError"
           autocomplete="new-password"
-          :hint="passwordError ? '' : t('account.passwordHint')"
+          :hint="passwordError === passwordHint ? '' : passwordHint"
         />
       </template>
       <p v-if="message" ref="alert" tabindex="-1" role="alert">{{ message }}</p>
