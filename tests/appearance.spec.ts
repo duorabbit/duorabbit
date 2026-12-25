@@ -339,6 +339,9 @@ test('Reset replaces a custom pair and legacy preferences after reload', async (
 
 test('read-only storage keeps theme edits and Reset in the current tab', async ({ page }) => {
   await page.goto('/settings/appearance')
+  // A direct visit briefly replaces the current history entry with the projects page.
+  const dark = page.getByRole('combobox', { name: 'Dark theme' })
+  await expect(dark).toBeVisible()
   await page.evaluate(() => {
     Object.assign(localStorage, {
       lightTheme: 'snow',
@@ -355,7 +358,7 @@ test('read-only storage keeps theme edits and Reset in the current tab', async (
   await page.reload()
   await page.emulateMedia({ colorScheme: 'dark' })
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(40, 37, 33)')
-  await page.getByRole('combobox', { name: 'Dark theme' }).selectOption({ label: 'Black' })
+  await dark.selectOption({ label: 'Black' })
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(12, 12, 12)')
   await page.getByRole('button', { name: 'Reset to defaults' }).click()
   await page.getByRole('link', { name: 'Account', exact: true }).click()
