@@ -7,8 +7,12 @@ defineProps<{ email: string }>()
 </script>
 <template>
   <div>
-    <h2 class="mt-2">{{ t('settings.information') }}</h2>
-    <p class="mt-4 flex items-center gap-3"><ProfileAvatar :email="email" />{{ email }}</p>
+    <section class="mt-3 flex flex-wrap items-center justify-between gap-3">
+      <h2 class="text-sm!">{{ t('settings.information') }}</h2>
+      <p class="flex min-w-0 items-center gap-2 font-medium">
+        <ProfileAvatar :email="email" /><span>{{ email }}</span>
+      </p>
+    </section>
     <PasswordChange />
   </div>
 </template>

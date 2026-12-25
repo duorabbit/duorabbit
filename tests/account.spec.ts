@@ -60,6 +60,7 @@ test('mismatched passwords stay in the form without a request', async ({ page })
   await expect(page.getByLabel('Repeat new password')).toHaveAccessibleDescription(
     'Passwords do not match.',
   )
+  await expect(page.getByLabel('Repeat new password')).toBeFocused()
   expect(writes).toBe(0)
 })
 
@@ -94,6 +95,8 @@ test('one password change clears fields and drafts across tabs', async ({ page, 
   for (const label of ['Current password', 'New password', 'Repeat new password'])
     await expect(page.getByLabel(label, { exact: true })).toHaveValue('')
   await expect(draft).toHaveValue('')
+  await page.getByLabel('Current password').fill('another secret')
+  await expect(page.getByText('Password changed.')).toHaveCount(0)
   expect(requests).toEqual([
     ['POST', { current_password: 'old secret', new_password: 'new secret' }],
   ])
@@ -150,6 +153,8 @@ test('losing the response leaves the result unknown and never replays the change
   await expect(page.getByRole('alert')).toContainText(
     'We could not confirm whether your password changed.',
   )
+  await expect(page.getByRole('alert')).toContainText('Try signing in with your new password.')
+  await expect(page.getByRole('alert')).toBeFocused()
   await page.context().setOffline(true)
   await page.context().setOffline(false)
   await expect(submit).toBeEnabled()
@@ -265,6 +270,13 @@ test('access checks mask both the dialog and the draft until the session is conf
   await expect(page.getByRole('status')).toHaveText('Loading…')
   await expect(name).toBeHidden()
   await expect(page.getByLabel('Repeat new password')).toBeHidden()
+  expect(await page.getByRole('dialog').count()).toBe(0)
+  expect(await page.getByRole('tooltip').count()).toBe(0)
+  expect(await page.locator('body').ariaSnapshot()).not.toMatch(
+    /owner@example.org|Private|Current password|Profile/,
+  )
+  await page.keyboard.press('Tab')
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true)
   gate.resolve(undefined)
   await expect(page.getByLabel('Repeat new password')).toHaveValue('new secret')
   await page.keyboard.press('Escape')
@@ -283,4 +295,91 @@ test('an offline password change keeps the draft without suggesting a write took
   await expect(submit).toHaveAttribute('aria-busy', 'false')
   await context.setOffline(false)
   await expect(page.getByLabel('New password', { exact: true })).toHaveValue('new secret')
+})
+
+test('Back after a password change returns to an empty project form', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 480 })
+  await page.route('/api/password', (route) => route.fulfill({ status: 204 }))
+  await page.goto('/projects/new')
+  const draft = page.getByLabel('Project name')
+  await draft.fill('Private draft')
+  await page.getByRole('button', { name: 'Profile' }).click()
+  await page.getByRole('link', { name: 'Account' }).click()
+  const submit = await fillPasswords(page)
+  await submit.press('Enter')
+  await expect(page.getByText('Password changed.')).toBeInViewport()
+  await page.goBack()
+  await expect(page).toHaveURL('/projects/new')
+  await expect(draft).toHaveValue('')
+})
+
+test('signing out in another tab supersedes a pending password change even after sign-in', async ({
+  page,
+  context,
+}) => {
+  const other = await context.newPage()
+  await other.route('/api/logout', (route) => route.fulfill({ status: 204 }))
+  await other.goto('/')
+  await other.getByRole('button', { name: 'Profile' }).click()
+  await other.getByRole('button', { name: 'Log out' }).click()
+
+  const gate = Promise.withResolvers<undefined>()
+  const settled = Promise.withResolvers<undefined>()
+  await page.route('/api/password', async (route) => {
+    await gate.promise
+    await route.fulfill({ status: 204 })
+    settled.resolve(undefined)
+  })
+  await page.goto('/projects/new')
+  const draft = page.getByLabel('Project name')
+  await draft.fill('Private draft')
+  const profile = page.getByRole('button', { name: 'Profile' })
+  await profile.click()
+  await page.getByRole('link', { name: 'Account' }).click()
+  const submit = await fillPasswords(page)
+  const sent = page.waitForRequest('**/api/password')
+  await submit.click()
+  await sent
+  await other.getByRole('button', { name: 'Log out' }).click()
+  await expect(page).toHaveURL('/login')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(draft).toHaveCount(0)
+  await expect(page.getByLabel('Repeat new password')).toHaveCount(0)
+
+  const email = 'owner@example.org'
+  await page.route('/api/login', (route) => route.fulfill({ json: { email } }))
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password', { exact: true }).fill('example password')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await page.getByRole('button', { name: 'New project' }).click()
+  await expect(draft).toHaveValue('')
+  await draft.fill('New draft')
+  gate.resolve(undefined)
+  await settled.promise
+  await expect(page).toHaveURL('/projects/new')
+  await profile.click()
+  await page.getByRole('link', { name: 'Account' }).click()
+  await expect(page.getByLabel('Repeat new password')).toHaveValue('')
+  await expect(page.getByText('Password changed.')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(draft).toHaveValue('New draft')
+})
+
+test('Account keeps the full email and the password action in reach', async ({ page }) => {
+  const email = 'owner' + 'x'.repeat(56) + '@example.org'
+  await page.route('/api/me', (route) => route.fulfill({ json: { email } }))
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.setViewportSize({ width: 768, height: 640 })
+  await page.goto('/settings/account')
+  const dialog = page.getByRole('dialog', { name: 'Settings' })
+  const submit = dialog.getByRole('button', { name: 'Change password' })
+  await expect(submit).toBeInViewport({ ratio: 1 })
+  for (const width of [768, 320]) {
+    await page.setViewportSize({ width, height: 640 })
+    await expect(dialog.getByText(email)).toBeInViewport({ ratio: 1 })
+    await expect(dialog.getByRole('heading', { name: 'Security' })).toBeInViewport()
+    await submit.focus()
+    await expect(submit).toBeInViewport({ ratio: 1 })
+    await expect(dialog.getByRole('button', { name: 'Close' })).toBeInViewport()
+  }
 })
