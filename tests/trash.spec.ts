@@ -154,6 +154,18 @@ test('the list identifies duplicates and Trash supports consecutive restores on 
   await expect(page.getByText('Project restored.')).toBeVisible()
   expect(await page.getByText('Restoring project…').count()).toBe(0)
   const close = page.getByRole('button', { name: 'Close', exact: true })
+  const resize = (height: number) =>
+    page.evaluate((height) => {
+      const viewport = window.visualViewport
+      if (!viewport) throw new Error('Missing visual viewport')
+      Object.defineProperty(viewport, 'height', { value: height, configurable: true })
+      viewport.dispatchEvent(new Event('resize'))
+    }, height)
+  await resize(300)
+  await expect
+    .poll(() => close.evaluate((el) => el.getBoundingClientRect().bottom))
+    .toBeLessThanOrEqual(300)
+  await resize(568)
   await close.hover()
   await expect(page.getByRole('tooltip')).toHaveText('Close')
   await close.click()
@@ -564,6 +576,10 @@ test('the project menu hands focus to the confirmation and gets it back on cance
 test('removing a project focuses the next row, then the previous row, then the list heading', async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 320, height: 650 })
+  await page.addInitScript(() => {
+    localStorage.setItem('density', 'compact')
+  })
   const sites = ['a', 'b', 'c'].map((letter) => ({
     ...site,
     name: letter,
@@ -586,7 +602,17 @@ test('removing a project focuses the next row, then the previous row, then the l
   await expect(restore).toHaveCount(1)
   await expect(restore).toBeFocused()
   await page.keyboard.press('Enter')
-  await expect(page.getByRole('heading', { name: 'Trash', exact: true })).toBeFocused()
+  const heading = page.getByRole('heading', { name: 'Trash', exact: true })
+  await expect(heading).toBeFocused()
+  await expect(page.getByText('Project restored.')).toBeVisible()
+  await expect
+    .poll(() =>
+      heading.evaluate((el) => {
+        const rect = el.getBoundingClientRect()
+        return document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === el
+      }),
+    )
+    .toBe(true)
 })
 
 test('the name and last action stay reachable above the keyboard in Trash', async ({ page }) => {

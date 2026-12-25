@@ -37,6 +37,21 @@ function leave(element: Element, done: () => void) {
   if (animation) void Promise.allSettled([animation.finished]).finally(done)
   else done()
 }
+const covered = ref(0)
+watchEffect((cleanup) => {
+  const viewport = window.visualViewport
+  if (!props.message || !viewport) return
+  const position = () => {
+    covered.value = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
+  }
+  position()
+  viewport.addEventListener('resize', position)
+  viewport.addEventListener('scroll', position)
+  cleanup(() => {
+    viewport.removeEventListener('resize', position)
+    viewport.removeEventListener('scroll', position)
+  })
+})
 const hovered = ref(false)
 const focused = ref(false)
 watchEffect((cleanup) => {
@@ -60,6 +75,7 @@ watchEffect((cleanup) => {
     <Transition :css="false" @leave="leave">
       <div
         v-if="message"
+        :style="{ '--covered': covered + 'px' }"
         class="toast fixed left-1/2 z-10 flex w-max max-w-[94vw] -translate-x-1/2 flex-wrap items-center gap-2 rounded-xl border border-(--line) bg-(--surface) p-3"
         @mouseenter="hovered = true"
         @mouseleave="hovered = false"
@@ -88,6 +104,13 @@ watchEffect((cleanup) => {
 .toast {
   top: calc(64px + env(safe-area-inset-top));
   box-shadow: var(--menu-shadow);
+}
+@media (max-width: 767px) {
+  /* Leave the focused heading visible after the last row disappears. */
+  .toast {
+    top: auto;
+    bottom: max(72px + env(safe-area-inset-bottom), var(--covered) + 8px);
+  }
 }
 @media (prefers-reduced-motion: no-preference) {
   html:not([data-motion='on']) .toast {
