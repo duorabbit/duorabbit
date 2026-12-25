@@ -110,6 +110,7 @@ test('the list identifies duplicates and Trash supports consecutive restores on 
   await expect(dialog).toContainText(site.id)
   await expect(dialog).toContainText('shop.example')
   await dialog.getByRole('button', { name: 'Move to Trash' }).click()
+  await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeFocused()
   await page.getByRole('button', { name: 'Expand sidebar' }).click()
   await page.getByRole('button', { name: 'Trash 2' }).click()
   await expect(page).toHaveURL('/projects/trash')
@@ -290,6 +291,7 @@ test('permanent deletion requires an exact name and a fresh check in Trash', asy
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
   await submit.press('Enter')
   await expect(page.getByText('Trash is empty')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Trash', exact: true })).toBeFocused()
   await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0)
   expect(calls).toEqual(['GET', 'POST'])
 })
@@ -450,4 +452,90 @@ test('restoring in another tab cancels a pending erase check', async ({ page, co
   await expect(page.getByText('Trash is empty')).toBeVisible()
   await expect(page.getByText(/another tab/i)).toBeVisible()
   expect(writes).toBe(0)
+})
+
+test('the project menu hands focus to the confirmation and gets it back on cancellation', async ({
+  page,
+}) => {
+  await page.route('/api/projects', (route) => route.fulfill({ json: [site] }))
+  await page.goto('/projects')
+  const actions = page.getByRole('button', { name: 'Project actions', includeHidden: true })
+  const dialog = page.getByRole('dialog')
+  for (const key of ['Escape', 'Enter']) {
+    await actions.press('Enter')
+    const backgroundFocus = await actions.evaluateHandle((button) => {
+      const events: string[] = []
+      button.addEventListener('focus', () => events.push('focus'), { once: true })
+      return events
+    })
+    await dialog.getByRole('button', { name: 'Delete project' }).press('Enter')
+    const cancel = dialog.getByRole('button', { name: 'Cancel' })
+    await expect(cancel).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    await expect(dialog.getByRole('button', { name: 'Move to Trash' })).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(cancel).toBeFocused()
+    expect(await backgroundFocus.jsonValue()).toEqual([])
+    await page.keyboard.press(key)
+    await expect(actions).toBeFocused()
+  }
+})
+
+test('removing a project focuses the next row, then the previous row, then the list heading', async ({
+  page,
+}) => {
+  const sites = ['a', 'b', 'c'].map((letter) => ({
+    ...site,
+    name: letter,
+    id: letter + site.id.slice(1),
+    delete_at: deadline,
+  }))
+  await page.route('/api/projects', (route) => route.fulfill({ json: sites }))
+  for (const project of sites) {
+    await page.route('/api/projects/' + project.id + '/restore', (route) => {
+      sites.splice(sites.indexOf(project), 1)
+      return route.fulfill({ json: { ...project, delete_at: undefined } })
+    })
+  }
+  await page.goto('/projects/trash')
+  const restore = page.getByRole('button', { name: 'Restore', exact: true })
+  await restore.nth(1).press('Enter')
+  await expect(restore).toHaveCount(2)
+  await expect(restore.last()).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(restore).toHaveCount(1)
+  await expect(restore).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('heading', { name: 'Trash', exact: true })).toBeFocused()
+})
+
+test('the name and last action stay reachable above the keyboard in Trash', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  const project = { ...site, name: 'A'.repeat(80), delete_at: deadline }
+  await page.route('/api/projects', (route) => route.fulfill({ json: [project] }))
+  await page.goto('/projects/trash')
+  const name = 'Delete permanently'
+  await page.getByRole('button', { name }).click()
+  const dialog = page.getByRole('dialog')
+  const input = dialog.getByRole('textbox')
+  await expect(input).toBeFocused()
+  await page.evaluate(() => {
+    const viewport = window.visualViewport
+    if (!viewport) throw new Error('Missing visual viewport')
+    Object.defineProperties(viewport, { height: { value: 220 }, offsetTop: { value: 30 } })
+    viewport.dispatchEvent(new Event('resize'))
+  })
+  await expect.poll(() => dialog.evaluate((el) => el.getBoundingClientRect().bottom)).toBe(250)
+  await expect
+    .poll(() => input.evaluate((el) => el.getBoundingClientRect().bottom))
+    .toBeLessThanOrEqual(250)
+  await input.fill(project.name)
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Tab')
+  const submit = dialog.getByRole('button', { name })
+  await expect(submit).toBeFocused()
+  await expect
+    .poll(() => submit.evaluate((el) => el.getBoundingClientRect().bottom))
+    .toBeLessThanOrEqual(250)
+  expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
 })

@@ -7,8 +7,18 @@ defineProps<{
   anchor?: DOMRect
   returnFocus?: HTMLElement
 }>()
+const emit = defineEmits<{ closeAutoFocus: [event: Event] }>()
 const open = defineModel<boolean>({ required: true })
 const viewportStyle = ref<Record<string, string>>({})
+const panel = useTemplateRef<{ $el: HTMLElement }>('panel')
+watch(
+  viewportStyle,
+  () => {
+    const focused = document.activeElement
+    if (focused && panel.value?.$el.contains(focused)) focused.scrollIntoView({ block: 'nearest' })
+  },
+  { flush: 'post' },
+)
 watchEffect((onCleanup) => {
   const viewport = window.visualViewport
   if (!open.value || !viewport) return
@@ -35,6 +45,7 @@ watchEffect((onCleanup) => {
     <DialogPortal>
       <DialogOverlay class="shade" :class="{ blurred: settings }" />
       <DialogContent
+        ref="panel"
         class="panel"
         :class="{ drawer, anchored: anchor, settings }"
         :style="[
@@ -44,7 +55,8 @@ watchEffect((onCleanup) => {
         :aria-describedby="undefined"
         @close-auto-focus="
           (event) => {
-            if (returnFocus?.isConnected) {
+            emit('closeAutoFocus', event)
+            if (!event.defaultPrevented && returnFocus?.isConnected) {
               event.preventDefault()
               returnFocus.focus()
             }
@@ -62,6 +74,12 @@ watchEffect((onCleanup) => {
 .panel {
   position: fixed;
   z-index: 20;
+  animation: appear 180ms ease-out;
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
 }
 .shade {
   inset: 0;
@@ -71,25 +89,36 @@ watchEffect((onCleanup) => {
   background: var(--surface);
   border: 1px solid var(--line);
   overflow: auto;
-  max-height: 100dvh;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  scroll-padding-block: 8px;
+  max-height: var(--visible-height, 100dvh);
   width: min(340px, 100%);
   padding: 16px;
   left: 50%;
-  top: 50%;
+  top: calc(var(--visible-top, 0px) + var(--visible-height, 100dvh) / 2);
   transform: translate(-50%, -50%);
   border-radius: var(--radius-xl);
   box-shadow: var(--overlay-shadow);
 }
 @media (min-width: 768px) {
+  .panel:not(.drawer, .settings, .anchored) {
+    width: 410px;
+    padding: 22px;
+  }
   .anchored {
     left: min(var(--left), 100% - 348px);
-    top: min(var(--top), 30dvh);
-    max-height: calc(70dvh - 8px);
+    top: clamp(
+      var(--visible-top, 0px),
+      var(--top),
+      var(--visible-top, 0px) + var(--visible-height, 100dvh) * 0.3
+    );
+    max-height: calc(var(--visible-height, 100dvh) * 0.7 - 8px);
     transform: none;
   }
 }
 .drawer {
-  inset: 0 auto 0 0;
+  inset: var(--visible-top, 0px) auto var(--covered, 0px) 0;
   transform: none;
   border-radius: 0;
   width: min(248px, 100%);
@@ -107,7 +136,6 @@ watchEffect((onCleanup) => {
   }
   .panel:not(.drawer) {
     inset: auto 0 var(--covered, 0px);
-    max-height: var(--visible-height, 100dvh);
     padding-left: max(16px, env(safe-area-inset-left));
     padding-right: max(16px, env(safe-area-inset-right));
     transform: none;
@@ -125,20 +153,11 @@ watchEffect((onCleanup) => {
   grid-template-rows: auto minmax(0, 1fr);
   width: min(820px, 100% - 48px);
   @media (min-width: 768px) {
-    top: calc(var(--visible-top, 0px) + var(--visible-height, 100dvh) / 2);
     height: min(680px, var(--visible-height, 100dvh) * 0.85);
   }
   overflow: hidden;
   padding: 0;
   border-radius: var(--radius-xl);
-  box-shadow: 0 30px 100px #0005;
-  animation: appear 180ms ease-out;
-}
-@keyframes appear {
-  from {
-    opacity: 0;
-    scale: 0.98;
-  }
 }
 @media (max-width: 767px) {
   .panel.settings {

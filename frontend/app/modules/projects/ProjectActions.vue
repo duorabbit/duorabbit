@@ -5,7 +5,7 @@ import { AppDialog, AppButton, AppTooltip } from '~/shared/ui'
 import { useTrash } from './trash'
 import type { Project } from './project'
 defineProps<{ project: Project }>()
-const { confirm, disabled } = useTrash()
+const { confirm, disabled, target } = useTrash()
 const open = ref(false)
 const trigger = useTemplateRef<HTMLButtonElement>('trigger')
 </script>
@@ -26,6 +26,7 @@ const trigger = useTemplateRef<HTMLButtonElement>('trigger')
     v-model="open"
     :return-focus="trigger ?? undefined"
     :title="t('projects.actions')"
+    @close-auto-focus="target && $event.preventDefault()"
   >
     <h2>{{ project.name }}</h2>
     <p>{{ project.allowed_domains.join(', ') || t('projects.allDomains') }}</p>
@@ -40,7 +41,7 @@ const trigger = useTemplateRef<HTMLButtonElement>('trigger')
       :disabled="disabled"
       @click="
         open = false;
-        confirm(project)
+        confirm(project, trigger)
       "
       ><IconTrash aria-hidden="true" />{{ t('projects.delete') }}</AppButton
     >

@@ -3,7 +3,8 @@ import { AppToast, AppDialog, AppButton } from '~/shared/ui'
 import { t } from '~/shared/i18n'
 import ProjectAvatar from './ProjectAvatar.vue'
 import { useTrash } from './trash'
-const { checkAgain, uncertain, target, result, notice, erase, change, disabled } = useTrash()
+const { menuButton, checkAgain, uncertain, target, result, notice, erase, change, disabled } =
+  useTrash()
 const typed = ref('')
 watch(target, () => {
   typed.value = ''
@@ -30,6 +31,7 @@ const message = computed(() => {
     v-if="target"
     :model-value="true"
     :title="title"
+    :return-focus="menuButton"
     @update:model-value="target = undefined"
   >
     <h2>{{ title }}</h2>

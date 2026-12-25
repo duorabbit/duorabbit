@@ -213,7 +213,12 @@ export function provideTrash(masked: () => boolean) {
       busy.value = false
     }
   }
-  function confirm(project: Project) {
+  const menuButton = shallowRef<HTMLElement>()
+  watch(target, (project) => {
+    if (!project) menuButton.value = undefined
+  })
+  function confirm(project: Project, trigger?: HTMLElement | null) {
+    menuButton.value = trigger ?? undefined
     target.value = project
   }
   function expired(id: string) {
@@ -226,6 +231,7 @@ export function provideTrash(masked: () => boolean) {
     uncertain,
     expired,
     confirm,
+    menuButton,
     target,
     result,
     notice,
