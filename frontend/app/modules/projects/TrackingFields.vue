@@ -16,6 +16,15 @@ const domainField = useTemplateRef<{ focus(): void }>('domainField')
 watch(restricted, () => {
   domainError.value = ''
 })
+// Vue only waits for animations on the group item itself. The button inside it moves.
+function enterHost(item: Element, done: () => void) {
+  const animation = item
+    .querySelector('button')
+    ?.getAnimations()
+    .find((a) => a instanceof CSSAnimation)
+  if (animation) void animation.finished.then(done, done)
+  else done()
+}
 function remove(host: string) {
   domains.value = domains.value.filter((item) => item !== host)
   domainError.value = ''
@@ -113,7 +122,12 @@ defineExpose({ validate, reject, validDomains })
       >
       <div class="hosts" :inert="!restricted" :aria-hidden="!restricted">
         <div class="grid min-h-0 gap-2 overflow-hidden px-1 -mx-1">
-          <TransitionGroup tag="div" name="host" class="flex flex-wrap gap-2 pt-1">
+          <TransitionGroup
+            tag="div"
+            name="host"
+            class="flex flex-wrap gap-2 pt-1"
+            @enter="enterHost"
+          >
             <span v-for="host in domains" :key="host" class="min-w-0">
               <AppTooltip side="top" :label="t('projects.removeHost', { host })">
                 <button
@@ -184,7 +198,7 @@ input:checked::after {
   grid-template-rows: 0fr;
   opacity: 0;
 }
-.host-enter-active {
+.host-enter-active button {
   animation: project-appear 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 </style>
