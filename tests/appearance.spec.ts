@@ -509,6 +509,11 @@ test('each palette shows the chosen series and the same three-quarter share', as
   const colors = page.getByRole('group', { name: 'Data color' })
   const themes = page.getByRole('group', { name: 'Theme' })
   const preview = page.getByRole('group', { name: 'Preview' })
+  const series = (name: string) =>
+    themes
+      .locator('label')
+      .filter({ has: page.getByRole('radio', { name, exact: true }) })
+      .locator('.primary-series')
   for (const [color, light, dark] of [
     ['Tangerine', 'rgb(215, 91, 24)', 'rgb(255, 140, 69)'],
     ['Violet', 'rgb(103, 82, 227)', 'rgb(184, 161, 255)'],
@@ -516,11 +521,10 @@ test('each palette shows the chosen series and the same three-quarter share', as
     ['Turquoise', 'rgb(7, 135, 126)', 'rgb(72, 223, 197)'],
   ] as const) {
     await colors.getByRole('radio', { name: color }).press('Space')
-    const strokes = () =>
-      themes
-        .locator('svg path[stroke-linejoin]')
-        .evaluateAll((paths) => paths.map((path) => getComputedStyle(path).stroke))
-    await expect.poll(strokes).toEqual([light, dark, light, light, light, dark, dark, dark])
+    const system = series('System')
+    await expect(system).toHaveCount(2)
+    await expect(system.first()).toHaveCSS('stroke', light)
+    await expect(system.last()).toHaveCSS('stroke', dark)
     for (const [name, shade] of [
       ['Light', light],
       ['Snow', light],
@@ -529,6 +533,7 @@ test('each palette shows the chosen series and the same three-quarter share', as
       ['Black', dark],
       ['Warm', dark],
     ] as const) {
+      await expect(series(name)).toHaveCSS('stroke', shade)
       await themes.getByRole('radio', { name }).press('Space')
       await expect(preview.getByText('75%')).toBeVisible()
       await expect(preview.getByText('24,863')).toBeVisible()

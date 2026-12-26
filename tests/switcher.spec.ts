@@ -1,3 +1,4 @@
+import { expectInitialSettingsFocus } from './keyboard'
 import { mockTrackingHistory } from './tracking-history'
 import { expect, test } from '@playwright/test'
 
@@ -1120,11 +1121,7 @@ test.describe('phone icon hints', () => {
     }
     await page.goto('/settings/appearance')
     const settings = page.getByRole('dialog', { name: 'Settings' })
-    await expect(settings.getByRole('button', { name: 'Close' })).toBeFocused()
-    await settings.evaluate(async (el) => {
-      await Promise.all(el.getAnimations().map((animation) => animation.finished))
-    })
-    await expect(page.getByRole('tooltip')).toHaveCount(0)
+    await expectInitialSettingsFocus(settings)
     await page.keyboard.press('Tab')
     await expect(settings.getByRole('link', { name: 'Account' })).toBeFocused()
     await hint('Close')

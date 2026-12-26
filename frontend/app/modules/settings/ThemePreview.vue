@@ -27,6 +27,7 @@ defineProps<{ palette: string; accent: string }>()
     <path
       d="M60 54L71 46 80 49 96 33 109 41 122 29 134 34 147 21 160 16"
       fill="none"
+      class="primary-series"
       stroke="var(--series-primary)"
       stroke-width="2.5"
       stroke-linejoin="round"

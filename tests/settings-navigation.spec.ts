@@ -1,3 +1,4 @@
+import { expectInitialSettingsFocus } from './keyboard'
 import { setHidden } from './visibility'
 import { expect, test } from '@playwright/test'
 import { mockTrackingHistory } from './tracking-history'
@@ -185,7 +186,6 @@ test.describe('phone settings', () => {
       await page.goto('/projects/new')
       const profile = page.getByRole('button', { name: 'Profile' })
       const dialog = page.getByRole('dialog', { name: 'Settings' })
-      const close = dialog.getByRole('button', { name: 'Close', exact: true })
       const tooltip = page.getByRole('tooltip')
       for (const section of ['Account', 'Appearance']) {
         await profile.tap()
@@ -193,11 +193,7 @@ test.describe('phone settings', () => {
           .getByRole('link', { name: section === 'Account' ? 'Account' : 'Settings', exact: true })
           .tap()
         await expect(dialog.getByRole('heading', { name: section, exact: true })).toBeVisible()
-        await expect(close).toBeFocused()
-        await dialog.evaluate(async (el) => {
-          await Promise.all(el.getAnimations().map((a) => a.finished))
-        })
-        await expect(page.getByText('Close', { exact: true })).toHaveCount(0)
+        const close = await expectInitialSettingsFocus(dialog)
         if (section === 'Account') {
           await page.keyboard.press('Tab')
           await expect(dialog.getByRole('link', { name: 'Account' })).toBeFocused()

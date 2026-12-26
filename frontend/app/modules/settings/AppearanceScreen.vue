@@ -15,6 +15,7 @@ import {
   dataColors,
 } from './theme'
 import ThemePreview from './ThemePreview.vue'
+import ColorSwatch from './ColorSwatch.vue'
 import LayoutOption from './LayoutOption.vue'
 const store = useAppearance()
 const presets = [
@@ -133,19 +134,15 @@ function followTheme() {
       <div class="setting-row" role="group" aria-labelledby="accent">
         <span id="accent">{{ t('settings.accent') }}</span>
         <div class="swatches flex flex-wrap">
-          <label v-for="accent in accents" :key="accent" :title="t(`settings.${accent}`)">
-            <input
-              type="radio"
-              name="accent"
-              class="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-              :aria-label="t(`settings.${accent}`)"
-              :checked="accent === store.accent"
-              @change="store.setAccent(accent)"
-            />
-            <span class="tone" :class="`accent-${accent}`"
-              ><IconCheck v-if="accent === store.accent" aria-hidden="true"
-            /></span>
-          </label>
+          <ColorSwatch
+            v-for="accent in accents"
+            :key="accent"
+            name="accent"
+            :label="t(`settings.${accent}`)"
+            :color="accent"
+            :checked="accent === store.accent"
+            @select="store.setAccent(accent)"
+          />
         </div>
       </div>
       <div class="setting-row" role="group" aria-labelledby="data-color">
@@ -153,19 +150,15 @@ function followTheme() {
         <div class="flex flex-wrap items-center gap-x-2">
           <span class="text-caption text-(--muted)">{{ t(`settings.${store.dataColor}`) }}</span>
           <div class="swatches flex">
-            <label v-for="color in dataColors" :key="color" :title="t(`settings.${color}`)">
-              <input
-                v-model="store.dataColor"
-                type="radio"
-                name="dataColor"
-                class="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                :aria-label="t(`settings.${color}`)"
-                :value="color"
-              />
-              <span class="tone series" :class="`data-${color}`">
-                <IconCheck v-if="color === store.dataColor" aria-hidden="true" />
-              </span>
-            </label>
+            <ColorSwatch
+              v-for="color in dataColors"
+              :key="color"
+              name="dataColor"
+              :label="t(`settings.${color}`)"
+              :color="color"
+              :checked="color === store.dataColor"
+              @select="store.dataColor = color"
+            />
           </div>
         </div>
       </div>
@@ -349,26 +342,12 @@ strong {
   width: 44px;
   height: 44px;
 }
-label:hover :is(.mini, .tone) {
+label:hover .mini {
   box-shadow: 0 0 0 2px var(--line);
 }
-:checked + :is(.mini, .tone) {
+:checked + .mini {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
-}
-.tone {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  background: var(--accent);
-  color: var(--on-accent);
-}
-
-.series {
-  background: var(--series-primary);
-  color: light-dark(white, #181818);
 }
 .studio {
   container-type: inline-size;
