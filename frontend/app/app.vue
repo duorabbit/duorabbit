@@ -87,14 +87,17 @@ watch(route, (current, previous) => {
   }
   if (current.path !== '/projects/new') onboarding.value = false
 })
-watchPostEffect(() => {
-  if (settings.value || masked.value || savedScroll === undefined) return
-  void nextTick(() => {
-    if (masked.value || savedScroll === undefined || settings.value) return
-    if (route.value.fullPath === background.value.fullPath) window.scrollTo(0, savedScroll)
-    savedScroll = undefined
-  })
-})
+watch(
+  [settings, masked],
+  async () => {
+    await nextTick()
+    if (masked.value || savedScroll === undefined) return
+    // Hiding the project during an access check collapses the document behind Settings.
+    if (projectRoute.value.fullPath === background.value.fullPath) window.scrollTo(0, savedScroll)
+    if (!settings.value) savedScroll = undefined
+  },
+  { flush: 'post' },
+)
 // A bookmark has no in-app entry for Back. Vue Router preserves back across reloads.
 watchEffect(() => {
   if (!settings.value || access.value?.screen !== 'projects' || masked.value) return

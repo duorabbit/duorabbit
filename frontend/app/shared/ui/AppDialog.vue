@@ -140,12 +140,21 @@ watchEffect(() => {
 .blurred {
   backdrop-filter: blur(3px);
 }
+@keyframes open-settings {
+  from {
+    opacity: 0;
+    scale: 0.98;
+  }
+}
 .panel.settings {
+  animation-name: open-settings;
   display: grid;
   grid-template-columns: 195px minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   width: min(820px, 100% - 48px);
   @media (min-width: 768px) {
+    transform: none;
+    translate: -50% -50%;
     height: min(680px, var(--visible-height, 100dvh) * 0.85);
   }
   overflow: hidden;

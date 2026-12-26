@@ -4,6 +4,7 @@ import { ProfileAvatar } from '~/modules/shell'
 import { t } from '~/shared/i18n'
 defineOptions({ name: 'AccountPage' })
 defineProps<{ email: string }>()
+definePageMeta({ scrollToTop: false })
 </script>
 <template>
   <div>
