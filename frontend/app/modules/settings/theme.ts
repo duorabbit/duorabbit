@@ -4,6 +4,7 @@ export const lightThemes = ['light', 'snow', 'paper'] as const
 export const darkThemes = ['graphite', 'black', 'warm'] as const
 export const themes = ['system', ...lightThemes, ...darkThemes] as const
 export const accents = ['mono', 'teal', 'orange', 'lime', 'blue', 'violet'] as const
+export const dataColors = ['tangerine', 'violet', 'cobalt', 'turquoise'] as const
 export const fonts = ['geist', 'inter', 'manrope', 'jakarta', 'dm', 'system'] as const
 export const labelModes = ['font', ...fonts] as const
 export const numberModes = ['auto', 'same', ...fonts, 'geistMono', 'jetbrains', 'roboto'] as const
@@ -54,14 +55,21 @@ function persist(key: string, value: string) {
 export const useAppearance = defineStore('appearance', () => {
   const savedTheme = preference('theme', [...themes, 'dark'] as const)
   const choice = ref<Theme>(savedTheme === 'dark' ? 'graphite' : savedTheme)
-  const lightTheme = ref(preference('lightTheme', lightThemes))
-  const darkTheme = ref(preference('darkTheme', darkThemes))
-  watch(lightTheme, (value) => {
-    persist('lightTheme', value)
-  })
-  watch(darkTheme, (value) => {
-    persist('darkTheme', value)
-  })
+  const resetPreferences: (() => void)[] = []
+  function stored<T extends string>(key: string, options: readonly [T, ...T[]]) {
+    const value: Ref<T> = shallowRef<T>(preference(key, options))
+    watch(value, (next) => {
+      persist(key, next)
+    })
+    resetPreferences.push(() => {
+      // A failed read can hide a saved choice even when writes still work.
+      if (value.value === options[0]) persist(key, options[0])
+      else value.value = options[0]
+    })
+    return value
+  }
+  const lightTheme = stored('lightTheme', lightThemes)
+  const darkTheme = stored('darkTheme', darkThemes)
   const system = matchMedia('(prefers-color-scheme: dark)')
   const dark = ref(system.matches)
   function updateScheme() {
@@ -76,18 +84,10 @@ export const useAppearance = defineStore('appearance', () => {
     return dark.value ? darkTheme.value : lightTheme.value
   })
   const accent = ref(preference('accent', accents))
-  const font = ref(preference('font', fonts))
-  const labelMode = ref(preference('chartLabels', labelModes))
-  const numberMode = ref(preference('chartNumbers', numberModes))
-  watch(font, (value) => {
-    persist('font', value)
-  })
-  watch(labelMode, (value) => {
-    persist('chartLabels', value)
-  })
-  watch(numberMode, (value) => {
-    persist('chartNumbers', value)
-  })
+  const dataColor = stored('dataColor', dataColors)
+  const font = stored('font', fonts)
+  const labelMode = stored('chartLabels', labelModes)
+  const numberMode = stored('chartNumbers', numberModes)
   const labels = computed(() => (labelMode.value === 'font' ? font.value : labelMode.value))
   const numbers = computed(() => {
     if (numberMode.value === 'auto') return pairs[labels.value]
@@ -123,11 +123,7 @@ export const useAppearance = defineStore('appearance', () => {
     persist('motion', value)
   }
   function reset() {
-    lightTheme.value = lightThemes[0]
-    darkTheme.value = darkThemes[0]
-    font.value = 'geist'
-    labelMode.value = 'font'
-    numberMode.value = 'auto'
+    for (const restore of resetPreferences) restore()
     select('system')
     setAccent(accents[0])
     setMotion('system')
@@ -152,6 +148,7 @@ export const useAppearance = defineStore('appearance', () => {
     sidebar,
     setSidebar,
     accent,
+    dataColor,
     select,
     setAccent,
     reset,

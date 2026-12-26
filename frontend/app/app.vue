@@ -20,7 +20,7 @@ useHead(() => ({
     'data-motion': appearanceStore.motion,
     'data-density': appearanceStore.density,
     'data-sidebar': appearanceStore.sidebar,
-    class: `theme-${appearanceStore.palette} accent-${appearanceStore.accent}`,
+    class: `theme-${appearanceStore.palette} accent-${appearanceStore.accent} data-${appearanceStore.dataColor}`,
   },
 }))
 const router = useRouter()
@@ -87,14 +87,17 @@ watch(route, (current, previous) => {
   }
   if (current.path !== '/projects/new') onboarding.value = false
 })
-watchPostEffect(() => {
-  if (settings.value || masked.value || savedScroll === undefined) return
-  void nextTick(() => {
-    if (masked.value || savedScroll === undefined || settings.value) return
-    if (route.value.fullPath === background.value.fullPath) window.scrollTo(0, savedScroll)
-    savedScroll = undefined
-  })
-})
+watch(
+  [settings, masked],
+  async () => {
+    await nextTick()
+    if (masked.value || savedScroll === undefined) return
+    // Hiding the project during an access check collapses the document behind Settings.
+    if (projectRoute.value.fullPath === background.value.fullPath) window.scrollTo(0, savedScroll)
+    if (!settings.value) savedScroll = undefined
+  },
+  { flush: 'post' },
+)
 // A bookmark has no in-app entry for Back. Vue Router preserves back across reloads.
 watchEffect(() => {
   if (!settings.value || access.value?.screen !== 'projects' || masked.value) return
@@ -259,7 +262,6 @@ watchPostEffect(() => {
   --selection: color-mix(in srgb, var(--accent) 10%, var(--surface));
   --warning: light-dark(#87430f, #ffb677);
   --success: light-dark(#166747, #7fd4ab);
-  --series-primary: light-dark(#d75b18, #ff8c45);
   --series-secondary: light-dark(#536bd6, #93a6ff);
   --error: light-dark(#bd342d, #ff998d);
   --focus: var(--accent-text);
@@ -272,6 +274,27 @@ watchPostEffect(() => {
   --accent: light-dark(#007974, #48dfc5);
   --on-accent: light-dark(white, #0f201e);
   --accent-text: var(--accent);
+}
+:root,
+.theme-preview,
+.series {
+  --series-primary: light-dark(var(--series-light), var(--series-dark));
+}
+.data-tangerine {
+  --series-light: #d75b18;
+  --series-dark: #ff8c45;
+}
+.data-violet {
+  --series-light: #6752e3;
+  --series-dark: #b8a1ff;
+}
+.data-cobalt {
+  --series-light: #245bdb;
+  --series-dark: #8bb6ff;
+}
+.data-turquoise {
+  --series-light: #07877e;
+  --series-dark: #48dfc5;
 }
 .accent-orange {
   --accent: light-dark(#c24d06, #c34c04);

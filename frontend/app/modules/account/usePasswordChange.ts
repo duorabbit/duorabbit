@@ -11,10 +11,16 @@ export function usePasswordChange() {
   const repeat = ref('')
   const currentField = useTemplateRef<{ focus(): void }>('currentField')
   const nextField = useTemplateRef<{ focus(): void }>('nextField')
+  const repeatField = useTemplateRef<{ focus(): void }>('repeatField')
   const currentError = ref('')
   const nextError = ref('')
   const mismatch = ref('')
   const message = ref('')
+  const formError = useTemplateRef<HTMLElement>('formError')
+  function showError(text: string) {
+    message.value = text
+    void nextTick(() => formError.value?.focus())
+  }
   const busy = ref(false)
   const controller = new AbortController()
   const { signal } = controller
@@ -31,10 +37,12 @@ export function usePasswordChange() {
     changed.value = false
     if (next.value !== repeat.value) {
       mismatch.value = t('errors.mismatch')
+      await nextTick()
+      repeatField.value?.focus()
       return
     }
     if (!navigator.onLine) {
-      message.value = t('errors.offline')
+      showError(t('errors.offline'))
       return
     }
     busy.value = true
@@ -44,7 +52,7 @@ export function usePasswordChange() {
     } catch (error) {
       if (signal.aborted) return
       if (!(error instanceof ApiError) || !error.status) {
-        message.value = t('errors.passwordUnknown')
+        showError(t('errors.passwordUnknown'))
         return
       }
       const code = error.code
@@ -58,7 +66,7 @@ export function usePasswordChange() {
       ) {
         nextError.value = accountError(code)
         nextField.value?.focus()
-      } else message.value = accountError(code)
+      } else showError(accountError(code))
     } finally {
       busy.value = false
     }

@@ -108,23 +108,41 @@ test('Customize keeps the selected chart fonts while collapsed', async ({ page }
   await page.goto('/settings/appearance')
   const customize = page.getByRole('button', { name: 'Customize' })
   await expect(customize).toHaveAttribute('aria-expanded', 'false')
-  await expect(page.getByText('Sample data')).toHaveCount(0)
+  const preview = page.getByRole('group', { name: 'Preview' })
+  const checkExample = async (labelFont: string, numberFont: string) => {
+    await expect(preview).toHaveCount(1)
+    const caption = page.getByText('Visitors', { exact: true })
+    await expect(caption).toBeVisible()
+    await expect(caption).toHaveCSS('font-family', new RegExp(labelFont + ' Variable'))
+    for (const value of ['24,863', '75%']) {
+      const number = page.getByText(value, { exact: true })
+      await expect(number).toBeVisible()
+      await expect(number).toHaveCSS('font-family', new RegExp(numberFont + ' Variable'))
+      await expect(number).toHaveCSS('font-variant-numeric', /lining-nums tabular-nums/)
+    }
+    const fills = await preview
+      .locator('circle')
+      .evaluateAll((dots) => dots.map((dot) => getComputedStyle(dot).fill))
+    expect(fills).toHaveLength(96)
+    expect(fills.filter((fill) => fill === 'rgb(215, 91, 24)')).toHaveLength(72)
+  }
+  await checkExample('Geist', 'Geist Mono')
   const labels = page.getByRole('combobox', { name: 'Labels' })
   await expect(labels).toBeHidden()
   await customize.press('Enter')
   await labels.selectOption({ label: 'Plus Jakarta Sans' })
   await page.getByRole('combobox', { name: 'Numbers' }).selectOption({ label: 'Inter' })
+  await checkExample('Plus Jakarta Sans', 'Inter')
   await customize.press('Space')
   await expect(labels).toBeHidden()
+  await checkExample('Plus Jakarta Sans', 'Inter')
   await customize.click()
   await expect(customize).toHaveAttribute('aria-expanded', 'true')
-  await expect(page.getByText('Visitors', { exact: true })).toHaveCSS(
-    'font-family',
-    /Plus Jakarta Sans/,
-  )
-  const number = page.getByText('24,863')
-  await expect(number).toHaveCSS('font-family', /Inter Variable/)
-  await expect(number).toHaveCSS('font-variant-numeric', /lining-nums tabular-nums/)
+  await checkExample('Plus Jakarta Sans', 'Inter')
+  await page.getByRole('link', { name: 'Account', exact: true }).click()
+  await page.getByRole('link', { name: 'Appearance' }).click()
+  await expect(labels).toBeHidden()
+  await checkExample('Plus Jakarta Sans', 'Inter')
 })
 
 test('Appearance uses the dashboard type scale for headings, labels and key numbers', async ({

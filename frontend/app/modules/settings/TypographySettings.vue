@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { IconChevronDown } from '@tabler/icons-vue'
 import { AppButton } from '~/shared/ui'
-import { t, formatNumber } from '~/shared/i18n'
+import { t } from '~/shared/i18n'
 import { fonts, labelModes, numberModes, useAppearance } from './theme'
 const expanded = ref(false)
 const store = useAppearance()
@@ -25,7 +25,11 @@ const store = useAppearance()
       <IconChevronDown aria-hidden="true" :class="{ 'rotate-180': expanded }" />
     </AppButton>
   </div>
-  <fieldset v-show="expanded" id="chart-fonts" class="min-w-0 pb-3 border-b border-(--line)">
+  <fieldset
+    v-show="expanded"
+    id="chart-fonts"
+    class="relative min-w-0 pb-3 border-b border-(--line)"
+  >
     <legend class="sr-only">{{ t('settings.chart') }}</legend>
     <label class="setting-row"
       >{{ t('settings.labels') }}
@@ -43,10 +47,6 @@ const store = useAppearance()
         </option>
       </select>
     </label>
-    <div class="example">
-      <span>{{ t('settings.visitors') }}</span>
-      <strong class="text-metric">{{ formatNumber(24863) }}</strong>
-    </div>
     <p class="mt-2 text-sm text-(--muted)" aria-live="polite">
       {{
         t('settings.pair', {
@@ -58,21 +58,6 @@ const store = useAppearance()
   </fieldset>
 </template>
 <style scoped>
-.example {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  background: var(--field);
-  border-radius: var(--radius-lg);
-  padding: 12px 16px;
-  margin-top: 12px;
-  font-family: var(--chart-labels);
-}
-strong {
-  font-family: var(--chart-numbers);
-  font-variant-numeric: tabular-nums lining-nums;
-}
 select,
 button {
   font-weight: 500;

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { IconCheck, IconRestore } from '@tabler/icons-vue'
 import { AppButton } from '~/shared/ui'
-import { t } from '~/shared/i18n'
+import { t, formatNumber, formatPercent } from '~/shared/i18n'
 import TypographySettings from './TypographySettings.vue'
 import {
   useAppearance,
@@ -12,8 +12,10 @@ import {
   lightThemes,
   darkThemes,
   accents,
+  dataColors,
 } from './theme'
 import ThemePreview from './ThemePreview.vue'
+import ColorSwatch from './ColorSwatch.vue'
 import LayoutOption from './LayoutOption.vue'
 const store = useAppearance()
 const presets = [
@@ -21,6 +23,31 @@ const presets = [
   ['snow', 'black'],
   ['paper', 'warm'],
 ] as const
+const pairs = computed(() => [...presets, [store.lightTheme, store.darkTheme] as const])
+function currentPair() {
+  return pairs.value.findIndex(
+    ([day, night]) => day === store.lightTheme && night === store.darkTheme,
+  )
+}
+// Keep the editor open even if the first change happens to match a preset.
+const selectedPair = ref(currentPair())
+const sides = ['lightTheme', 'darkTheme'] as const
+const previewSide = ref<(typeof sides)[number]>()
+const preview = computed(() => (previewSide.value ? store[previewSide.value] : store.palette))
+function choosePair(index: number) {
+  if (selectedPair.value === index) return
+  selectedPair.value = index
+  previewSide.value = undefined
+  const preset = presets[index]
+  if (preset) {
+    store.lightTheme = preset[0]
+    store.darkTheme = preset[1]
+  }
+}
+function followTheme() {
+  selectedPair.value = currentPair()
+  previewSide.value = undefined
+}
 </script>
 <template>
   <div>
@@ -35,7 +62,10 @@ const presets = [
               name="theme"
               class="absolute inset-0 h-full w-full cursor-pointer opacity-0"
               :checked="theme === store.choice"
-              @change="store.select(theme)"
+              @change="
+                store.select(theme);
+                followTheme()
+              "
             />
             <span class="mini" aria-hidden="true">
               <ThemePreview
@@ -56,17 +86,14 @@ const presets = [
         </div>
       </fieldset>
       <div v-if="store.choice === 'system'" class="grid gap-3 my-4">
-        <div class="grid grid-cols-3 gap-2">
+        <div class="pairs">
           <button
-            v-for="[day, night] in presets"
-            :key="day"
+            v-for="([day, night], index) in pairs"
+            :key="index"
             type="button"
             class="preset"
-            :aria-pressed="store.lightTheme === day && store.darkTheme === night"
-            @click="
-              store.lightTheme = day;
-              store.darkTheme = night
-            "
+            :aria-pressed="index === selectedPair"
+            @click="choosePair(index)"
           >
             <span class="flex gap-0.5 w-full" aria-hidden="true">
               <ThemePreview
@@ -77,11 +104,16 @@ const presets = [
               />
             </span>
             {{
-              t('settings.themePair', { light: t(`settings.${day}`), dark: t(`settings.${night}`) })
+              index === presets.length
+                ? t('settings.customPair')
+                : t('settings.themePair', {
+                    light: t(`settings.${day}`),
+                    dark: t(`settings.${night}`),
+                  })
             }}
           </button>
         </div>
-        <div class="grid grid-cols-2 gap-3">
+        <div v-if="selectedPair === presets.length" class="grid grid-cols-2 gap-3">
           <label
             v-for="(options, key) in { lightTheme: lightThemes, darkTheme: darkThemes }"
             :key="key"
@@ -90,6 +122,7 @@ const presets = [
             <select
               v-model="store[key]"
               class="inset-field min-h-11 w-full px-2 font-medium text-(--text)"
+              @change="previewSide = key"
             >
               <option v-for="palette in options" :key="palette" :value="palette">
                 {{ t(`settings.${palette}`) }}
@@ -101,19 +134,76 @@ const presets = [
       <div class="setting-row" role="group" aria-labelledby="accent">
         <span id="accent">{{ t('settings.accent') }}</span>
         <div class="swatches flex flex-wrap">
-          <label v-for="accent in accents" :key="accent" :title="t(`settings.${accent}`)">
-            <input
-              type="radio"
-              name="accent"
-              class="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-              :aria-label="t(`settings.${accent}`)"
-              :checked="accent === store.accent"
-              @change="store.setAccent(accent)"
+          <ColorSwatch
+            v-for="accent in accents"
+            :key="accent"
+            name="accent"
+            :label="t(`settings.${accent}`)"
+            :color="accent"
+            :checked="accent === store.accent"
+            @select="store.setAccent(accent)"
+          />
+        </div>
+      </div>
+      <div class="setting-row" role="group" aria-labelledby="data-color">
+        <span id="data-color">{{ t('settings.dataColor') }}</span>
+        <div class="flex flex-wrap items-center gap-x-2">
+          <span class="text-caption text-(--muted)">{{ t(`settings.${store.dataColor}`) }}</span>
+          <div class="swatches flex">
+            <ColorSwatch
+              v-for="color in dataColors"
+              :key="color"
+              name="dataColor"
+              :label="t(`settings.${color}`)"
+              :color="color"
+              :checked="color === store.dataColor"
+              @select="store.dataColor = color"
             />
-            <span class="tone" :class="`accent-${accent}`"
-              ><IconCheck v-if="accent === store.accent" aria-hidden="true"
-            /></span>
-          </label>
+          </div>
+        </div>
+      </div>
+      <div role="group" :aria-label="t('settings.preview')" class="my-4">
+        <div class="flex flex-wrap items-center gap-2 text-caption">
+          {{ t('settings.preview') }}
+          <template v-if="store.choice === 'system'">
+            <button
+              v-for="side in sides"
+              :key="side"
+              type="button"
+              class="side"
+              :aria-pressed="preview === store[side]"
+              @click="previewSide = side"
+            >
+              {{ t(side === 'lightTheme' ? 'settings.day' : 'settings.night') }}
+            </button>
+          </template>
+          <span class="ml-auto font-semibold" aria-live="polite">{{
+            t(`settings.${preview}`)
+          }}</span>
+        </div>
+        <div class="example theme-preview" :class="`theme-${preview}`">
+          <div class="grid">
+            <span class="text-caption">{{ t('settings.visitors') }}</span>
+            <strong class="text-metric">{{ formatNumber(24863) }}</strong>
+          </div>
+          <div class="flex items-center gap-2 text-sm">
+            <svg width="99" height="15" aria-hidden="true">
+              <g
+                v-for="column in 24"
+                :key="column"
+                :fill="column <= 18 ? 'var(--series-primary)' : 'var(--line)'"
+              >
+                <circle
+                  v-for="row in 4"
+                  :key="row"
+                  :cx="1.5 + (column - 1) * 4.17"
+                  :cy="1.35 + (row - 1) * 4.1"
+                  r="1.35"
+                />
+              </g>
+            </svg>
+            <strong>{{ formatPercent(0.75) }}</strong>
+          </div>
         </div>
       </div>
       <TypographySettings />
@@ -135,7 +225,14 @@ const presets = [
         :selected="store.motion"
         @select="store.setMotion"
       />
-      <AppButton variant="secondary" class="mt-4 text-sm" @click="store.reset">
+      <AppButton
+        variant="secondary"
+        class="mt-4 text-sm"
+        @click="
+          store.reset();
+          followTheme()
+        "
+      >
         <IconRestore aria-hidden="true" />{{ t('settings.reset') }}
       </AppButton>
     </div>
@@ -181,6 +278,48 @@ label:has(input:focus-visible) {
 .mini svg + svg {
   clip-path: polygon(66% 0, 100% 0, 100% 100%, 34% 100%);
 }
+.side {
+  min-height: 44px;
+  padding: 0 12px;
+  background: var(--wash);
+}
+.side[aria-pressed='true'] {
+  background: var(--text);
+  color: var(--surface);
+}
+.example {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 12px 16px;
+  margin-top: 12px;
+  font-family: var(--chart-labels);
+}
+@container (max-width: 340px) {
+  .example {
+    padding: 10px;
+  }
+}
+strong {
+  font-family: var(--chart-numbers);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.pairs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+@container (max-width: 490px) {
+  .pairs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 .preset {
   flex-direction: column;
   gap: 4px;
@@ -190,7 +329,7 @@ label:has(input:focus-visible) {
   line-height: var(--text-caption--line-height);
 }
 .preset svg {
-  width: 50%;
+  width: calc(50% - 1px);
   height: 32px;
   border-radius: 4px;
 }
@@ -203,24 +342,15 @@ label:has(input:focus-visible) {
   width: 44px;
   height: 44px;
 }
-label:hover :is(.mini, .tone) {
+label:hover .mini {
   box-shadow: 0 0 0 2px var(--line);
 }
-:checked + :is(.mini, .tone) {
+:checked + .mini {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.tone {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  background: var(--accent);
-  color: var(--on-accent);
-}
-
 .studio {
+  container-type: inline-size;
   margin-top: 20px;
   max-width: 600px;
 }
@@ -234,5 +364,11 @@ label:hover :is(.mini, .tone) {
   padding: var(--settings-padding, 8px) 0;
   font-size: 14px;
   font-weight: 550;
+}
+@container (max-width: 400px) {
+  .studio :deep(.setting-row) {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }
 </style>

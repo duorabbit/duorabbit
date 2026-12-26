@@ -1,3 +1,4 @@
+import { expectInitialSettingsFocus } from './keyboard'
 import { mockTrackingHistory } from './tracking-history'
 import { expect, test } from '@playwright/test'
 
@@ -1119,6 +1120,10 @@ test.describe('phone icon hints', () => {
       return button
     }
     await page.goto('/settings/appearance')
+    const settings = page.getByRole('dialog', { name: 'Settings' })
+    await expectInitialSettingsFocus(settings)
+    await page.keyboard.press('Tab')
+    await expect(settings.getByRole('link', { name: 'Account' })).toBeFocused()
     await hint('Close')
     await page.goto('/projects')
     await hint('Expand sidebar')

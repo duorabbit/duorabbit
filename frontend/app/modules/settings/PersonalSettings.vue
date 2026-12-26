@@ -16,6 +16,18 @@ watch(content, (section, _, onCleanup) => {
     observer.disconnect()
   })
 })
+function dismissList(event: KeyboardEvent) {
+  if (
+    event.target instanceof HTMLSelectElement &&
+    CSS.supports('selector(:open)') &&
+    event.target.matches(':open')
+  ) {
+    // Some browsers also deliver the native picker's Escape to the dialog.
+    event.stopPropagation()
+    event.target.blur()
+    event.target.focus({ preventScroll: true })
+  }
+}
 const router = useRouter()
 const account = computed(() => router.currentRoute.value.name === 'settings-account')
 </script>
@@ -29,7 +41,8 @@ const account = computed(() => router.currentRoute.value.name === 'settings-acco
     <header class="flex items-center justify-between">
       <h1>{{ t(account ? 'settings.account' : 'settings.appearance') }}</h1>
       <AppTooltip side="top" :label="t('settings.close')">
-        <button :aria-label="t('settings.close')" @click="router.back()">
+        <!-- Keep the dialog's initial focus from opening the tooltip over the tabs. -->
+        <button :aria-label="t('settings.close')" @focus.capture.once.stop @click="router.back()">
           <IconX aria-hidden="true" />
         </button>
       </AppTooltip>
@@ -43,7 +56,7 @@ const account = computed(() => router.currentRoute.value.name === 'settings-acco
         ><IconPalette aria-hidden="true" />{{ t('settings.appearance') }}</NuxtLink
       >
     </nav>
-    <section ref="content" :key="String(account)" />
+    <section ref="content" :key="String(account)" @keydown.esc="dismissList" />
   </AppDialog>
   <div hidden>
     <Teleport :to="content" :disabled="!content"><slot /></Teleport>
@@ -52,12 +65,14 @@ const account = computed(() => router.currentRoute.value.name === 'settings-acco
 <style scoped>
 nav {
   background: var(--menu);
-  padding: 24px 16px;
+  --spacing-y: clamp(4px, var(--visible-height, 100dvh) * 0.4 - 76px, 24px);
+  padding: var(--spacing-y) 16px;
+  overflow: auto;
   grid-area: 1/1/3/2;
   border-right: 1px solid var(--line);
 }
 h2 {
-  padding: 4px 12px 24px;
+  padding: 4px 12px var(--spacing-y);
 }
 header {
   padding: 16px 20px 0 32px;
