@@ -4,6 +4,7 @@ export const lightThemes = ['light', 'snow', 'paper'] as const
 export const darkThemes = ['graphite', 'black', 'warm'] as const
 export const themes = ['system', ...lightThemes, ...darkThemes] as const
 export const accents = ['mono', 'teal', 'orange', 'lime', 'blue', 'violet'] as const
+export const dataColors = ['tangerine', 'violet', 'cobalt', 'turquoise'] as const
 export const fonts = ['geist', 'inter', 'manrope', 'jakarta', 'dm', 'system'] as const
 export const labelModes = ['font', ...fonts] as const
 export const numberModes = ['auto', 'same', ...fonts, 'geistMono', 'jetbrains', 'roboto'] as const
@@ -76,6 +77,10 @@ export const useAppearance = defineStore('appearance', () => {
     return dark.value ? darkTheme.value : lightTheme.value
   })
   const accent = ref(preference('accent', accents))
+  const dataColor = ref(preference('dataColor', dataColors))
+  watch(dataColor, (value) => {
+    persist('dataColor', value)
+  })
   const font = ref(preference('font', fonts))
   const labelMode = ref(preference('chartLabels', labelModes))
   const numberMode = ref(preference('chartNumbers', numberModes))
@@ -130,6 +135,7 @@ export const useAppearance = defineStore('appearance', () => {
     numberMode.value = 'auto'
     select('system')
     setAccent(accents[0])
+    dataColor.value = dataColors[0]
     setMotion('system')
     setDensity('comfortable')
     setSidebar(sidebarOptions[0])
@@ -152,6 +158,7 @@ export const useAppearance = defineStore('appearance', () => {
     sidebar,
     setSidebar,
     accent,
+    dataColor,
     select,
     setAccent,
     reset,

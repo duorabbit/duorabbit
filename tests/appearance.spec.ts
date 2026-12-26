@@ -86,6 +86,8 @@ test('blocked storage keeps a custom pair and accent in memory across sign out',
   await page.getByRole('combobox', { name: 'Light theme' }).selectOption({ label: 'Paper' })
   await page.getByRole('combobox', { name: 'Dark theme' }).selectOption({ label: 'Black' })
   await page.getByRole('radio', { name: 'OpenRouter Lime' }).click()
+  await page.getByRole('radio', { name: 'Cobalt' }).click()
+  await expect(page.getByRole('radio', { name: 'Cobalt' })).toBeChecked()
   await page.getByRole('button', { name: 'Close', exact: true }).click()
   await page.getByRole('button', { name: 'Profile' }).click()
   const logout = page.getByRole('button', { name: 'Log out' })
@@ -378,7 +380,9 @@ test('read-only storage keeps theme edits and Reset in the current tab', async (
   await page.reload()
   await page.emulateMedia({ colorScheme: 'dark' })
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(40, 37, 33)')
+  await page.getByRole('radio', { name: 'Cobalt' }).click()
   await dark.selectOption({ label: 'Black' })
+  await expect(page.getByRole('radio', { name: 'Cobalt' })).toBeChecked()
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(12, 12, 12)')
   await page.getByRole('button', { name: 'Reset to defaults' }).click()
   await page.getByRole('link', { name: 'Account', exact: true }).click()
@@ -444,4 +448,85 @@ test('preview follows the device until a side is chosen and never changes the ac
   await page.getByRole('button', { name: 'Reset to defaults' }).click()
   await expect(sample).toHaveCSS('color', 'rgb(32, 32, 32)')
   await expect(day).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('Data color is remembered independently of the accent until reset', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.goto('/settings/appearance')
+  const colors = page.getByRole('group', { name: 'Data color' })
+  const selected = async (name: string) => {
+    await expect(colors.getByRole('radio', { name })).toBeChecked()
+    await expect(colors.getByText(name, { exact: true })).toBeVisible()
+  }
+  await selected('Tangerine')
+  await colors.getByRole('radio', { name: 'Cobalt' }).press('Space')
+  await expect(page.getByRole('radio', { name: 'Monochrome' })).toBeChecked()
+  await page.getByRole('radio', { name: 'Cloudflare Orange' }).click()
+  await page.reload()
+  await selected('Cobalt')
+  const preview = page.getByRole('group', { name: 'Preview' })
+  await preview.getByRole('button', { name: 'Night' }).click()
+  await expect(preview.locator('circle').first()).toHaveCSS('fill', 'rgb(139, 182, 255)')
+  await page.getByRole('radio', { name: 'Monochrome' }).click()
+  await expect(preview.locator('circle').first()).toHaveCSS('fill', 'rgb(139, 182, 255)')
+  await page.getByRole('radio', { name: 'Cloudflare Orange' }).click()
+  await page.evaluate(() => {
+    localStorage.setItem('dataColor', 'unknown')
+  })
+  await page.reload()
+  await selected('Tangerine')
+  await expect(page.getByRole('radio', { name: 'Cloudflare Orange' })).toBeChecked()
+  await colors.getByRole('radio', { name: 'Turquoise' }).click()
+  await page.getByRole('button', { name: 'Reset to defaults' }).click()
+  await page.reload()
+  await selected('Tangerine')
+})
+
+test('each palette shows the chosen series and the same three-quarter share', async ({ page }) => {
+  await page.goto('/settings/appearance')
+  const colors = page.getByRole('group', { name: 'Data color' })
+  const themes = page.getByRole('group', { name: 'Theme' })
+  const preview = page.getByRole('group', { name: 'Preview' })
+  for (const [color, light, dark] of [
+    ['Tangerine', 'rgb(215, 91, 24)', 'rgb(255, 140, 69)'],
+    ['Violet', 'rgb(103, 82, 227)', 'rgb(184, 161, 255)'],
+    ['Cobalt', 'rgb(36, 91, 219)', 'rgb(139, 182, 255)'],
+    ['Turquoise', 'rgb(7, 135, 126)', 'rgb(72, 223, 197)'],
+  ] as const) {
+    await colors.getByRole('radio', { name: color }).press('Space')
+    const strokes = () =>
+      themes
+        .locator('svg path[stroke-linejoin]')
+        .evaluateAll((paths) => paths.map((path) => getComputedStyle(path).stroke))
+    await expect.poll(strokes).toEqual([light, dark, light, light, light, dark, dark, dark])
+    for (const [name, shade] of [
+      ['Light', light],
+      ['Snow', light],
+      ['Paper', light],
+      ['Graphite', dark],
+      ['Black', dark],
+      ['Warm', dark],
+    ] as const) {
+      await themes.getByRole('radio', { name }).press('Space')
+      await expect(preview.getByText('75%')).toBeVisible()
+      await expect(preview.getByText('24,863')).toBeVisible()
+      const dots = await preview.locator('circle').evaluateAll((items) =>
+        items.map((dot) => ({
+          x: dot.getBoundingClientRect().x,
+          y: dot.getBoundingClientRect().y,
+          fill: getComputedStyle(dot).fill,
+        })),
+      )
+      expect(dots).toHaveLength(96)
+      const columns = [...new Set(dots.map((dot) => dot.x))].sort((a, b) => a - b)
+      expect(columns).toHaveLength(24)
+      const neutral = dots.find((dot) => dot.x === columns[23])?.fill
+      expect(neutral).not.toBe(shade)
+      for (const [index, x] of columns.entries()) {
+        const column = dots.filter((dot) => dot.x === x)
+        expect(new Set(column.map((dot) => dot.y)).size).toBe(4)
+        expect(column.every((dot) => dot.fill === (index < 18 ? shade : neutral))).toBe(true)
+      }
+    }
+  }
 })

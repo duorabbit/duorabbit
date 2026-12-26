@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { IconCheck, IconRestore } from '@tabler/icons-vue'
 import { AppButton } from '~/shared/ui'
-import { t, formatNumber } from '~/shared/i18n'
+import { t, formatNumber, formatPercent } from '~/shared/i18n'
 import TypographySettings from './TypographySettings.vue'
 import {
   useAppearance,
@@ -12,6 +12,7 @@ import {
   lightThemes,
   darkThemes,
   accents,
+  dataColors,
 } from './theme'
 import ThemePreview from './ThemePreview.vue'
 import LayoutOption from './LayoutOption.vue'
@@ -147,6 +148,27 @@ function followTheme() {
           </label>
         </div>
       </div>
+      <div class="setting-row" role="group" aria-labelledby="data-color">
+        <span id="data-color">{{ t('settings.dataColor') }}</span>
+        <div class="flex flex-wrap items-center gap-x-2">
+          <span class="text-caption text-(--muted)">{{ t(`settings.${store.dataColor}`) }}</span>
+          <div class="swatches flex">
+            <label v-for="color in dataColors" :key="color" :title="t(`settings.${color}`)">
+              <input
+                v-model="store.dataColor"
+                type="radio"
+                name="dataColor"
+                class="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                :aria-label="t(`settings.${color}`)"
+                :value="color"
+              />
+              <span class="tone series" :class="`data-${color}`">
+                <IconCheck v-if="color === store.dataColor" aria-hidden="true" />
+              </span>
+            </label>
+          </div>
+        </div>
+      </div>
       <div role="group" :aria-label="t('settings.preview')" class="my-4">
         <div class="flex flex-wrap items-center gap-2 text-caption">
           {{ t('settings.preview') }}
@@ -167,8 +189,28 @@ function followTheme() {
           }}</span>
         </div>
         <div class="example theme-preview" :class="`theme-${preview}`">
-          <span>{{ t('settings.visitors') }}</span>
-          <strong class="text-metric">{{ formatNumber(24863) }}</strong>
+          <div class="grid">
+            <span class="text-caption">{{ t('settings.visitors') }}</span>
+            <strong class="text-metric">{{ formatNumber(24863) }}</strong>
+          </div>
+          <div class="flex items-center gap-2 text-sm">
+            <svg width="99" height="15" aria-hidden="true">
+              <g
+                v-for="column in 24"
+                :key="column"
+                :fill="column <= 18 ? 'var(--series-primary)' : 'var(--line)'"
+              >
+                <circle
+                  v-for="row in 4"
+                  :key="row"
+                  :cx="1.5 + (column - 1) * 4.17"
+                  :cy="1.35 + (row - 1) * 4.1"
+                  r="1.35"
+                />
+              </g>
+            </svg>
+            <strong>{{ formatPercent(0.75) }}</strong>
+          </div>
         </div>
       </div>
       <TypographySettings />
@@ -257,6 +299,7 @@ label:has(input:focus-visible) {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   background: var(--surface);
   color: var(--text);
   border: 1px solid var(--line);
@@ -264,6 +307,11 @@ label:has(input:focus-visible) {
   padding: 12px 16px;
   margin-top: 12px;
   font-family: var(--chart-labels);
+}
+@container (max-width: 340px) {
+  .example {
+    padding: 10px;
+  }
 }
 strong {
   font-family: var(--chart-numbers);
@@ -318,6 +366,10 @@ label:hover :is(.mini, .tone) {
   color: var(--on-accent);
 }
 
+.series {
+  background: var(--series-primary);
+  color: light-dark(white, #181818);
+}
 .studio {
   container-type: inline-size;
   margin-top: 20px;
