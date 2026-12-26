@@ -485,6 +485,25 @@ test('Data color is remembered independently of the accent until reset', async (
   await selected('Tangerine')
 })
 
+test('arrow keys move the focus, check mark and name together across data colors', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.goto('/settings/appearance')
+  const colors = page.getByRole('group', { name: 'Data color' })
+  await colors.getByRole('radio', { name: 'Tangerine' }).focus()
+  for (const name of ['Violet', 'Cobalt', 'Turquoise', 'Tangerine']) {
+    await page.keyboard.press('ArrowRight')
+    const selected = colors.getByRole('radio', { name, checked: true })
+    await expect(selected).toBeFocused()
+    const swatch = colors.locator('label').filter({ has: page.getByRole('radio', { name }) })
+    await expect(swatch).not.toHaveCSS('outline-style', 'none')
+    await expect(swatch.locator('svg')).toBeVisible()
+    await expect(colors.locator('svg')).toHaveCount(1)
+    await expect(colors.getByText(name, { exact: true })).toBeInViewport({ ratio: 1 })
+  }
+})
+
 test('each palette shows the chosen series and the same three-quarter share', async ({ page }) => {
   await page.goto('/settings/appearance')
   const colors = page.getByRole('group', { name: 'Data color' })
