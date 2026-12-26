@@ -386,4 +386,10 @@ label:hover :is(.mini, .tone) {
   font-size: 14px;
   font-weight: 550;
 }
+@container (max-width: 400px) {
+  .studio :deep(.setting-row) {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
 </style>

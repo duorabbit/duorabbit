@@ -32,6 +32,9 @@ test('personal settings replace navigation and return to the draft at its scroll
   await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Customize' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Profile' })).toHaveCount(0)
+  await page.getByRole('radio', { name: 'Compact' }).click()
+  await page.getByRole('button', { name: 'Reset to defaults' }).click()
+  await expect(page.getByRole('radio', { name: 'Comfortable' })).toBeChecked()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
   await page.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(page).toHaveURL(/\/projects\/new$/)
@@ -529,4 +532,32 @@ test('each palette shows the chosen series and the same three-quarter share', as
       }
     }
   }
+})
+
+test('Reset overwrites unreadable preferences when writes still work', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('seeded')) return
+    sessionStorage.setItem('seeded', 'yes')
+    localStorage.setItem('lightTheme', 'snow')
+    localStorage.setItem('darkTheme', 'warm')
+    localStorage.setItem('dataColor', 'cobalt')
+    localStorage.setItem('font', 'inter')
+    localStorage.setItem('chartLabels', 'manrope')
+    localStorage.setItem('chartNumbers', 'same')
+    Storage.prototype.getItem = () => {
+      throw new Error('Read blocked')
+    }
+  })
+  await page.goto('/settings/appearance')
+  await page.getByRole('button', { name: 'Reset to defaults' }).click()
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Light ↔ Graphite' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await expect(page.getByRole('radio', { name: 'Tangerine' })).toBeChecked()
+  await expect(page.getByRole('combobox', { name: 'Interface font' })).toHaveValue('geist')
+  await page.getByRole('button', { name: 'Customize' }).click()
+  await expect(page.getByRole('combobox', { name: 'Labels' })).toHaveValue('font')
+  await expect(page.getByRole('combobox', { name: 'Numbers' })).toHaveValue('auto')
 })

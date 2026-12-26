@@ -25,7 +25,11 @@ const store = useAppearance()
       <IconChevronDown aria-hidden="true" :class="{ 'rotate-180': expanded }" />
     </AppButton>
   </div>
-  <fieldset v-show="expanded" id="chart-fonts" class="min-w-0 pb-3 border-b border-(--line)">
+  <fieldset
+    v-show="expanded"
+    id="chart-fonts"
+    class="relative min-w-0 pb-3 border-b border-(--line)"
+  >
     <legend class="sr-only">{{ t('settings.chart') }}</legend>
     <label class="setting-row"
       >{{ t('settings.labels') }}

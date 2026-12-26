@@ -124,3 +124,34 @@ test('the project form fits more fields in compact density while keeping control
     else expect(distance).toBeLessThan(comfortable)
   }
 })
+
+test('narrow Appearance rows place controls below their labels', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/settings/appearance')
+  await page.getByRole('button', { name: 'Customize' }).click()
+  for (const name of [
+    'Accent color',
+    'Data color',
+    'Sidebar style',
+    'Interface density',
+    'Reduce motion',
+  ]) {
+    const row = page.getByRole('group', { name, exact: true })
+    const bottom = await row
+      .getByText(name, { exact: true })
+      .evaluate((el) => el.getBoundingClientRect().bottom)
+    const top = await row
+      .getByRole('radio')
+      .first()
+      .evaluate((el) => el.getBoundingClientRect().top)
+    expect(top, name).toBeGreaterThan(bottom)
+  }
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.getByRole('combobox', { name: 'Labels' }).selectOption('manrope')
+  await page.getByRole('group', { name: 'Preview' }).evaluate((el) => {
+    el.scrollIntoView({ block: 'start' })
+  })
+  await page.getByRole('radio', { name: 'On', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Close', exact: true })).toBeInViewport()
+  await expect(page.getByRole('button', { name: 'Reset to defaults' })).toBeInViewport()
+})
