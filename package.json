@@ -10,7 +10,7 @@
     "dev": "bun ci && bun run --cwd frontend dev"
   },
   "devDependencies": {
-    "@playwright/test": "1.66.0",
+    "@playwright/test": "1.66.1",
     "@types/node": "26.6.12",
     "eslint": "10.17.0",
     "eslint-import-resolver-typescript": "4.4.6",
